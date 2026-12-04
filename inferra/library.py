@@ -34,6 +34,7 @@ LOADED_MODELS = 4  # models kept in memory: one per pane
 OPEN_MEDIA = 3  # the file on screen and the two opened before it stay open
 THUMBNAIL_FOLDER = ".thumbnails"
 CASE_SUFFIX = ".case.json"
+MARKS_FOLDER = "marks"  # inside a project folder: the marks of pictures kept elsewhere
 MARKS_CHOICE = "marks"  # the pane choice that shows the marks instead of a model
 SEEN = ("seen", "not seen", "may have been seen")  # the only wordings a case file may use
 SCAN_SECONDS = 5.0  # how long one scan of the projects is reused; new files show up within this time
@@ -324,11 +325,24 @@ class Library:
             partial.unlink(missing_ok=True)
         return picture
 
+    def marks_path(self, item: MediaInfo) -> Path:
+        """Where a picture's marks are written: beside it when it is in its project's folder, and otherwise in the
+        project's marks folder, so Inferra never writes into a dataset folder kept elsewhere."""
+        project = next((p for p in self.open_projects() if p.id == item.project), None)
+        if project is None or item.path.resolve().is_relative_to(project.folder.resolve()):
+            return sidecar(item.path, MARKS_SUFFIX)
+        return project.folder / MARKS_FOLDER / f"{item.path.stem}-{item.id}{MARKS_SUFFIX}"
+
     def marks(self, media_id: str) -> dict | None:
-        """The marks of a picture or slide, or None; videos carry no marks yet."""
+        """The marks of a picture or slide, or None; videos carry no marks yet. Marks in the project's marks
+        folder come first, then a marks file beside the picture."""
         item = self.info(media_id)
-        path = sidecar(item.path, MARKS_SUFFIX)
-        return read_marks(path) if item.kind != "video" and path.is_file() else None
+        if item.kind == "video":
+            return None
+        for path in dict.fromkeys((self.marks_path(item), sidecar(item.path, MARKS_SUFFIX))):
+            if path.is_file():
+                return read_marks(path)
+        return None
 
     def case(self, media_id: str) -> dict:
         """The file's case file, or empty fields when it has none."""

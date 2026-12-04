@@ -120,7 +120,7 @@ def test_a_new_project_becomes_a_folder_and_a_tab(demo_data, tmp_path):
     shutil.copytree(demo_data, data)
     client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
     made = client.post("/api/projects", json={"name": "  Viral plaques "})
-    assert made.status_code == 200 and made.json() == {"id": "Viral plaques", "refused": []}
+    assert made.status_code == 200 and made.json() == {"id": "Viral plaques", "refused": [], "marks": {"written": 0, "skipped": 0}}
     assert (data / "Viral plaques").is_dir()
     listed = {p["id"]: p for p in client.get("/api/projects").json()}
     assert listed["Viral plaques"]["files"] == 0 and listed["Viral plaques"]["name"] == "Viral plaques"
@@ -198,7 +198,7 @@ def test_the_new_project_window_makes_a_project_from_chosen_files_and_models(dem
     made = client.post("/api/projects", json={"name": "Plates", "note": "6-well", "mpp": 4.5, "place": where["choice"],
                                               "files": [folder["choice"]], "models": ["blob-finder"],
                                               "model_folders": [model["choice"]]})
-    assert made.json() == {"id": "Plates", "refused": []}
+    assert made.json() == {"id": "Plates", "refused": [], "marks": {"written": 0, "skipped": 0}}
     stored = json.loads((place / "Plates" / "project.json").read_text())
     assert stored["note"] == "6-well" and stored["mpp"] == 4.5 and stored["files"] == [str(shots.resolve())]
     assert stored["models"] == ["blob-finder", str(counter.resolve())]
@@ -218,3 +218,36 @@ def test_the_window_cannot_name_a_model_folder_by_path(client, tmp_path):
     assert not (tmp_path / "Sneaky").exists()
     saved = client.post("/api/projects/settings", json={"project": "demo", "name": "Demo", "models": ["C:/evil"]})
     assert saved.status_code == 400
+
+
+def test_annotations_are_previewed_then_written_into_the_project_folder(demo_data, tmp_path, monkeypatch):
+    import json
+    import shutil
+
+    from inferra import sources
+
+    data = tmp_path / "data"
+    shutil.copytree(demo_data, data)
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    Image.new("RGB", (40, 30), "white").save(shots / "a.png")
+    Image.new("RGB", (40, 30), "white").save(shots / "b.png")
+    points = tmp_path / "points.csv"
+    points.write_text("image,x,y,class\na.png,5,6,plaque\na.png,10,12,plaque\nzzz.png,1,1,plaque\n")
+    client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    answers = [[shots], [points]]
+    monkeypatch.setattr(sources, "choose_paths", lambda kind: answers.pop(0))
+    folder = client.post("/api/choose", json={"kind": "folder"}).json()
+    notes = client.post("/api/choose", json={"kind": "annotation-files"}).json()
+    seen = client.post("/api/annotations/preview", json={"annotations": [notes["choice"]], "files": [folder["choice"]]}).json()
+    assert seen["pictures"] == 1 and seen["objects"] == 2 and seen["classes"] == {"plaque": 2}
+    assert seen["unmatched"] == 1 and seen["without"] == 1 and seen["have_marks"] == 0
+    made = client.post("/api/projects", json={"name": "Plates", "files": [folder["choice"]], "imports": [seen["import"]],
+                                              "distance": 12})
+    assert made.json()["marks"] == {"written": 1, "skipped": 0}
+    (written,) = (data / "Plates" / "marks").glob("a-*.marks.json")
+    assert json.loads(written.read_text())["distance"] == 12 and not (shots / "a.marks.json").exists()
+    listed = {m["name"]: m for m in client.get("/api/media", params={"project": "Plates"}).json()}
+    assert listed["shots/a.png"]["marked"] and not listed["shots/b.png"]["marked"]
+    again = client.post("/api/projects/settings", json={"project": "Plates", "name": "Plates", "imports": [seen["import"]]})
+    assert again.json()["marks"] == {"written": 0, "skipped": 1}  # marks there already are kept unless replaced

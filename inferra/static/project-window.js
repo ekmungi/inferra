@@ -2,14 +2,14 @@
 // videos and slides, and its models. Paths are chosen in the server's own dialog; the page only keeps the
 // ids the server gives each choice, and sends those ids when the project is created or saved.
 
-const pw = { mode: "new", place: null, files: [], modelFolders: [], order: [], extra: [] };
+const pw = { mode: "new", place: null, files: [], modelFolders: [], order: [], extra: [], annotations: [], preview: null };
 
 /** Open the window to make a new project ("new") or to change the open one ("settings"). */
 function openProjectWindow(mode) {
   $("new-project").open = false;
   const project = mode === "settings" ? currentProject() : null;
   if (mode === "settings" && !project.id) return;
-  Object.assign(pw, { mode, place: null, files: [], modelFolders: [], extra: [],
+  Object.assign(pw, { mode, place: null, files: [], modelFolders: [], extra: [], annotations: [], preview: null,
     order: project ? [].concat(project.models || []) : [] });
   $("pw-title").textContent = project ? `Project settings: ${project.name}` : "New project";
   $("pw-save").textContent = project ? "Save" : "Create the project";
@@ -20,7 +20,9 @@ function openProjectWindow(mode) {
   $("pw-place").textContent = "Inferra's data folder";
   $("pw-files-now").textContent = project ? `${number(project.files)} files in the project now. Add more below.` : "";
   $("pw-error").textContent = "";
+  $("pw-distance").value = "10";
   showChosenFiles();
+  showAnnotations();
   showModelTicks();
   $("project-window").showModal();
   $("pw-name").focus();
@@ -69,10 +71,49 @@ async function chooseForWindow(kind) {
     pw.extra = [...pw.extra, { id: item.id, name: item.name }];
     if (!pw.order.includes(item.id)) pw.order = [...pw.order, item.id];
     showModelTicks();
+  } else if (kind.startsWith("annotation")) {
+    pw.annotations = [...pw.annotations, result];
+    await previewAnnotations(true);
   } else {
     pw.files = [...pw.files, result];
     showChosenFiles();
+    if (pw.annotations.length) await previewAnnotations(false);
   }
+}
+
+/** The chosen annotation files and folders, and what reading them found. */
+function showAnnotations() {
+  $("pw-annotations").replaceChildren(...pw.annotations.flatMap((choice) => choice.items.map((item) => make("li", "", item.name))));
+  const seen = pw.preview;
+  $("pw-replace-row").hidden = !(seen && seen.have_marks);
+  $("pw-replace").checked = false;
+  if (!seen) { $("pw-preview").textContent = ""; return; }
+  const classes = Object.entries(seen.classes).map(([cls, n]) => `${cls} ${number(n)}`).join(", ");
+  const parts = [`${number(seen.objects)} objects on ${number(seen.pictures)} pictures (${classes || "no classes"}).`];
+  if (seen.without) parts.push(`${number(seen.without)} pictures have no annotations.`);
+  if (seen.unmatched) parts.push(`${number(seen.unmatched)} annotated names fit no picture, such as ${seen.unmatched_sample.join(", ")}.`);
+  parts.push(...seen.warnings);
+  $("pw-preview").textContent = parts.join(" ");
+  $("pw-replace-text").textContent = `Replace the marks of ${number(seen.have_marks)} pictures that have some already`;
+}
+
+/** Read the chosen annotations against the pictures on the server; large masks take a few seconds.
+ * dropLast: the read follows a new annotation choice, which is taken back when it cannot be read. */
+async function previewAnnotations(dropLast) {
+  pw.preview = null;
+  showAnnotations();
+  $("pw-preview").textContent = "Reading the annotations…";
+  try {
+    pw.preview = await api("/api/annotations/preview", { annotations: pw.annotations.map((c) => c.choice),
+      files: pw.files.map((c) => c.choice), project: pw.mode === "settings" ? state.project : null,
+      distance: Number($("pw-distance").value) || 10 });
+  } catch (error) {
+    if (dropLast) pw.annotations = pw.annotations.slice(0, -1);
+    showAnnotations();
+    $("pw-error").textContent = error.message;
+    return;
+  }
+  showAnnotations();
 }
 
 /** Create the project, or save the open one's settings; a refusal keeps the window open with its reason. */
@@ -82,7 +123,8 @@ async function saveProjectWindow() {
   const fromFolders = new Set(pw.extra.map((m) => m.id));
   const body = { name: $("pw-name").value, note: $("pw-note").value, mpp: mpp > 0 ? mpp : null,
     files: pw.files.map((c) => c.choice), models: pw.order.filter((id) => !fromFolders.has(id) || state.models[id]),
-    model_folders: pw.modelFolders };
+    model_folders: pw.modelFolders, imports: pw.preview ? [pw.preview.import] : [],
+    distance: Number($("pw-distance").value) || 10, replace_marks: $("pw-replace").checked };
   let result;
   try {
     result = pw.mode === "new"
@@ -96,7 +138,9 @@ async function saveProjectWindow() {
   const [projects, models] = await Promise.all([api("/api/projects"), api("/api/models")]);
   state.projects = projects;
   setModels(models);
-  const refused = result.refused.length ? ` Not added: ${result.refused.join("; ")}.` : "";
+  const marks = result.marks && (result.marks.written || result.marks.skipped)
+    ? ` Marks written for ${number(result.marks.written)} pictures${result.marks.skipped ? `, ${number(result.marks.skipped)} kept as they were` : ""}.` : "";
+  const refused = (result.refused.length ? ` Not added: ${result.refused.join("; ")}.` : "") + marks;
   if (pw.mode === "new") {
     await openProject(result.id);
     setNotice(`Project "${projectName(result.id)}" is ready.${refused}`);

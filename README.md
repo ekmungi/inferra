@@ -39,7 +39,8 @@ To stop Inferra, press Ctrl+C in the window where it runs.
 - **Projects** are chosen in the picker at the top of the side panel, such as Traffic or Microscopy.
   Each one is a folder with a project file and lists its own files and its own models. The folder
   button beside the picker opens a menu: **New project** opens one window for the name, a note, where
-  the project is saved, its pictures, videos or slides, a resolution, and the models to tick; **Project
+  the project is saved, its pictures, videos or slides, annotations made with other tools, a resolution,
+  and the models to tick; **Project
   settings** opens the same window for the open project; and the last two items open a project folder
   or close the open project.
 - **Files** appear as thumbnails; a small ring marks a file that people have marked. One click opens a
@@ -120,6 +121,27 @@ Files beside a picture, slide or video add to it. For a picture named `cells.png
 | `cells.marks.json` | Hand-made marks to score the models against (pictures and slides): `{"note": "...", "distance": 10, "marks": [{"x": 120.5, "y": 88, "cls": "cell"}]}`. A model's find pairs with a mark within `distance` pixels. |
 | `cells.case.json` | Whether each model saw this file in training, shown on its pane: `{"note": "...", "seen": {"my-model": "seen"}}`, with `seen`, `not seen` or `may have been seen`. Videos may have one too. |
 | `cells.png.json` | The picture's resolution in micrometres per pixel: `{"mpp": 0.25}`. It lets the card give an area and a density. Slides usually carry their own. |
+
+A picture kept outside the project folder keeps its marks in the project folder instead, as
+`marks/cells-<id>.marks.json`, so Inferra writes nothing into folders it only reads from.
+
+**Importing annotations.** Part 2 of the New project and Project settings window takes over annotations
+made with other tools: Inferra's own `.marks.json` files, CSV files of points, COCO JSON, QuPath GeoJSON,
+and instance masks (PNG or TIFF pictures where 0 is background and each object has its own number). Add
+a file or a folder, and the window reads it against the project's pictures and says how many objects of
+each class it found, which pictures got none, and which annotated names fit no picture, before anything
+is written. A picture that has marks already keeps them unless you tick the box to replace them. Each
+object becomes one point. A box becomes its centre. An outline becomes its area-weighted centre, with
+holes taken out, so the point of a ring or a crescent can lie outside the shape. A mask object becomes
+the centre of its pixels. Annotations are matched to pictures by file name, ignoring capitals and
+extension. A CSV needs a header with `x` and `y` (or `centroid_x` and `centroid_y`), and may add a class
+column (`class`, `cls`, `label`, `type` or `name`) and a picture column (`image`, `file`, `filename` or
+`picture`). Coordinates are full-resolution pixels from the picture's top-left corner. A mask's class is
+its folder's name without `_masks` (`nucleus_masks` gives `nucleus`); add several mask folders at once to
+give each picture all their classes. A mask that gives every object the same value is split into
+connected pieces, which needs the model libraries, and objects that touch then count as one. A picture
+listed with no objects is imported as marked with nothing on it, so everything a model finds there
+counts as wrong.
 
 ## Your models
 

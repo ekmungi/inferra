@@ -152,7 +152,22 @@
         </div>
       </section>
       <section class="pw-part">
-        <h3><span class="pw-step">2</span>Models</h3>
+        <h3><span class="pw-step">2</span>Annotations <span class="muted pw-optional">(optional)</span></h3>
+        <div class="pw-buttons">
+          <button type="button" data-pw-kind="annotation-files" title="Inferra marks, CSV of points, COCO JSON, QuPath GeoJSON, or mask pictures">Add annotation files…</button>
+          <button type="button" data-pw-kind="annotation-folder" title="A folder with one annotation file or mask picture per picture, matched by file name">Add a folder of annotations…</button>
+        </div>
+        <ul id="pw-annotations" class="pw-list"></ul>
+        <p id="pw-preview" class="small"></p>
+        <label id="pw-replace-row" class="pw-check" hidden><input id="pw-replace" type="checkbox"> <span id="pw-replace-text"></span></label>
+        <div class="pw-row">
+          <label for="pw-distance">Matching distance <span class="muted">(pixels)</span></label>
+          <input id="pw-distance" type="number" min="1" step="any" value="10" title="A model's find counts as right when it lies within this distance of a mark">
+        </div>
+        <p class="small muted">Each object becomes one mark at its centre, matched to a picture by file name. Marks of pictures kept elsewhere are saved in the project folder.</p>
+      </section>
+      <section class="pw-part">
+        <h3><span class="pw-step">3</span>Models</h3>
         <ul id="pw-models" class="pw-list pw-ticks"></ul>
         <div class="pw-buttons"><button type="button" id="pw-model-button">Add a model folder…</button></div>
         <p class="small muted">The ticked models fill the panes in this order, after the marks when a file has some.</p>

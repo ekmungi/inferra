@@ -274,3 +274,5 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .pw-ticks .cannot { color: var(--muted); }
 .pw-footer { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
 .pop-menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.pw-optional { text-transform: none; letter-spacing: 0; font-weight: normal; }
+.pw-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }

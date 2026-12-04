@@ -2,6 +2,12 @@
 
 ## 0.2.0 (2026-12-04)
 
+- **Annotations from other tools** come into a project through part 2 of the New project and Project
+  settings window: Inferra marks, CSV files of points, COCO JSON, QuPath GeoJSON and instance masks.
+  The window reads them first and says what it found per class, which pictures got nothing and which
+  names fit no picture; nothing is written until the project is saved, and existing marks are kept
+  unless you choose to replace them. Marks of a picture kept outside the project folder are saved in the
+  project's `marks` folder.
 - A **New project window** replaces the name box: one window for the name, a note, where the project
   is saved (Inferra's data folder or any other folder), its pictures, videos or slides, a resolution in
   µm per pixel, and a tick list of the models, in the order they fill the panes. **Project settings**

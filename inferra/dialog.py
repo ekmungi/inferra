@@ -9,11 +9,12 @@ from __future__ import annotations
 import json
 import sys
 
-KINDS = ("folder", "files", "model")
+KINDS = ("folder", "files", "model", "annotation-files", "annotation-folder")
 # The suffixes Inferra opens (inferra.media); repeated here so the dialog starts without OpenCV or OpenSlide.
 PICTURES = "*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff"
 SLIDES = "*.svs *.ndpi *.mrxs *.scn *.bif *.vms *.vmu *.svslide"
 VIDEOS = "*.mp4 *.avi *.mov *.mkv *.webm *.m4v *.mpg *.mpeg *.wmv"
+ANNOTATIONS = "*.json *.geojson *.csv *.tif *.tiff *.png"  # the formats inferra.annotations reads
 
 
 def choose(kind: str) -> list[str]:
@@ -26,10 +27,17 @@ def choose(kind: str) -> list[str]:
     root.attributes("-topmost", True)  # in front of the browser that asked for it
     root.update()
     try:
-        if kind in ("folder", "model"):
-            title = "Choose a model folder (it holds a model.json)" if kind == "model" else "Add a folder of pictures, videos or slides"
+        if kind in ("folder", "model", "annotation-folder"):
+            title = {"model": "Choose a model folder (it holds a model.json)",
+                     "annotation-folder": "Choose a folder of annotation files or masks, one per picture"}.get(
+                         kind, "Add a folder of pictures, videos or slides")
             chosen = filedialog.askdirectory(parent=root, title=title, mustexist=True)
             return [chosen] if chosen else []
+        if kind == "annotation-files":
+            chosen = filedialog.askopenfilenames(
+                parent=root, title="Add annotation files: marks, CSV, COCO, QuPath GeoJSON or masks",
+                filetypes=[("Annotations", ANNOTATIONS), ("All files", "*.*")])
+            return list(chosen)
         chosen = filedialog.askopenfilenames(
             parent=root, title="Add pictures, videos or slides",
             filetypes=[("Pictures, videos and slides", f"{PICTURES} {VIDEOS} {SLIDES}"), ("Pictures", PICTURES),
