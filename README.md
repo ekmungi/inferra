@@ -135,9 +135,21 @@ class CarFinder:
 `cancel()` now and then and stop when it returns true, so a newer run is not kept waiting. Inferra
 runs one model at a time, and it keeps up to four models loaded.
 
-A model that needs PyTorch or another library: add it with `uv add torch`, then start Inferra as
-usual. With PyTorch installed, Inferra gives your model the graphics card when there is one (or choose
-with `--device cpu`).
+A network that takes fixed-size patches can run on a region of any size with
+`inferra.tiling.detect_in_patches(image, batch_fn, patch, margin)`: it cuts the region into overlapping
+patches, calls `batch_fn` on batches of them, and keeps each object once.
+
+Most AI models need PyTorch. Install it once, with the other libraries image models often use
+(torchvision, scipy, scikit-image and timm):
+
+```
+uv sync --extra models
+```
+
+On Windows and Linux this installs PyTorch's build for NVIDIA graphics cards, a download of a few
+gigabytes, which also runs without such a card. Then start Inferra as usual. With PyTorch installed,
+Inferra gives your model the graphics card when there is one (or choose with `--device cpu`). A model
+that needs another library: add it with `uv add <library>`.
 
 **A model folder is code that runs with your rights.** Only add model folders you trust.
 

@@ -16,6 +16,8 @@
   If you used 0.1, your files are still in the code folder's `data` folder: move them to
   `~/.inferra/data`, or start with `uv run inferra --data data`.
 - The project tabs are in alphabetical order whatever the capitals.
+- An optional set of model libraries: `uv sync --extra models` installs PyTorch (on Windows and
+  Linux its build for NVIDIA graphics cards), torchvision, scipy, scikit-image and timm.
 
 ## 0.1.0 (2026-12-04)
 
