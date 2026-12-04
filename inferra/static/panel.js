@@ -91,7 +91,7 @@ class Panel {
       if (KIND_TAG[file.kind]) button.append(make("span", "thumb-tag", KIND_TAG[file.kind]));
       if (file.marked) {
         button.append(make("span", "thumb-marked"));
-        button.title = `${file.name} (marked by a person)`;
+        button.title = `${file.name} (has human annotations)`;
       }
       button.addEventListener("click", () => this.hooks.onFile(file.id));
       return button;
@@ -124,7 +124,7 @@ class Panel {
         const picker = make("input");
         picker.type = "color";
         picker.value = classColor(kind, name);
-        picker.setAttribute("aria-label", `${classLabel(name)}: colour of the ${kind === "found" ? "models' marks" : "people's marks"}`);
+        picker.setAttribute("aria-label", `${classLabel(name)}: colour of the ${kind === "found" ? "models' finds" : "human annotations"}`);
         picker.addEventListener("input", () => { saveColor(kind, name, picker.value); this.hooks.onColors(); });
         const cell = make("td", "pick");
         cell.append(picker);

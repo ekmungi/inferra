@@ -128,7 +128,7 @@ class Pane {
   setChoices(models, marked, standIn) {
     this.models = models;
     fillSelect(this.select, [
-      { value: MARKS, text: marked ? "Marks" : "Marks (none for this file)", disabled: !marked },
+      { value: MARKS, text: marked ? "Human annotations" : "Human annotations (none for this file)", disabled: !marked },
       ...models.map((m) => ({ value: m.id, text: m.available ? m.name : `${m.name} (cannot run)`, disabled: !m.available,
         title: m.available ? m.description : m.error })),
     ]);
@@ -256,7 +256,7 @@ class Pane {
   render() {
     if (!this.file) { this.layer.clear(); this.card.hidden = true; return; }
     const model = this.model;
-    this.select.title = model ? model.description || model.name : "The marks people made on this file";
+    this.select.title = model ? model.description || model.name : "The human annotations of this file";
     this.showSeen();
     if (this.shown === MARKS) this.renderMarks();
     else if (this.result) this.renderResult();
@@ -288,7 +288,7 @@ class Pane {
     const visible = new Set(names.filter((n) => !this.hidden.has(n)));
     this.layer.show([], colors, visible, { marks, ringRadius: this.file.marks_distance, markColors: colors });
     const toggle = (name, shown) => this.toggleClass(name, shown);
-    this.fillCard(number(marks.length), marks.length === 1 ? "mark" : "marks", this.region ? "in the region" : "on the whole picture",
+    this.fillCard(number(marks.length), marks.length === 1 ? "human annotation" : "human annotations", this.region ? "in the region" : "on the whole picture",
       [countTable(counts, names, colors, null, this.hidden, toggle), make("p", "note small", this.file.marks_note)]);
   }
 
@@ -307,10 +307,10 @@ class Pane {
       });
       const all = r.score.rows.find((row) => row.name === ALL_ROW);
       const extra = all.found - all.paired;
-      const rule = `An object pairs with a mark within ${number(r.score.distance)} pixels`
+      const rule = `A find pairs with a human annotation within ${number(r.score.distance)} pixels`
         + (r.score.by_class ? ", when both are the same class." : ", whatever its class.");
-      this.fillCard(all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "marks found" : "marks here",
-        extra === 1 ? "1 found that no one marked" : `${number(extra)} found that no one marked`,
+      this.fillCard(all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
+        extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
         [scoreTable(r.score.rows, colors, this.hidden, toggle), make("p", "muted small", rule),
           make("p", "note small", this.file.marks_note), make("p", "muted small", model.description || "")]);
       return;

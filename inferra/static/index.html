@@ -99,13 +99,13 @@
       </div>
       <div id="display-body" class="block-body display">
         <div class="legend small">
-          <span class="needs-marks"><i class="glyph ring" aria-hidden="true"></i>Marked by a person: a ring as wide as the matching distance</span>
+          <span class="needs-marks"><i class="glyph ring" aria-hidden="true"></i>Human annotation: a ring as wide as the matching distance</span>
           <span><i class="glyph dot" aria-hidden="true"></i>Found by a model</span>
           <span><i class="glyph box" aria-hidden="true"></i>Found by a model, drawn as its box when the box is large enough on screen</span>
         </div>
-        <label class="needs-marks"><input id="show-marks" type="checkbox" checked> Show the marks on the models' panes</label>
+        <label class="needs-marks"><input id="show-marks" type="checkbox" checked> Show the human annotations on the models' panes</label>
         <label class="needs-marks"><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
-        <p id="no-marks-note" class="small muted" hidden>This file has no marks, so there is nothing to show or to score the models against. Add marks made with another tool in Project settings, part 2.</p>
+        <p id="no-marks-note" class="small muted" hidden>This file has no human annotations, so there is nothing to show or to score the models against. Add annotations made with another tool in Project settings, part 2.</p>
       </div>
       </section>
       <section class="block" data-block="colours">
@@ -114,7 +114,7 @@
       </div>
       <div id="colours-body" class="block-body colors">
         <table>
-          <thead><tr><th>Class</th><th class="pick">Found</th><th class="pick">Marks</th></tr></thead>
+          <thead><tr><th>Class</th><th class="pick">Found</th><th class="pick" title="Human annotations">Human</th></tr></thead>
           <tbody id="color-rows"></tbody>
         </table>
         <button id="reset-colors" type="button">Use the standard colours</button>
@@ -156,7 +156,7 @@
       <section class="pw-part">
         <h3><span class="pw-step">2</span>Annotations <span class="muted pw-optional">(optional)</span></h3>
         <div class="pw-buttons">
-          <button type="button" data-pw-kind="annotation-files" title="Inferra marks, CSV of points, COCO JSON, QuPath GeoJSON, or mask pictures">Add annotation files…</button>
+          <button type="button" data-pw-kind="annotation-files" title="Inferra's own annotation files, CSV of points, COCO JSON, QuPath GeoJSON, or mask pictures">Add annotation files…</button>
           <button type="button" data-pw-kind="annotation-folder" title="A folder with one annotation file or mask picture per picture, matched by file name">Add a folder of annotations…</button>
         </div>
         <ul id="pw-annotations" class="pw-list"></ul>
@@ -164,15 +164,15 @@
         <label id="pw-replace-row" class="pw-check" hidden><input id="pw-replace" type="checkbox"> <span id="pw-replace-text"></span></label>
         <div class="pw-row">
           <label for="pw-distance">Matching distance <span class="muted">(pixels)</span></label>
-          <input id="pw-distance" type="number" min="1" step="any" value="10" title="A model's find counts as right when it lies within this distance of a mark">
+          <input id="pw-distance" type="number" min="1" step="any" value="10" title="A model's find counts as right when it lies within this distance of a human annotation">
         </div>
-        <p class="small muted">Each object becomes one mark at its centre, matched to a picture by file name. Marks of pictures kept elsewhere are saved in the project folder.</p>
+        <p class="small muted">Each annotated object becomes one point at its centre, matched to a picture by file name. The annotations of pictures kept elsewhere are saved in the project folder.</p>
       </section>
       <section class="pw-part">
         <h3><span class="pw-step">3</span>Models</h3>
         <ul id="pw-models" class="pw-list pw-ticks"></ul>
         <div class="pw-buttons"><button type="button" id="pw-model-button">Add a model folder…</button></div>
-        <p class="small muted">The ticked models fill the panes in this order, after the marks when a file has some.</p>
+        <p class="small muted">The ticked models fill the panes in this order, after the human annotations when a file has some.</p>
       </section>
       <p id="pw-error" class="error small" role="alert"></p>
       <div class="pw-footer">

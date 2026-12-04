@@ -43,7 +43,7 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   and the models to tick; **Project
   settings** opens the same window for the open project; and the last two items open a project folder
   or close the open project.
-- **Files** appear as thumbnails; a small ring marks a file that people have marked. One click opens a
+- **Files** appear as thumbnails; a small ring shows a file that has human annotations. One click opens a
   file in every pane. Each section of the side panel folds away from its heading.
 - **Panes**: choose 1, 2 or 4 at the top. Each pane has its own model, chosen in the list above it.
   The panes pan and zoom together, and they keep their number and their models when you open another
@@ -54,10 +54,11 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   Delete removes it.
 - **The card** in the corner of each pane gives the count. Click it for the counts per class, with a
   box to hide or show each class.
-- **Marks**: when a picture has hand-made marks, one pane can show them, and each model's pane scores
-  the model against them: precision, recall and F1 per class, with the marks drawn as rings.
+- **Human annotations**: when a picture has them, one pane can show them, and each model's pane scores
+  the model against them: precision, recall and F1 per class, with the annotations drawn as rings.
   A model's finds are dots, or boxes once a box is large enough on screen to read. The Display
-  options about marks are greyed out for a file that has none.
+  options about human annotations are greyed out for a file that has none. Inferra keeps a picture's
+  human annotations in a `.marks.json` file.
 
 ### Videos
 

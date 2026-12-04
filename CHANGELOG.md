@@ -2,6 +2,8 @@
 
 ## 0.2.0 (2026-12-04)
 
+- The page calls a person's marks **human annotations**: in the pane list, the Display section, the colour
+  and score tables and the project window.
 - **Models exported to ONNX** run on a built-in runner, from their `model.json` and `.onnx` file, with no
   Python file and no PyTorch (install it with `uv sync --extra onnx`). It reads centre maps, sized from an
   area map when the network has one, and masks, boxed as rectangles or as equal-area circles. A model folder

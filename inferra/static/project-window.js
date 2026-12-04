@@ -94,7 +94,7 @@ function showAnnotations() {
   if (seen.unmatched) parts.push(`${number(seen.unmatched)} annotated names fit no picture, such as ${seen.unmatched_sample.join(", ")}.`);
   parts.push(...seen.warnings);
   $("pw-preview").textContent = parts.join(" ");
-  $("pw-replace-text").textContent = `Replace the marks of ${number(seen.have_marks)} pictures that have some already`;
+  $("pw-replace-text").textContent = `Replace the human annotations of ${number(seen.have_marks)} pictures that have some already`;
 }
 
 /** Read the chosen annotations against the pictures on the server; large masks take a few seconds.
@@ -139,7 +139,7 @@ async function saveProjectWindow() {
   state.projects = projects;
   setModels(models);
   const marks = result.marks && (result.marks.written || result.marks.skipped)
-    ? ` Marks written for ${number(result.marks.written)} pictures${result.marks.skipped ? `, ${number(result.marks.skipped)} kept as they were` : ""}.` : "";
+    ? ` Human annotations written for ${number(result.marks.written)} pictures${result.marks.skipped ? `, ${number(result.marks.skipped)} kept as they were` : ""}.` : "";
   const refused = (result.refused.length ? ` Not added: ${result.refused.join("; ")}.` : "") + marks;
   if (pw.mode === "new") {
     await openProject(result.id);

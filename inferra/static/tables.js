@@ -58,10 +58,10 @@ function scoreTable(rows, colors, hidden, onToggle) {
       make("td", "num", number(r.marked)), make("td", "num", number(r.found)));
     [r.precision, r.recall, r.f1].forEach((value) => {
       const cell = make("td", "num", ratio(value));
-      if (few) { cell.style.opacity = "0.55"; cell.title = `Fewer than ${FEW} marks: too few to trust`; }
+      if (few) { cell.style.opacity = "0.55"; cell.title = `Fewer than ${FEW} human annotations: too few to trust`; }
       row.append(cell);
     });
     return row;
   });
-  return table([["toggle", ""], ["", "Class"], ["num", "Marked"], ["num", "Found"], ["num", "Precision"], ["num", "Recall"], ["num", "F1"]], built);
+  return table([["toggle", ""], ["", "Class"], ["num", "Human"], ["num", "Found"], ["num", "Precision"], ["num", "Recall"], ["num", "F1"]], built);
 }
