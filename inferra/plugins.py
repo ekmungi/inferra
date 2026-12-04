@@ -1,0 +1,177 @@
+"""The model contract: every model is a folder with a model.json and the Python code that runs it.
+
+model.json describes the model; its "adapter" names a class in a .py file inside the same folder:
+
+    {"name": "Spot finder", "adapter": "detector.py:Detector", "classes": ["spot"]}
+
+The class has load(folder, device, options) and detect(image). The image is an RGB array; detect
+returns one dictionary per object found, {"x", "y", "cls", "score"}, with the centre in pixels from
+the image's top-left corner, and optionally "box": [left, top, right, bottom] in the same pixels.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import inspect
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"  # the example models that ship with Inferra
+MODEL_FILE = "model.json"
+RESERVED_ID = "marks"  # the page's choice that shows a file's marks, so no model may take it as its id
+COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+TEXT_MAX = 400  # characters kept of a model's description
+NAME_MAX = 80
+CLASSES_MAX = 64
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """What Inferra knows about a model before loading it."""
+
+    id: str
+    name: str
+    folder: Path
+    adapter: str = ""
+    classes: tuple[str, ...] = ()
+    target_classes: tuple[str, ...] = ()
+    colors: dict = field(default_factory=dict)
+    count_label: str = ""
+    mpp: float | None = None  # the µm per pixel the model expects; None runs it at the picture's own pixels
+    options: dict = field(default_factory=dict)
+    use_cases: tuple[str, ...] = ()  # the use cases that offer the model; empty means every one
+    description: str = ""
+    weights: str | None = None
+    available: bool = True
+    error: str = ""
+    example: bool = False
+
+    def public(self) -> dict:
+        """The fields the page needs."""
+        return {
+            "id": self.id, "name": self.name, "classes": list(self.classes), "target_classes": list(self.target_classes),
+            "colors": self.colors, "count_label": self.count_label, "mpp": self.mpp, "use_cases": list(self.use_cases),
+            "description": self.description, "available": self.available, "error": self.error, "example": self.example,
+        }
+
+    def serves(self, use_case: str) -> bool:
+        """Whether the model is offered in a use case."""
+        return not self.use_cases or use_case.lower() in self.use_cases
+
+
+def inside(folder: Path, name: str) -> Path:
+    """The path of a file named in model.json. Raises ValueError unless it stays inside the model folder."""
+    path = (Path(folder) / name).resolve()
+    if not path.is_relative_to(Path(folder).resolve()):
+        raise ValueError(f"{name} must be a file inside the model folder")
+    return path
+
+
+def _strings(value, what: str, limit: int = CLASSES_MAX) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise ValueError(f"{what} must be a list of names")
+    return tuple(v[:NAME_MAX] for v in value[:limit])
+
+
+def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
+    """A model's spec from its folder. Raises ValueError, KeyError or TypeError when model.json is not valid."""
+    card = json.loads((Path(folder) / MODEL_FILE).read_text(encoding="utf-8"))
+    if not isinstance(card, dict):
+        raise ValueError("model.json must hold one JSON object")
+    adapter = card["adapter"]
+    file_name, _, class_name = str(adapter).rpartition(":")
+    if not file_name.endswith(".py") or not class_name.isidentifier():
+        raise ValueError(f"adapter {adapter!r} must name a class in a .py file of the folder, such as \"detector.py:Detector\"")
+    if not inside(folder, file_name).is_file():
+        raise ValueError(f"{file_name} is not in the model folder")
+    classes = _strings(card.get("classes", ["object"]), "classes")
+    targets = _strings(card["target_classes"], "target_classes") if "target_classes" in card else classes
+    weights = card.get("weights")
+    if weights is not None:
+        inside(folder, str(weights))
+    mpp = card.get("mpp")
+    if mpp is not None and (not isinstance(mpp, (int, float)) or mpp <= 0):
+        raise ValueError("mpp must be a positive number of micrometres per pixel")
+    options = card.get("options", {})
+    if not isinstance(options, dict):
+        raise ValueError("options must be a JSON object")
+    colors = card.get("colors", {})
+    colors = {str(k)[:NAME_MAX]: v for k, v in colors.items() if isinstance(v, str) and COLOR.fullmatch(v)} if isinstance(colors, dict) else {}
+    use_cases = card.get("use_cases", [])
+    available = weights is None or (Path(folder) / str(weights)).is_file()
+    return ModelSpec(
+        id=model_id, name=str(card.get("name", model_id))[:NAME_MAX], folder=Path(folder), adapter=str(adapter),
+        classes=classes, target_classes=targets, colors=colors, count_label=str(card.get("count_label", ""))[:40],
+        mpp=float(mpp) if mpp is not None else None, options=options,
+        use_cases=tuple(u.lower() for u in _strings(use_cases, "use_cases")) if use_cases else (),
+        description=str(card.get("description", ""))[:TEXT_MAX], weights=str(weights) if weights is not None else None,
+        available=available, error="" if available else f"the weights file {weights} is not in the model folder",
+        example=example,
+    )
+
+
+def _broken(model_id: str, folder: Path, error: Exception, example: bool) -> ModelSpec:
+    """A model folder whose model.json cannot be used: listed, but not usable, with the reason."""
+    log.warning("model folder %s is not usable: %s", folder, error)
+    return ModelSpec(id=model_id, name=folder.name, folder=folder, available=False,
+                     error=f"model.json is not valid: {error}", example=example)
+
+
+def list_models(models_dir: Path | None, added: list[Path] = ()) -> list[ModelSpec]:
+    """Every model: the examples that ship with Inferra, the folders under models_dir, then added folders.
+
+    A model's id is its folder name; an added folder whose name is taken gets a short suffix made
+    from its full path, so its id stays the same between starts.
+    """
+    folders: list[tuple[Path, bool]] = [(card.parent, True) for card in sorted(EXAMPLES_DIR.glob(f"*/{MODEL_FILE}"))]
+    if models_dir and Path(models_dir).is_dir():
+        folders += [(card.parent, False) for card in sorted(Path(models_dir).glob(f"*/{MODEL_FILE}"))]
+    folders += [(Path(folder), False) for folder in added if (Path(folder) / MODEL_FILE).is_file()]
+    specs: dict[str, ModelSpec] = {}
+    for folder, example in folders:
+        model_id = folder.name.lower()
+        if model_id == RESERVED_ID:
+            model_id = f"{model_id}-model"
+        if model_id in specs:
+            if specs[model_id].folder.resolve() == folder.resolve():
+                continue  # the same folder listed twice
+            model_id = f"{model_id}-{hashlib.sha1(folder.resolve().as_posix().encode()).hexdigest()[:4]}"
+        try:
+            specs[model_id] = read_spec(model_id, folder, example)
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            specs[model_id] = _broken(model_id, folder, error, example)
+    # Your own models first, the examples last
+    return sorted(specs.values(), key=lambda spec: spec.example)
+
+
+def _adapter_class(spec: ModelSpec) -> type:
+    """Import the class that model.json names, from the file inside the model folder."""
+    file_name, _, class_name = spec.adapter.rpartition(":")
+    module_name = "inferra_model_" + re.sub(r"\W", "_", spec.id)
+    module_spec = importlib.util.spec_from_file_location(module_name, inside(spec.folder, file_name))
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return getattr(module, class_name)
+
+
+def load_detector(spec: ModelSpec, device: str):
+    """Create and load a model's detector. Raises RuntimeError when the model is not available."""
+    if not spec.available:
+        raise RuntimeError(spec.error or f"model {spec.id} is not available")
+    detector = _adapter_class(spec)()
+    load = getattr(detector, "load", None)
+    if load is not None:
+        takes = len(inspect.signature(load).parameters)
+        load(spec.folder, device, dict(spec.options)) if takes >= 3 else load(spec.folder, device)
+    return detector
+
+
+def accepts_cancel(detector) -> bool:
+    """True when the detector's detect() takes a cancel callback, so a run can stop part way."""
+    return "cancel" in inspect.signature(detector.detect).parameters

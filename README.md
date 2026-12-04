@@ -1,0 +1,159 @@
+# Inferra
+
+Inferra shows what an image model finds in your pictures, videos and whole-slide images. You open a
+file, choose up to four models, and see each model's finds side by side on the same picture or frame,
+with counts per class. When people have marked a picture by hand, Inferra also scores each model
+against those marks.
+
+It runs on your own computer, in your browser. Nothing is uploaded anywhere.
+
+![Inferra running the example model on every frame of the demonstration video](docs/screenshot.jpg)
+
+## Start it
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python and
+everything else Inferra needs.
+
+```
+git clone https://github.com/ekmungi/inferra.git
+cd inferra
+uv run inferra
+```
+
+Your browser opens Inferra at `http://127.0.0.1:8800`. On Windows you can also double-click
+`start.cmd`; on macOS and Linux, run `./start.sh`.
+
+The first start makes a `data/demo` folder with a generated picture of spots, the marks for it, and a
+short video of moving spots. The example model, **Spot finder**, finds those spots. It is a classical
+method rather than an AI model, so it needs no weights and no download, and it shows the whole model
+contract in a few lines.
+
+To stop Inferra, press Ctrl+C in the window where it runs.
+
+## Use it
+
+- **Use cases** are the tabs at the top of the side panel. Each one is a folder in `data`, such as
+  `data/traffic` or `data/microscopy`, and each lists its own files and its own models.
+- **Files** appear as thumbnails. One click opens a file in every pane.
+- **Panes**: choose 1, 2 or 4 at the top. Each pane has its own model, chosen in the list above it.
+  The panes pan and zoom together.
+- **Run** runs every pane's model on what is on screen. To run on a smaller area, press
+  **Draw region** (or hold Shift) and drag. Drag a region to move it, or drag its edges to resize it;
+  Delete removes it.
+- **The card** in the corner of each pane gives the count. Click it for the counts per class, with a
+  box to hide or show each class.
+- **Marks**: when a picture has hand-made marks, one pane can show them, and each model's pane scores
+  the model against them: precision, recall and F1 per class, with the marks drawn as rings.
+
+### Videos
+
+A video opens with a bar under the panes:
+
+- **Play and pause** (or the space bar), **one frame back and forward** (or the arrow keys; Shift
+  moves 10 frames), and a slider.
+- **Run** runs the models on the frame on screen. After that, stepping to another frame runs them
+  there too, so you can step through a video and watch what each model finds.
+- **Run range** runs every pane's model on frames *first* to *last*, every *n* frames. The card then
+  draws the count on each frame as a small line chart; click the chart to go to that frame. Playing
+  the video afterwards shows each frame's finds.
+
+Every frame comes from the server as a picture, so the finds always belong to the frame you see.
+Playback is a preview and may run slower than the video's own rate.
+
+### Pictures and slides
+
+Pictures (PNG, JPEG, BMP, WebP) and whole-slide images (SVS, TIFF, NDPI, MRXS, SCN and the other
+formats [OpenSlide](https://openslide.org) reads) open as zoomable tiles, so a slide of any size
+stays fast.
+
+## Your files
+
+Put files in a use-case folder under `data`, or press **+** in the side panel to add a folder or files
+from anywhere on your computer. Added files stay where they are; Inferra stores only their paths, in
+`data/.sources.json`.
+
+Files beside a picture, slide or video add to it. For a picture named `cells.png`:
+
+| File | What it holds |
+| --- | --- |
+| `cells.marks.json` | Hand-made marks to score the models against (pictures and slides): `{"note": "...", "distance": 10, "marks": [{"x": 120.5, "y": 88, "cls": "cell"}]}`. A model's find pairs with a mark within `distance` pixels. |
+| `cells.case.json` | Whether each model saw this file in training, shown on its pane: `{"note": "...", "seen": {"my-model": "seen"}}`, with `seen`, `not seen` or `may have been seen`. Videos may have one too. |
+| `cells.png.json` | The picture's resolution in micrometres per pixel: `{"mpp": 0.25}`. It lets the card give an area and a density. Slides usually carry their own. |
+
+A use-case folder may hold a `layout.json`, which sets how many panes its files open with and what
+each pane shows first: `{"panes": 2, "line_up": ["marks", "my-model"]}`.
+
+## Your models
+
+A model is a folder holding a `model.json` and a Python file. Put the folder in `models`, or press
+**+** and choose **Add a model folder**. The quickest start is to copy
+[`inferra/examples/blob-finder`](inferra/examples/blob-finder) and change it.
+
+`model.json`:
+
+```json
+{
+  "name": "Car finder",
+  "description": "Finds cars and lorries in street video.",
+  "adapter": "detector.py:CarFinder",
+  "classes": ["car", "lorry"],
+  "target_classes": ["car"],
+  "colors": {"car": "#22d3ee", "lorry": "#facc15"},
+  "count_label": "cars",
+  "use_cases": ["traffic"],
+  "weights": "model.pt",
+  "options": {"threshold": 0.4}
+}
+```
+
+Only `adapter` is required. `target_classes` are the classes the card's headline counts (all classes
+when left out). `use_cases` limits the model to those use cases (every use case when left out).
+`weights` names a file in the folder; the model is listed as unable to run until that file is there.
+`mpp` (micrometres per pixel) is for microscopy models: Inferra then rescales each region to the
+resolution the model was trained at.
+
+`detector.py`:
+
+```python
+class CarFinder:
+    def load(self, folder, device, options):
+        """Called once. folder holds your weights; device is "cuda" or "cpu"; options come from model.json."""
+        ...
+
+    def detect(self, image, cancel=None):
+        """image is an RGB array (height x width x 3). Return one dict per object found."""
+        return [{"x": 120.5, "y": 88.0, "cls": "car", "score": 0.93, "box": [100, 70, 141, 106]}]
+```
+
+`x` and `y` are the object's centre in the image's pixels, `box` (optional) is
+`[left, top, right, bottom]`, and `score` is between 0 and 1. A long-running `detect` may call
+`cancel()` now and then and stop when it returns true, so a newer run is not kept waiting. Inferra
+runs one model at a time, and it keeps up to four models loaded.
+
+A model that needs PyTorch or another library: add it with `uv add torch`, then start Inferra as
+usual. With PyTorch installed, Inferra gives your model the graphics card when there is one (or choose
+with `--device cpu`).
+
+**A model folder is code that runs with your rights.** Only add model folders you trust.
+
+## Options
+
+```
+uv run inferra --data D:/my-data --models D:/my-models --port 8801 --device cpu --no-browser
+```
+
+The port can also be set with the `INFERRA_PORT` environment variable. Inferra answers only on this
+computer (127.0.0.1) and refuses requests from other sites.
+
+## Tests
+
+```
+uv run pytest
+```
+
+The page's own scripts are tested in Node when Node is installed.
+
+## Licence
+
+MIT; see [LICENSE](LICENSE). Inferra includes [OpenSeadragon](https://openseadragon.github.io), under
+its BSD licence ([`inferra/static/vendor/OPENSEADRAGON-LICENSE.txt`](inferra/static/vendor/OPENSEADRAGON-LICENSE.txt)).

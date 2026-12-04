@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<!-- Inferra's single page: toolbar, one to four linked panes, the video bar, and the side panel. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inferra</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5' fill='none' stroke='%238b7cf6' stroke-width='2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <h1>Inferra</h1>
+      <span class="tag">See what your models find</span>
+    </div>
+    <div class="controls">
+      <div class="field">
+        <span id="layout-label">Panes</span>
+        <div id="layout" class="group" role="group" aria-labelledby="layout-label">
+          <button type="button" data-count="1" aria-pressed="false" title="One pane">1</button>
+          <button type="button" data-count="2" aria-pressed="false" title="Two panes side by side">2</button>
+          <button type="button" data-count="4" aria-pressed="false" title="Four panes">4</button>
+        </div>
+      </div>
+      <button id="select" type="button" title="Drag on any pane to draw a region (or hold Shift and drag at any time)">Draw region</button>
+      <button id="run" class="primary" type="button" title="Run every pane's model on the region, or on what is on screen">Run</button>
+    </div>
+  </header>
+  <main>
+    <div class="work">
+      <div id="panes" class="panes" data-count="1">
+        <p id="hint" class="hint"></p>
+      </div>
+      <div id="video-bar" class="video-bar" hidden>
+        <button id="back" type="button" title="One frame back (left arrow)" aria-label="One frame back">◀︎❙</button>
+        <button id="play" type="button" title="Play or pause (space)" aria-label="Play">▶︎</button>
+        <button id="forward" type="button" title="One frame forward (right arrow)" aria-label="One frame forward">❙▶︎</button>
+        <input id="slider" type="range" min="0" value="0" step="1" aria-label="Frame">
+        <span id="frame-text" class="frame-text num"></span>
+        <span class="range">
+          Frames <input id="range-start" type="number" min="0" value="0" aria-label="First frame of the range">
+          to <input id="range-end" type="number" min="0" value="0" aria-label="Last frame of the range">
+          every <input id="range-step" type="number" min="1" value="1" aria-label="Take every this many frames">
+          <button id="run-range" type="button" title="Run every pane's model on the same region of each frame in the range">Run range</button>
+        </span>
+      </div>
+    </div>
+    <aside class="side">
+      <nav id="use-cases" class="tabs" role="tablist" aria-label="Use cases"></nav>
+      <section id="notice" class="muted small" aria-live="polite"></section>
+      <section id="error" class="error" role="alert"></section>
+      <div class="files-head">
+        <span id="file-count" class="small muted"></span>
+        <details id="add" class="add">
+          <summary title="Add files to this use case, or add a model" aria-label="Add files or a model">+</summary>
+          <div class="add-menu">
+            <button type="button" data-kind="folder">Add a folder…</button>
+            <button type="button" data-kind="files">Add pictures, videos or slides…</button>
+            <p class="small muted">They stay where they are; nothing is copied.</p>
+            <hr>
+            <button type="button" data-kind="model">Add a model folder…</button>
+          </div>
+        </details>
+      </div>
+      <div id="files" class="thumbs" aria-label="Files of this use case"></div>
+      <section class="display">
+        <div class="legend small">
+          <span><i class="glyph ring" aria-hidden="true"></i>Marked by a person</span>
+          <span><i class="glyph dot" aria-hidden="true"></i>Found by a model</span>
+        </div>
+        <label><input id="show-marks" type="checkbox" checked> Show the marks on the models' panes</label>
+        <label><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
+      </section>
+      <details class="colors">
+        <summary>Class colours</summary>
+        <table>
+          <thead><tr><th>Class</th><th class="pick">Found</th><th class="pick">Marks</th></tr></thead>
+          <tbody id="color-rows"></tbody>
+        </table>
+        <button id="reset-colors" type="button">Use the standard colours</button>
+      </details>
+      <footer class="small muted">Inferra runs on this computer only. A model's results are for testing, not for decisions about people.</footer>
+    </aside>
+  </main>
+  <script src="/static/vendor/openseadragon.min.js"></script>
+  <script src="/static/util.js"></script>
+  <script src="/static/classes.js"></script>
+  <script src="/static/geometry.js"></script>
+  <script src="/static/frames.js"></script>
+  <script src="/static/layer.js"></script>
+  <script src="/static/progress.js"></script>
+  <script src="/static/tables.js"></script>
+  <script src="/static/pane.js"></script>
+  <script src="/static/panel.js"></script>
+  <script src="/static/app.js"></script>
+  <script src="/static/region.js"></script>
+  <script src="/static/video.js"></script>
+  <script src="/static/runs.js"></script>
+</body>
+</html>

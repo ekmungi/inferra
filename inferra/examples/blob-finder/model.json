@@ -1,0 +1,9 @@
+{
+  "name": "Spot finder (example, no AI)",
+  "description": "A classical method that finds dark and light spots against the local background. It needs no training and no weights; copy its folder to start your own model.",
+  "adapter": "detector.py:BlobFinder",
+  "classes": ["dark spot", "light spot"],
+  "colors": {"dark spot": "#22d3ee", "light spot": "#facc15"},
+  "count_label": "spots",
+  "options": {"contrast": 30, "min_area": 12, "max_area": 20000, "background": 61, "find": "both"}
+}

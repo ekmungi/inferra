@@ -1,0 +1,220 @@
+// Runs: one press of Run runs every pane's model on the same region of the frame on screen, and Run
+// range runs it on a range of a video's frames. The server runs one model at a time, so the panes queue
+// and each fills in when its model finishes. This file also wires the buttons and starts the page.
+
+const BUSY_DELAY_MS = 400; // a run shorter than this never shows the Cancel button, so the button does not flicker
+const watcher = new RunWatcher(showProgress);
+
+/** A new group id: the runs of one press, which queue behind each other on the server. */
+const newGroup = () => `run-${Date.now().toString(36)}-${state.runSeq}`;
+
+/** Count one more or one fewer run in flight; the Run button offers Cancel while any runs. */
+function setRunning(change) {
+  state.running = Math.max(0, state.running + change);
+  clearTimeout(state.busyTimer);
+  $("run-range").disabled = state.running > 0;
+  if (state.running) {
+    watcher.start();
+    state.busyTimer = setTimeout(() => {
+      if (!state.running) return;
+      $("run").textContent = "Cancel";
+      $("run").classList.add("cancel");
+    }, BUSY_DELAY_MS);
+  } else {
+    $("run").textContent = "Run";
+    $("run").classList.remove("cancel");
+    if (state.cancelling) { state.cancelling = false; setNotice(""); }
+  }
+  updateHint();
+}
+
+/** Each waiting or running pane says what its model is doing, or that it waits for the model before it. */
+function showProgress(status) {
+  shownPanes().forEach((p) => {
+    if (!p.pending) return;
+    if (status.stage !== "idle" && status.model === p.shown) p.setState(stageText(status), stageFraction(status), true);
+    else if ((status.waiting || []).includes(p.shown)) p.setState(WAITING_TEXT, null, true);
+  });
+  if (!state.running && status.stage === "idle") watcher.stop();
+}
+
+/**
+ * Run one request for a pane; done(result) shows the result unless the run went stale meanwhile (a new
+ * file, region or model). The server queues it with the other runs of the current group.
+ */
+async function paneRun(pane, path, body, done) {
+  const seq = state.runSeq, token = Symbol("run"), model = state.models[body.model];
+  const current = () => seq === state.runSeq && pane.token === token;
+  pane.token = token;
+  pane.pending = true;
+  pane.setState("Queued", null, true);
+  setRunning(+1);
+  try {
+    await state.cancelSent; // a cancel sent just before must reach the server first, or it would stop this run
+    if (!current()) return;
+    const result = await api(path, { ...body, group: state.group });
+    if (!current()) return;
+    if (result.cancelled) { pane.setState("Cancelled"); return; }
+    done(result, model);
+  } catch (error) {
+    if (current()) pane.setState(error.message, null, false, true);
+  } finally {
+    if (current()) pane.pending = false;
+    if (seq === state.runSeq) setRunning(-1);
+  }
+}
+
+/** Point a pane at a region; results on another region are forgotten, results on this one are kept. */
+function aimPane(pane, region) {
+  if (!sameRegion(pane.region, region)) {
+    pane.results = new Map();
+    pane.range = null;
+  }
+  pane.region = region;
+}
+
+/** Run a pane's model on a region of the frame on screen, and show what it found (and its scores on a marked file). */
+function runPane(pane, region) {
+  if (!state.models[pane.shown] || !state.file) return;
+  aimPane(pane, region);
+  const frame = state.frame;
+  pane.result = null;
+  pane.render();
+  paneRun(pane, "/api/detect", { media: state.file.id, model: pane.shown, frame, ...region }, (result, model) => {
+    const shown = { ...result, modelInfo: model };
+    pane.results.set(result.frame, shown);
+    if (pane.frame === result.frame) pane.result = shown;
+    pane.setState(`Ran in ${result.seconds.toFixed(2)} s`);
+    pane.render();
+    updateHint();
+  });
+}
+
+/** Run a pane's model on the same region of every frame in a range; the card draws the count per frame. */
+function runPaneRange(pane, region, range) {
+  if (!state.models[pane.shown] || !isVideo()) return;
+  aimPane(pane, region);
+  pane.range = null;
+  pane.result = null;
+  pane.render();
+  paneRun(pane, "/api/detect-range", { media: state.file.id, model: pane.shown, ...region, ...range }, (result, model) => {
+    const counts = result.frames.map((r) => {
+      pane.results.set(r.frame, { ...r, modelInfo: model });
+      return { frame: r.frame, n: model.target_classes.reduce((sum, c) => sum + (r.counts[c] || 0), 0) };
+    });
+    pane.range = { ...range, counts };
+    pane.result = pane.results.get(pane.frame) || null;
+    pane.setState(`Ran ${number(counts.length)} frames in ${result.seconds.toFixed(1)} s`);
+    pane.render();
+    updateHint();
+  });
+}
+
+/**
+ * Settle the region to run on: the drawn region while it is on screen, else what is on screen. Returns
+ * it, or null when no file is open.
+ */
+function settleRegion() {
+  const chosen = state.file ? regionToRun() : null;
+  if (!chosen) return null; // no pane has the file open yet
+  forgetRuns();
+  setError("");
+  const { region, fromView, replaced } = chosen;
+  setNotice(replaced ? "Ran on what is on screen, because part of the region was off screen." : "");
+  if (fromView) state.selection = null; // a region off screen gives way to the area run on
+  state.counted = region;
+  setStale(false);
+  drawOutline();
+  updateHint();
+  state.group = newGroup();
+  return region;
+}
+
+/** Run every shown pane on the region of the frame on screen, or cancel the runs going on. */
+function runAll() {
+  if (state.running) { cancelRuns(); return; }
+  stopPlaying();
+  const region = settleRegion();
+  if (!region) return;
+  shownPanes().forEach((p) => {
+    if (p.shown === MARKS) { p.region = region; p.render(); } else runPane(p, region);
+  });
+}
+
+/** Run every shown pane on the region of each frame in the range under the slider. */
+function runRange() {
+  if (state.running || !isVideo()) return;
+  stopPlaying();
+  const range = rangeChoice();
+  const region = settleRegion();
+  if (!region) return;
+  shownPanes().forEach((p) => { if (p.shown !== MARKS) runPaneRange(p, region, range); });
+}
+
+/** Ask the server to stop every run; runs started later wait until it has answered. */
+const sendCancel = () => { state.cancelSent = fetch("/api/cancel", { method: "POST" }).catch(() => {}); };
+
+function cancelRuns() {
+  sendCancel();
+  state.cancelling = true;
+  setNotice("Cancelling…");
+}
+
+/** Make every run in flight stale, so no result lands on a new file or region; the server stops them too. */
+function forgetRuns() {
+  state.runSeq++;
+  if (state.running) sendCancel();
+  state.running = 0;
+  panes.forEach((p) => { if (p.pending) { p.pending = false; p.setState(""); } });
+  setRunning(0);
+}
+
+/** Forget every pane's results, as when a new region is drawn. */
+function clearCounts() {
+  state.counted = null;
+  setStale(false);
+  panes.forEach((p) => p.forget());
+  updateHint();
+}
+
+// ---- Wiring and start-up ------------------------------------------------------------------------
+
+panes.forEach(wirePane);
+document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("click", () => {
+  const before = state.layout;
+  setLayout(Number(b.dataset.count), true);
+  // Panes that come into view run on the region the others ran on, so all panes stay comparable; a
+  // pane that already holds a result for that region and frame keeps it instead of running again.
+  if (!state.counted || state.stale || state.running) return;
+  state.group = newGroup();
+  panes.slice(before, state.layout).forEach((p) => {
+    if (p.shown === MARKS) { p.region = state.counted; p.render(); }
+    else if (!(sameRegion(p.region, state.counted) && p.results.has(state.frame))) runPane(p, state.counted);
+  });
+}));
+$("select").addEventListener("click", () => setDrawing(!state.drawing));
+$("run").addEventListener("click", runAll);
+$("run-range").addEventListener("click", runRange);
+document.querySelectorAll("#add [data-kind]").forEach((b) => b.addEventListener("click", () => add(b.dataset.kind).catch(fail)));
+// The add menu closes on a click anywhere else, as a menu does.
+document.addEventListener("click", (e) => { if ($("add").open && !$("add").contains(e.target)) $("add").open = false; });
+document.addEventListener("keydown", (e) => {
+  if (removeRegionKey(e)) { e.preventDefault(); return; }
+  if (e.key !== "Escape") return;
+  if (state.drawing) setDrawing(false); else if (state.running) cancelRuns();
+});
+
+async function startPage() {
+  const [useCases, models] = await Promise.all([api("/api/use-cases"), api("/api/models")]);
+  setModels(models);
+  state.useCases = useCases;
+  const saved = Number(localStorage.getItem(REMEMBER.layout));
+  if (LAYOUTS.includes(saved)) setLayout(saved, true);
+  panel.showUseCases(useCases, null);
+  updateHint();
+  if (!useCases.length) return;
+  const last = localStorage.getItem(REMEMBER.useCase);
+  await openUseCase(useCases.some((u) => u.id === last) ? last : useCases[0].id);
+}
+
+startPage().catch(fail);
