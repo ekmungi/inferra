@@ -149,3 +149,23 @@ def test_a_project_name_that_cannot_be_a_folder_is_refused(client, name, tmp_pat
 def test_another_site_cannot_make_a_project(client):
     answer = client.post("/api/projects", json={"name": "sneaky"}, headers={"origin": "https://elsewhere.example"})
     assert answer.status_code == 403
+
+
+def test_a_project_is_opened_from_the_dialog_and_closed(demo_data, tmp_path, monkeypatch):
+    import shutil
+
+    from inferra import sources
+
+    data = tmp_path / "data"
+    shutil.copytree(demo_data, data)
+    elsewhere = tmp_path / "far" / "plates"
+    elsewhere.mkdir(parents=True)
+    client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    monkeypatch.setattr(sources, "choose_paths", lambda kind: [elsewhere] if kind == "folder" else [])
+    assert client.post("/api/projects/open", json={}).json() == {"id": "plates", "cancelled": False}
+    assert {p["id"] for p in client.get("/api/projects").json()} == {"demo", "plates"}
+    assert client.post("/api/projects/close", json={"project": "plates"}).json() == {"closed": "plates"}
+    assert [p["id"] for p in client.get("/api/projects").json()] == ["demo"]
+    assert client.post("/api/projects/close", json={"project": "plates"}).status_code == 404
+    monkeypatch.setattr(sources, "choose_paths", lambda kind: [])
+    assert client.post("/api/projects/open", json={}).json() == {"id": None, "cancelled": True}

@@ -157,3 +157,39 @@ def test_an_unreadable_open_list_opens_the_data_folders_projects(tmp_path):
     picture(data / "kept" / "a.png")
     data.joinpath(OPEN_FILE).write_text("broken")
     assert [p["id"] for p in library(tmp_path).projects()] == ["kept"]
+
+
+def test_a_folder_from_anywhere_opens_as_a_project_and_gets_a_project_file(tmp_path):
+    lib = library(tmp_path)
+    folder = tmp_path / "far" / "plates"
+    picture(folder / "well.png")
+    assert lib.open_project(folder) == "plates"
+    assert (folder / PROJECT_FILE).is_file() and read_project(folder).name == "Plates"
+    assert lib.open_project(folder) == "plates"  # opening it again only chooses it
+    assert [m.name for m in lib.media("plates").values()] == ["well.png"]
+
+
+def test_a_second_open_project_of_the_same_name_or_a_drive_is_refused(tmp_path):
+    lib = library(tmp_path)
+    picture(tmp_path / "one" / "plates" / "a.png")
+    picture(tmp_path / "two" / "plates" / "b.png")
+    lib.open_project(tmp_path / "one" / "plates")
+    with pytest.raises(FileExistsError, match="open already"):
+        lib.open_project(tmp_path / "two" / "plates")
+    with pytest.raises(ValueError, match="whole drive"):
+        lib.open_project(tmp_path.anchor)
+    with pytest.raises(ValueError, match="not a folder"):
+        lib.open_project(tmp_path / "missing")
+
+
+def test_closing_a_project_keeps_its_files_and_forgets_its_media(tmp_path):
+    lib = library(tmp_path)
+    folder = tmp_path / "far" / "plates"
+    picture(folder / "well.png")
+    lib.open_project(folder)
+    (media_id,) = lib.media("plates")
+    lib.source(media_id)
+    lib.close_project("plates")
+    assert [p["id"] for p in lib.projects()] == [] and lib.media() == {}
+    assert (folder / PROJECT_FILE).is_file() and (folder / "well.png").is_file()
+    assert lib.open_project(folder) == "plates"  # and it opens again as it was

@@ -22,7 +22,7 @@ from fastapi import HTTPException
 from inferra.media import open_media
 from inferra.migration import migrate
 from inferra.plugins import MODEL_FILE, ModelSpec, list_models, load_detector
-from inferra.projects import (Project, check_project_name, folders_in, is_path, model_folders, project_media,
+from inferra.projects import (PROJECT_FILE, Project, check_project_name, folders_in, is_path, model_folders, project_media,
                               read_open, read_project, with_files, with_models, write_open, write_project)
 from inferra.scoring import MARKS_SUFFIX, read_marks
 from inferra.sources import Added, MediaInfo, added_models, refusal
@@ -155,6 +155,45 @@ class Library:
         write_project(Project(folder, name))
         self._keep_open([*(p.folder for p in opened), folder])
         return name
+
+    def open_project(self, folder: Path) -> str:
+        """Open a project folder from anywhere and return its id; a folder without project.json gets one.
+
+        A project already open is only chosen again. Raises ValueError for a path that is not a folder or is a
+        whole drive, and FileExistsError when another open project has the same folder name.
+        """
+        folder = Path(folder).resolve()
+        if not folder.is_dir():
+            raise ValueError(f"{folder}: not a folder")
+        if folder.parent == folder:
+            raise ValueError("A whole drive cannot be a project. Choose a folder on it.")
+        opened = self.open_projects()
+        same = next((p for p in opened if p.folder.resolve() == folder), None)
+        if same is not None:
+            return same.id
+        if any(p.id.lower() == folder.name.lower() for p in opened):
+            raise FileExistsError(f"A project called {folder.name!r} is open already. Close it first, or rename one of the folders.")
+        project = read_project(folder)
+        if not (folder / PROJECT_FILE).exists():
+            write_project(project)
+        self._keep_open([*(p.folder for p in opened), folder])
+        return project.id
+
+    def close_project(self, project_id: str) -> None:
+        """Take a project off the open list, close its files and unload the models no open project offers.
+        Nothing on disk is deleted. Raises HTTPException 404 when the project is not open."""
+        project = self.project(project_id)
+        rest = [p for p in self.open_projects() if p.id != project_id]
+        self._keep_open([p.folder for p in rest])
+        gone = {m.id for m in project_media(project)}
+        with self._lock:
+            for media_id in [k for k in self._open if k in gone]:
+                self._open.pop(media_id)  # a run still using it keeps its own reference
+        specs = self.models()
+        keep = {model_id for p in rest for model_id in offered(p, specs)}
+        with self._model_lock:
+            for model_id in [k for k in self._detectors if k not in keep]:
+                self._detectors.pop(model_id)
 
     def add_files(self, project_id: str, paths: list[Path]) -> Added:
         """List files and folders from elsewhere in a project's project.json; returns how many files are new."""

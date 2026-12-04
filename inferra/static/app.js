@@ -42,7 +42,7 @@ function setModels(models) {
 
 const currentProject = () => state.projects.find((u) => u.id === state.project) || {};
 /** The models the open project offers, in the order its project file lists them. */
-const projectModels = () => (currentProject().models || []).map((id) => state.models[id]).filter(Boolean);
+const projectModels = () => [].concat(currentProject().models || []).map((id) => state.models[id]).filter(Boolean);
 const fileMarked = () => !!(state.file && state.file.marks.length);
 const projectLayout = () => currentProject().layout || {};
 
@@ -158,6 +158,50 @@ async function createProject(name) {
   state.projects = await api("/api/projects");
   await openProject(made.id);
   setNotice(`Project "${projectName(made.id)}" is ready. Add its pictures, videos or slides with the picture button.`);
+}
+
+/** Ask the server to open its folder dialog, and open the folder chosen as a project. */
+async function openFolder() {
+  $("new-project").open = false;
+  setNotice("Choose a project folder in the window that opened.");
+  let result;
+  try {
+    result = await api("/api/projects/open", {});
+  } catch (error) {
+    setNotice("");
+    throw error;
+  }
+  if (result.cancelled) { setNotice(""); return; }
+  state.projects = await api("/api/projects");
+  await openProject(result.id);
+  setNotice(`Project "${projectName(result.id)}" is open.`);
+}
+
+/** Close the open project: it leaves the picker, and the next project opens. Nothing on disk changes. */
+async function closeProject() {
+  $("new-project").open = false;
+  const id = state.project;
+  if (!id) return;
+  const name = projectName(id);
+  await api("/api/projects/close", { project: id });
+  state.projects = await api("/api/projects");
+  setNotice(`Project "${name}" is closed. Open it again with the folder button.`);
+  if (state.projects.length) await openProject(state.projects[0].id);
+  else showNoProject();
+}
+
+/** Show that no project is open, with how to open or make one. */
+function showNoProject() {
+  state.projectSeq++;
+  state.project = null;
+  state.files = [];
+  localStorage.removeItem(REMEMBER.project);
+  panel.showProjects([], null);
+  panel.showFiles([], null);
+  panel.showModels([]);
+  panel.showColors([]);
+  closeFile();
+  setNotice("No project is open. Use the folder button to make a new project or open a project folder.");
 }
 
 /** How the page names a project, as the server does: "viral-plaques" becomes "Viral plaques". */

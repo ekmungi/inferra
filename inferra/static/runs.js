@@ -218,8 +218,14 @@ $("run-range").addEventListener("click", runRange);
 document.querySelectorAll("#add [data-kind]").forEach((b) => b.addEventListener("click", () => add(b.dataset.kind).catch(fail)));
 $("add-model").addEventListener("click", () => add("model").catch(fail));
 $("new-project-form").addEventListener("submit", (e) => { e.preventDefault(); createProject($("project-name").value).catch(fail); });
+$("open-project").addEventListener("click", () => openFolder().catch(fail));
+$("close-project").addEventListener("click", () => closeProject().catch(fail));
 $("new-project").addEventListener("toggle", () => {
-  if ($("new-project").open) { $("project-error").textContent = ""; $("project-name").focus(); }
+  if ($("new-project").open) {
+    $("project-error").textContent = "";
+    $("close-project").disabled = !state.project;
+    $("project-name").focus();
+  }
 });
 // A pop-up menu closes on a click anywhere else, or on Esc, as a menu does.
 const openMenus = () => [...document.querySelectorAll("details.pop[open]")];
@@ -239,7 +245,7 @@ async function startPage() {
   if (LAYOUTS.includes(saved)) setLayout(saved, true);
   panel.showProjects(projects, null);
   updateHint();
-  if (!projects.length) return;
+  if (!projects.length) { showNoProject(); return; }
   const last = localStorage.getItem(REMEMBER.project);
   await openProject(projects.some((u) => u.id === last) ? last : projects[0].id);
 }

@@ -100,6 +100,11 @@ offers, by id for a folder in `~/.inferra/models`, or by full path for a model f
 first file you open in the project, and after that the panes stay as you set them. `mpp` is the
 resolution, in micrometres per pixel, of the pictures that do not give their own.
 
+The folder button beside the project picker makes a new project, opens a project folder from anywhere
+(a folder without a `project.json` becomes a project), or closes the open project. Closing takes the
+project out of the picker and frees its files and models from memory; its folder and project file stay
+as they are. Inferra remembers which projects are open, in `~/.inferra/data/.projects.json`.
+
 Inferra 0.1 kept these settings in three other places. On its first start Inferra 0.2 writes a
 `project.json` into every project folder that has none, from the folder's `layout.json`, the files added
 from elsewhere (`~/.inferra/data/.sources.json`) and the `projects` lists in the models' `model.json`.

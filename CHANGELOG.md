@@ -2,6 +2,10 @@
 
 ## 0.2.0 (2026-12-04)
 
+- Projects can be **opened and closed** from the folder button beside the picker. Open a project folder
+  from anywhere on the computer; a folder without a project file becomes a project. Closing a project
+  takes it out of the picker and frees its files and models from memory; nothing on disk changes, and
+  the open projects come back after a restart.
 - Each project now has a **project file**, `project.json`, that holds everything it uses: its name, a
   note, the files and folders it uses from elsewhere, the models it offers, its pane layout and a
   resolution for pictures that give none. A project folder may sit anywhere on the computer, and a

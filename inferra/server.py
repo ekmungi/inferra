@@ -66,6 +66,12 @@ class ProjectRequest(BaseModel):
     name: str = Field(max_length=200)
 
 
+class ProjectRef(BaseModel):
+    """An open project, by its id."""
+
+    project: str = Field(min_length=1, max_length=200)
+
+
 class AddRequest(BaseModel):
     """Open the dialog to add files to a project, or a model folder; the paths come from the dialog, never from here."""
 
@@ -113,6 +119,36 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             raise HTTPException(409, str(error)) from None
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
+
+    @app.post("/api/projects/open")
+    def open_project() -> dict:
+        """Open the standard folder dialog on this computer and open the folder chosen as a project."""
+        paths = choose("folder")
+        if not paths:
+            return {"id": None, "cancelled": True}
+        try:
+            return {"id": library.open_project(paths[0]), "cancelled": False}
+        except FileExistsError as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
+    @app.post("/api/projects/close")
+    def close_project(request: ProjectRef) -> dict:
+        """Close an open project; its folder and project file stay as they are."""
+        library.project(request.project)  # 404 for a project that is not open
+        runs.cancel()  # a run on one of its files would have nowhere to show its result
+        library.close_project(request.project)
+        return {"closed": request.project}
+
+    def choose(kind: str) -> list[Path]:
+        """The paths chosen in the server's own dialog, with a busy or broken dialog reported to the page."""
+        try:
+            return sources.choose_paths(kind)
+        except sources.DialogBusy as error:
+            raise HTTPException(409, str(error)) from None
+        except RuntimeError as error:
+            raise HTTPException(500, str(error)) from None
 
     @app.get("/api/media")
     def media(project: str | None = None) -> list[dict]:
@@ -249,12 +285,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     def add(request: AddRequest) -> dict:
         if request.kind != "model" or request.project is not None:
             library.project(request.project)  # 404 before any dialog opens
-        try:
-            paths = sources.choose_paths(request.kind)
-        except sources.DialogBusy as error:
-            raise HTTPException(409, str(error)) from None
-        except RuntimeError as error:
-            raise HTTPException(500, str(error)) from None
+        paths = choose(request.kind)
         if not paths:
             return {"added": 0, "refused": [], "cancelled": True}
         if request.kind == "model":
