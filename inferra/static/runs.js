@@ -217,15 +217,13 @@ $("run").addEventListener("click", runAll);
 $("run-range").addEventListener("click", runRange);
 document.querySelectorAll("#add [data-kind]").forEach((b) => b.addEventListener("click", () => add(b.dataset.kind).catch(fail)));
 $("add-model").addEventListener("click", () => add("model").catch(fail));
-$("new-project-form").addEventListener("submit", (e) => { e.preventDefault(); createProject($("project-name").value).catch(fail); });
+$("new-project-button").addEventListener("click", () => openProjectWindow("new"));
+$("settings-button").addEventListener("click", () => openProjectWindow("settings"));
 $("open-project").addEventListener("click", () => openFolder().catch(fail));
 $("close-project").addEventListener("click", () => closeProject().catch(fail));
 $("new-project").addEventListener("toggle", () => {
-  if ($("new-project").open) {
-    $("project-error").textContent = "";
-    $("close-project").disabled = !state.project;
-    $("project-name").focus();
-  }
+  $("settings-button").disabled = !state.project;
+  $("close-project").disabled = !state.project;
 });
 // A pop-up menu closes on a click anywhere else, or on Esc, as a menu does.
 const openMenus = () => [...document.querySelectorAll("details.pop[open]")];

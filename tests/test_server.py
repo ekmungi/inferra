@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from conftest import BASE_URL
+
+DETECTOR_CODE = "class Detector:\n    pass\n"
 from inferra import __version__
 from inferra.server import create_app
 
@@ -118,7 +120,7 @@ def test_a_new_project_becomes_a_folder_and_a_tab(demo_data, tmp_path):
     shutil.copytree(demo_data, data)
     client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
     made = client.post("/api/projects", json={"name": "  Viral plaques "})
-    assert made.status_code == 200 and made.json() == {"id": "Viral plaques"}
+    assert made.status_code == 200 and made.json() == {"id": "Viral plaques", "refused": []}
     assert (data / "Viral plaques").is_dir()
     listed = {p["id"]: p for p in client.get("/api/projects").json()}
     assert listed["Viral plaques"]["files"] == 0 and listed["Viral plaques"]["name"] == "Viral plaques"
@@ -169,3 +171,42 @@ def test_a_project_is_opened_from_the_dialog_and_closed(demo_data, tmp_path, mon
     assert client.post("/api/projects/close", json={"project": "plates"}).status_code == 404
     monkeypatch.setattr(sources, "choose_paths", lambda kind: [])
     assert client.post("/api/projects/open", json={}).json() == {"id": None, "cancelled": True}
+
+
+def test_the_new_project_window_makes_a_project_from_chosen_files_and_models(demo_data, tmp_path, monkeypatch):
+    import json
+    import shutil
+
+    from conftest import write_model
+    from inferra import sources
+
+    data = tmp_path / "data"
+    shutil.copytree(demo_data, data)
+    shots, place = tmp_path / "shots", tmp_path / "D-drive"
+    shots.mkdir()
+    place.mkdir()
+    Image.new("RGB", (20, 10), "white").save(shots / "a.png")
+    counter = write_model(tmp_path / "far" / "counter", {"adapter": "detector.py:Detector"}, DETECTOR_CODE)
+    client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    answers = [[shots], [counter], [place]]  # what the dialog returns, in the order the window asks
+    monkeypatch.setattr(sources, "choose_paths", lambda kind: answers.pop(0))
+    folder = client.post("/api/choose", json={"kind": "folder"}).json()
+    assert folder["items"] == [{"name": "shots", "files": 1}]
+    model = client.post("/api/choose", json={"kind": "model"}).json()
+    assert model["items"] == [{"name": "counter", "id": "counter"}]
+    where = client.post("/api/choose", json={"kind": "place"}).json()
+    made = client.post("/api/projects", json={"name": "Plates", "note": "6-well", "mpp": 4.5, "place": where["choice"],
+                                              "files": [folder["choice"]], "models": ["blob-finder"],
+                                              "model_folders": [model["choice"]]})
+    assert made.json() == {"id": "Plates", "refused": []}
+    stored = json.loads((place / "Plates" / "project.json").read_text())
+    assert stored["note"] == "6-well" and stored["mpp"] == 4.5 and stored["files"] == [str(shots.resolve())]
+    assert stored["models"] == ["blob-finder", str(counter.resolve())]
+    listed = {p["id"]: p for p in client.get("/api/projects").json()}["Plates"]
+    assert listed["files"] == 1 and listed["models"] == ["blob-finder", "counter"]
+    saved = client.post("/api/projects/settings", json={"project": "Plates", "name": "Plates 2", "models": ["counter"]})
+    assert saved.status_code == 200
+    stored = json.loads((place / "Plates" / "project.json").read_text())
+    assert stored["name"] == "Plates 2" and stored["models"] == [str(counter.resolve())] and stored["mpp"] is None
+    expired = client.post("/api/projects", json={"name": "Other", "files": ["no-such-choice"]})
+    assert expired.status_code == 400 and "Choose it again" in expired.json()["detail"]

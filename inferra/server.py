@@ -24,6 +24,7 @@ from inferra import __version__, sources
 from inferra.detection import detect_frames, detect_region, frame_numbers
 from inferra.library import Library
 from inferra.plugins import ModelSpec
+from inferra.project_routes import choose, project_routes
 from inferra.runs import RunManager
 from inferra.scoring import inside, score
 from inferra.tiling import Cancelled
@@ -58,18 +59,6 @@ class RangeRequest(Region):
     start: int = Field(ge=0)
     end: int = Field(ge=0)
     step: int = Field(default=1, ge=1, le=10_000)
-
-
-class ProjectRequest(BaseModel):
-    """A new project's name; it becomes a folder in the data folder."""
-
-    name: str = Field(max_length=200)
-
-
-class ProjectRef(BaseModel):
-    """An open project, by its id."""
-
-    project: str = Field(min_length=1, max_length=200)
 
 
 class AddRequest(BaseModel):
@@ -107,48 +96,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
 
     # ---- Projects and media ---------------------------------------------------------------------
 
-    @app.get("/api/projects")
-    def projects() -> list[dict]:
-        return library.projects()
-
-    @app.post("/api/projects")
-    def create_project(request: ProjectRequest) -> dict:
-        try:
-            return {"id": library.create_project(request.name)}
-        except FileExistsError as error:
-            raise HTTPException(409, str(error)) from None
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from None
-
-    @app.post("/api/projects/open")
-    def open_project() -> dict:
-        """Open the standard folder dialog on this computer and open the folder chosen as a project."""
-        paths = choose("folder")
-        if not paths:
-            return {"id": None, "cancelled": True}
-        try:
-            return {"id": library.open_project(paths[0]), "cancelled": False}
-        except FileExistsError as error:
-            raise HTTPException(409, str(error)) from None
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from None
-
-    @app.post("/api/projects/close")
-    def close_project(request: ProjectRef) -> dict:
-        """Close an open project; its folder and project file stay as they are."""
-        library.project(request.project)  # 404 for a project that is not open
-        runs.cancel()  # a run on one of its files would have nowhere to show its result
-        library.close_project(request.project)
-        return {"closed": request.project}
-
-    def choose(kind: str) -> list[Path]:
-        """The paths chosen in the server's own dialog, with a busy or broken dialog reported to the page."""
-        try:
-            return sources.choose_paths(kind)
-        except sources.DialogBusy as error:
-            raise HTTPException(409, str(error)) from None
-        except RuntimeError as error:
-            raise HTTPException(500, str(error)) from None
+    app.include_router(project_routes(library, runs))
 
     @app.get("/api/media")
     def media(project: str | None = None) -> list[dict]:

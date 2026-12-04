@@ -142,24 +142,6 @@ async function add(kind) {
   if (!state.file && files.length) await openFile(files[0].id);
 }
 
-/** Make a new project (a folder in the data folder) and open it; a refused name is explained in the form. */
-async function createProject(name) {
-  $("project-error").textContent = "";
-  let made;
-  try {
-    made = await api("/api/projects", { name });
-  } catch (error) {
-    $("project-error").textContent = error.message;
-    $("project-name").focus();
-    return;
-  }
-  $("new-project").open = false;
-  $("project-name").value = "";
-  state.projects = await api("/api/projects");
-  await openProject(made.id);
-  setNotice(`Project "${projectName(made.id)}" is ready. Add its pictures, videos or slides with the picture button.`);
-}
-
 /** Ask the server to open its folder dialog, and open the folder chosen as a project. */
 async function openFolder() {
   $("new-project").open = false;

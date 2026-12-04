@@ -37,8 +37,11 @@ To stop Inferra, press Ctrl+C in the window where it runs.
 ## Use it
 
 - **Projects** are chosen in the picker at the top of the side panel, such as Traffic or Microscopy.
-  Each one is a folder in `~/.inferra/data` and lists its own files and its own models. The folder
-  button beside the picker makes a new project: give it a name, and it opens empty, ready for files.
+  Each one is a folder with a project file and lists its own files and its own models. The folder
+  button beside the picker opens a menu: **New project** opens one window for the name, a note, where
+  the project is saved, its pictures, videos or slides, a resolution, and the models to tick; **Project
+  settings** opens the same window for the open project; and the last two items open a project folder
+  or close the open project.
 - **Files** appear as thumbnails; a small ring marks a file that people have marked. One click opens a
   file in every pane. Each section of the side panel folds away from its heading.
 - **Panes**: choose 1, 2 or 4 at the top. Each pane has its own model, chosen in the list above it.

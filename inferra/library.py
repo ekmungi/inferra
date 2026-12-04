@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -62,6 +63,11 @@ def offered(project: Project, specs: list[ModelSpec]) -> list[str]:
     by_folder = {str(spec.folder.resolve()).lower(): spec.id for spec in specs}
     ids = [by_folder.get(str(Path(m).resolve()).lower(), Path(m).name.lower()) if is_path(m) else m for m in project.models]
     return list(dict.fromkeys(ids))
+
+
+def _ids(models) -> tuple[str, ...]:
+    """Model ids as a project file stores them: lower case, each once, in order."""
+    return tuple(dict.fromkeys(str(m).strip().lower() for m in models if str(m).strip()))
 
 
 def sidecar(path: Path, suffix: str) -> Path:
@@ -134,7 +140,8 @@ class Library:
         write_open(self.data_dir, folders)
         self.forget_scan()
 
-    def create_project(self, name: str, parent: Path | None = None) -> str:
+    def create_project(self, name: str, parent: Path | None = None, note: str = "", mpp: float | None = None,
+                       models: list[str] = ()) -> str:
         """Make a new project's folder and project.json, open it, and return its id (the folder name).
 
         The folder is made in the data folder unless another parent folder is given. Raises ValueError for a
@@ -152,7 +159,7 @@ class Library:
         if folder.resolve().parent != parent.resolve():  # a last guard: the folder sits right in the parent folder
             raise ValueError("A project name cannot point outside the chosen folder.")
         folder.mkdir()
-        write_project(Project(folder, name))
+        write_project(Project(folder, name, note=note.strip(), mpp=mpp, models=_ids(models)))
         self._keep_open([*(p.folder for p in opened), folder])
         return name
 
@@ -194,6 +201,23 @@ class Library:
         with self._model_lock:
             for model_id in [k for k in self._detectors if k not in keep]:
                 self._detectors.pop(model_id)
+
+    def save_settings(self, project_id: str, name: str, note: str, mpp: float | None, models: list[str]) -> None:
+        """Store an open project's name, note, resolution and models, as Project settings shows them.
+
+        Model folders the project names by full path are kept unless their model was unticked. Raises
+        HTTPException 404 for a project that is not open and ValueError for an empty name or a damaged file.
+        """
+        project = self.project(project_id)
+        name = name.strip()
+        if not name:
+            raise ValueError("Give the project a name.")
+        specs = self.models()
+        # A ticked model that the project names by a folder's path keeps that path, so the folder stays found
+        by_id = {offered(replace(project, models=(m,)), specs)[0]: m for m in project.models if is_path(m)}
+        entries = tuple(by_id.get(m, m) for m in _ids(models))
+        write_project(replace(project, name=name, note=note.strip(), mpp=mpp, models=entries))
+        self.forget_scan()
 
     def add_files(self, project_id: str, paths: list[Path]) -> Added:
         """List files and folders from elsewhere in a project's project.json; returns how many files are new."""

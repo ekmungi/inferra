@@ -2,6 +2,11 @@
 
 ## 0.2.0 (2026-12-04)
 
+- A **New project window** replaces the name box: one window for the name, a note, where the project
+  is saved (Inferra's data folder or any other folder), its pictures, videos or slides, a resolution in
+  µm per pixel, and a tick list of the models, in the order they fill the panes. **Project settings**
+  opens the same window for the open project. The page still never sends a path: the server keeps
+  what its own dialog chose under an id, and the window sends those ids.
 - Projects can be **opened and closed** from the folder button beside the picker. Open a project folder
   from anywhere on the computer; a folder without a project file becomes a project. Closing a project
   takes it out of the picker and frees its files and models from memory; nothing on disk changes, and

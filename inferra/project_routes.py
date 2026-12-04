@@ -1,0 +1,186 @@
+"""The project endpoints: the project list, the New project window and Project settings, opening and closing.
+
+The page never sends a path. A path comes only from the standard dialog that the server opens on its own
+computer (inferra.sources.choose_paths). The server keeps what was chosen under a random id, a "choice",
+and the page names the choice by that id when it creates a project or saves its settings.
+"""
+
+from __future__ import annotations
+
+import threading
+import uuid
+from collections import OrderedDict
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from inferra import sources
+from inferra.media import kind_of
+from inferra.plugins import MODEL_FILE, read_spec
+from inferra.sources import media_in
+
+CHOICES_KEPT = 64  # the most recent choices the server remembers; an older one must be chosen again
+ID_MAX = 40
+
+
+class ChooseRequest(BaseModel):
+    """What the dialog chooses: a folder or files of media, a model folder, or the place for a new project."""
+
+    kind: Literal["folder", "files", "model", "place"]
+
+
+class ProjectRequest(BaseModel):
+    """A new project: a name, and optionally a note, a resolution, a place, files and models."""
+
+    name: str = Field(max_length=200)
+    note: str = Field(default="", max_length=400)
+    mpp: float | None = Field(default=None, gt=0, le=1000)
+    place: str | None = Field(default=None, max_length=ID_MAX)
+    files: list[str] = Field(default_factory=list, max_length=50)
+    models: list[str] = Field(default_factory=list, max_length=100)
+    model_folders: list[str] = Field(default_factory=list, max_length=20)
+
+
+class SettingsRequest(BaseModel):
+    """An open project's settings as the Project settings window shows them; files and model folders are added."""
+
+    project: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=400)
+    mpp: float | None = Field(default=None, gt=0, le=1000)
+    files: list[str] = Field(default_factory=list, max_length=50)
+    models: list[str] = Field(default_factory=list, max_length=100)
+    model_folders: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ProjectRef(BaseModel):
+    """An open project, by its id."""
+
+    project: str = Field(min_length=1, max_length=200)
+
+
+class Choices:
+    """The paths chosen in the dialog, kept under random ids for the page to name later."""
+
+    def __init__(self) -> None:
+        self._items: OrderedDict[str, list[Path]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def keep(self, paths: list[Path]) -> str:
+        """Keep paths and return their id; the oldest choice beyond CHOICES_KEPT is forgotten."""
+        choice = uuid.uuid4().hex
+        with self._lock:
+            self._items[choice] = list(paths)
+            while len(self._items) > CHOICES_KEPT:
+                self._items.popitem(last=False)
+        return choice
+
+    def paths(self, choices: list[str]) -> list[Path]:
+        """The paths of several choices, in order. Raises HTTPException 400 for an id the server does not know."""
+        with self._lock:
+            missing = [c for c in choices if c not in self._items]
+            if missing:
+                raise HTTPException(400, "Something you chose earlier is no longer remembered. Choose it again.")
+            return [path for c in choices for path in self._items[c]]
+
+
+def choose(kind: str) -> list[Path]:
+    """The paths chosen in the server's own dialog, with a busy or broken dialog reported to the page."""
+    try:
+        return sources.choose_paths(kind)
+    except sources.DialogBusy as error:
+        raise HTTPException(409, str(error)) from None
+    except RuntimeError as error:
+        raise HTTPException(500, str(error)) from None
+
+
+def describe(kind: str, paths: list[Path]) -> list[dict]:
+    """What the window lists for each chosen path: its name, and how many files or which model it holds."""
+    if kind == "model":
+        return [_model_item(path) for path in paths]
+    if kind == "place":
+        return [{"name": str(path), "files": 0} for path in paths]
+    return [{"name": path.name, "files": len(media_in(path, "")) if path.is_dir() else int(kind_of(path) is not None)}
+            for path in paths]
+
+
+def _model_item(folder: Path) -> dict:
+    """A chosen model folder: its id and name, or the reason it is not a model folder."""
+    if not (folder / MODEL_FILE).is_file():
+        return {"name": folder.name, "error": f"{folder.name} holds no {MODEL_FILE}, so it is not a model folder."}
+    try:
+        spec = read_spec(folder.name.lower(), folder)
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        return {"name": folder.name, "error": f"{folder.name}: model.json is not valid: {error}"}
+    return {"name": spec.name, "id": spec.id}
+
+
+def project_routes(library, runs) -> APIRouter:
+    """The project endpoints on a Library and a RunManager."""
+    router, choices = APIRouter(), Choices()
+
+    def add_parts(project_id: str, files: list[str], model_folders: list[str]) -> list[str]:
+        """Add chosen files and model folders to a project; returns what was refused, with reasons."""
+        refused = library.add_files(project_id, choices.paths(files)).refused if files else []
+        for folder in choices.paths(model_folders):
+            done = sources.add_model(library.data_dir, folder)
+            refused += done.refused
+            if not done.refused:
+                library.add_model_to(project_id, folder)
+        return refused
+
+    @router.get("/api/projects")
+    def projects() -> list[dict]:
+        return library.projects()
+
+    @router.post("/api/choose")
+    def choose_paths(request: ChooseRequest) -> dict:
+        """Open the dialog; what was chosen is kept under an id, and listed for the window."""
+        paths = choose("folder" if request.kind == "place" else request.kind)
+        if not paths:
+            return {"choice": None, "items": [], "cancelled": True}
+        return {"choice": choices.keep(paths), "items": describe(request.kind, paths), "cancelled": False}
+
+    @router.post("/api/projects")
+    def create_project(request: ProjectRequest) -> dict:
+        place = choices.paths([request.place])[0] if request.place else None
+        try:
+            made = library.create_project(request.name, place, note=request.note, mpp=request.mpp, models=request.models)
+        except FileExistsError as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        return {"id": made, "refused": add_parts(made, request.files, request.model_folders)}
+
+    @router.post("/api/projects/settings")
+    def save_settings(request: SettingsRequest) -> dict:
+        try:
+            library.save_settings(request.project, request.name, request.note, request.mpp, request.models)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        return {"id": request.project, "refused": add_parts(request.project, request.files, request.model_folders)}
+
+    @router.post("/api/projects/open")
+    def open_project() -> dict:
+        """Open the standard folder dialog on this computer and open the folder chosen as a project."""
+        paths = choose("folder")
+        if not paths:
+            return {"id": None, "cancelled": True}
+        try:
+            return {"id": library.open_project(paths[0]), "cancelled": False}
+        except FileExistsError as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
+    @router.post("/api/projects/close")
+    def close_project(request: ProjectRef) -> dict:
+        """Close an open project; its folder and project file stay as they are."""
+        library.project(request.project)  # 404 for a project that is not open
+        runs.cancel()  # a run on one of its files would have nowhere to show its result
+        library.close_project(request.project)
+        return {"closed": request.project}
+
+    return router

@@ -56,16 +56,13 @@
         <select id="projects" title="The open project: its files and its models"></select>
         <details id="new-project" class="pop">
           <summary class="icon-button" title="Projects: make a new one, open a project folder, or close this one" aria-label="Project menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a1.5 1.5 0 0 1 1.5-1.5H9l2 2h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10.5v6M9 13.5h6"/></svg></summary>
-          <form id="new-project-form" class="pop-menu">
-            <label for="project-name">Name of the new project</label>
-            <input id="project-name" type="text" maxlength="60" placeholder="Traffic" autocomplete="off" spellcheck="false">
-            <p id="project-error" class="error small" role="alert"></p>
-            <p class="small muted">A project is a folder in Inferra's data folder. Once it opens, add its pictures, videos or slides with the picture button.</p>
-            <button type="submit" class="primary">Create the project</button>
+          <div class="pop-menu">
+            <button type="button" id="new-project-button" title="Make a project: its name, its pictures, videos or slides, and its models, in one window">New project…</button>
+            <button type="button" id="settings-button" title="Change this project's name, note, resolution, files and models">Project settings…</button>
             <hr>
             <button type="button" id="open-project" title="Open a project folder from anywhere on this computer; a folder without a project file becomes a project">Open a project folder…</button>
             <button type="button" id="close-project" title="Take this project out of the picker. Its folder and project file stay as they are, and Open brings it back">Close this project</button>
-          </form>
+          </div>
         </details>
       </div>
       </section>
@@ -124,6 +121,49 @@
       <footer class="small muted">Inferra runs on this computer only. A model's results are for testing, not for decisions about people.</footer>
     </aside>
   </main>
+  <dialog id="project-window" class="project-window" aria-labelledby="pw-title">
+    <form id="pw-form" method="dialog">
+      <h2 id="pw-title">New project</h2>
+      <div class="pw-row">
+        <label for="pw-name">Name</label>
+        <input id="pw-name" type="text" maxlength="60" placeholder="Viral plaques" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="pw-row">
+        <label for="pw-note">Note <span class="muted">(optional)</span></label>
+        <input id="pw-note" type="text" maxlength="400" placeholder="What this project tests" autocomplete="off">
+      </div>
+      <div class="pw-row" id="pw-place-row">
+        <span class="pw-label">Saved in</span>
+        <span id="pw-place" class="pw-value muted">Inferra's data folder</span>
+        <button type="button" id="pw-place-button">Choose another folder…</button>
+      </div>
+      <section class="pw-part">
+        <h3><span class="pw-step">1</span>Pictures, videos and slides</h3>
+        <p id="pw-files-now" class="small muted"></p>
+        <div class="pw-buttons">
+          <button type="button" data-pw-kind="folder">Add a folder…</button>
+          <button type="button" data-pw-kind="files">Add files…</button>
+        </div>
+        <ul id="pw-files" class="pw-list"></ul>
+        <p class="small muted">They stay where they are; nothing is copied.</p>
+        <div class="pw-row">
+          <label for="pw-mpp">Resolution <span class="muted">(µm per pixel, optional)</span></label>
+          <input id="pw-mpp" type="number" min="0" step="any" placeholder="0.25">
+        </div>
+      </section>
+      <section class="pw-part">
+        <h3><span class="pw-step">2</span>Models</h3>
+        <ul id="pw-models" class="pw-list pw-ticks"></ul>
+        <div class="pw-buttons"><button type="button" id="pw-model-button">Add a model folder…</button></div>
+        <p class="small muted">The ticked models fill the panes in this order, after the marks when a file has some.</p>
+      </section>
+      <p id="pw-error" class="error small" role="alert"></p>
+      <div class="pw-footer">
+        <button type="button" id="pw-cancel">Cancel</button>
+        <button type="submit" id="pw-save" class="primary">Create the project</button>
+      </div>
+    </form>
+  </dialog>
   <script src="/static/vendor/openseadragon.min.js"></script>
   <script src="/static/util.js"></script>
   <script src="/static/classes.js"></script>
@@ -138,6 +178,7 @@
   <script src="/static/app.js"></script>
   <script src="/static/region.js"></script>
   <script src="/static/video.js"></script>
+  <script src="/static/project-window.js"></script>
   <script src="/static/runs.js"></script>
 </body>
 </html>
