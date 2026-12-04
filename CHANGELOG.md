@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0 (2026-12-04)
+
+- **Projects** replace use cases: the tabs at the top of the side panel are now called projects.
+  A model.json may say `projects`; the old `use_cases` field still works, and so does a list of added
+  files saved by 0.1.
+- A **New project** button beside the tabs, with a folder icon and a tooltip, makes a project folder
+  from a name you type. Names that cannot be folder names, or that are taken, are refused with the
+  reason.
+- The plus button is now a **picture button** above the files, for adding folders and files. Adding
+  a model folder has its own **chip button** beside the list of the project's models, which is new.
+- Your files now live in **`~/.inferra`** (`~/.inferra/data` and `~/.inferra/models`), outside the
+  code folder, so updating Inferra never touches them. `--data` and `--models` still choose other
+  folders. The demo project is made once; delete it and it stays deleted.
+  If you used 0.1, your files are still in the code folder's `data` folder: move them to
+  `~/.inferra/data`, or start with `uv run inferra --data data`.
+- The project tabs are in alphabetical order whatever the capitals.
+
 ## 0.1.0 (2026-12-04)
 
 The first release.

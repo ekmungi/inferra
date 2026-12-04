@@ -196,25 +196,32 @@ $("select").addEventListener("click", () => setDrawing(!state.drawing));
 $("run").addEventListener("click", runAll);
 $("run-range").addEventListener("click", runRange);
 document.querySelectorAll("#add [data-kind]").forEach((b) => b.addEventListener("click", () => add(b.dataset.kind).catch(fail)));
-// The add menu closes on a click anywhere else, as a menu does.
-document.addEventListener("click", (e) => { if ($("add").open && !$("add").contains(e.target)) $("add").open = false; });
+$("add-model").addEventListener("click", () => add("model").catch(fail));
+$("new-project-form").addEventListener("submit", (e) => { e.preventDefault(); createProject($("project-name").value).catch(fail); });
+$("new-project").addEventListener("toggle", () => {
+  if ($("new-project").open) { $("project-error").textContent = ""; $("project-name").focus(); }
+});
+// A pop-up menu closes on a click anywhere else, or on Esc, as a menu does.
+const openMenus = () => [...document.querySelectorAll("details.pop[open]")];
+document.addEventListener("click", (e) => openMenus().forEach((menu) => { if (!menu.contains(e.target)) menu.open = false; }));
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && openMenus().length) { openMenus().forEach((menu) => { menu.open = false; }); return; }
   if (removeRegionKey(e)) { e.preventDefault(); return; }
   if (e.key !== "Escape") return;
   if (state.drawing) setDrawing(false); else if (state.running) cancelRuns();
 });
 
 async function startPage() {
-  const [useCases, models] = await Promise.all([api("/api/use-cases"), api("/api/models")]);
+  const [projects, models] = await Promise.all([api("/api/projects"), api("/api/models")]);
   setModels(models);
-  state.useCases = useCases;
+  state.projects = projects;
   const saved = Number(localStorage.getItem(REMEMBER.layout));
   if (LAYOUTS.includes(saved)) setLayout(saved, true);
-  panel.showUseCases(useCases, null);
+  panel.showProjects(projects, null);
   updateHint();
-  if (!useCases.length) return;
-  const last = localStorage.getItem(REMEMBER.useCase);
-  await openUseCase(useCases.some((u) => u.id === last) ? last : useCases[0].id);
+  if (!projects.length) return;
+  const last = localStorage.getItem(REMEMBER.project);
+  await openProject(projects.some((u) => u.id === last) ? last : projects[0].id);
 }
 
 startPage().catch(fail);

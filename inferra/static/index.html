@@ -47,23 +47,38 @@
       </div>
     </div>
     <aside class="side">
-      <nav id="use-cases" class="tabs" role="tablist" aria-label="Use cases"></nav>
+      <div class="projects-row">
+        <nav id="projects" class="tabs" role="tablist" aria-label="Projects"></nav>
+        <details id="new-project" class="pop">
+          <summary class="icon-button" title="New project: a named set of pictures, videos or slides with its own models, such as Inflammation or Traffic" aria-label="New project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a1.5 1.5 0 0 1 1.5-1.5H9l2 2h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10.5v6M9 13.5h6"/></svg></summary>
+          <form id="new-project-form" class="pop-menu">
+            <label for="project-name">Name of the new project</label>
+            <input id="project-name" type="text" maxlength="60" placeholder="Traffic" autocomplete="off" spellcheck="false">
+            <p id="project-error" class="error small" role="alert"></p>
+            <p class="small muted">A project is a folder in Inferra's data folder. Once it opens, add its pictures, videos or slides with the picture button.</p>
+            <button type="submit" class="primary">Create the project</button>
+          </form>
+        </details>
+      </div>
       <section id="notice" class="muted small" aria-live="polite"></section>
       <section id="error" class="error" role="alert"></section>
       <div class="files-head">
         <span id="file-count" class="small muted"></span>
-        <details id="add" class="add">
-          <summary title="Add files to this use case, or add a model" aria-label="Add files or a model">+</summary>
-          <div class="add-menu">
+        <details id="add" class="pop">
+          <summary class="icon-button" title="Add pictures, videos or slides to this project" aria-label="Add pictures, videos or slides to this project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5H4.5A1.5 1.5 0 0 0 3 6v12a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 19 18v-7"/><circle cx="8.5" cy="10" r="1.6"/><path d="M3.5 18l5-5 3.5 3.5 2.5-2.5 4.5 4.5"/><path d="M19 2.5v6M16 5.5h6"/></svg></summary>
+          <div class="pop-menu">
             <button type="button" data-kind="folder">Add a folder…</button>
             <button type="button" data-kind="files">Add pictures, videos or slides…</button>
             <p class="small muted">They stay where they are; nothing is copied.</p>
-            <hr>
-            <button type="button" data-kind="model">Add a model folder…</button>
           </div>
         </details>
       </div>
-      <div id="files" class="thumbs" aria-label="Files of this use case"></div>
+      <div id="files" class="thumbs" aria-label="Files of this project"></div>
+      <div class="models-head">
+        <span id="model-count" class="small muted"></span>
+        <button id="add-model" class="icon-button" type="button" title="Add a model folder: a folder holding a model.json and its Python file. Its model appears in every project, or only in the projects its model.json names" aria-label="Add a model folder"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="11" height="11" rx="1.5"/><rect x="8.5" y="8.5" width="4" height="4" rx="0.5"/><path d="M8.5 2v3M12.5 2v3M8.5 16v3M12.5 16v3M2 8.5h3M2 12.5h3M16 8.5h3M16 12.5h1.5"/><path d="M20 15v6M17 18h6"/></svg></button>
+      </div>
+      <ul id="model-list" class="model-list small" aria-label="Models of this project"></ul>
       <section class="display">
         <div class="legend small">
           <span><i class="glyph ring" aria-hidden="true"></i>Marked by a person</span>

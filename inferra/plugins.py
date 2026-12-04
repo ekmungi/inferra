@@ -45,7 +45,7 @@ class ModelSpec:
     count_label: str = ""
     mpp: float | None = None  # the µm per pixel the model expects; None runs it at the picture's own pixels
     options: dict = field(default_factory=dict)
-    use_cases: tuple[str, ...] = ()  # the use cases that offer the model; empty means every one
+    projects: tuple[str, ...] = ()  # the projects that offer the model; empty means every one
     description: str = ""
     weights: str | None = None
     available: bool = True
@@ -56,13 +56,13 @@ class ModelSpec:
         """The fields the page needs."""
         return {
             "id": self.id, "name": self.name, "classes": list(self.classes), "target_classes": list(self.target_classes),
-            "colors": self.colors, "count_label": self.count_label, "mpp": self.mpp, "use_cases": list(self.use_cases),
+            "colors": self.colors, "count_label": self.count_label, "mpp": self.mpp, "projects": list(self.projects),
             "description": self.description, "available": self.available, "error": self.error, "example": self.example,
         }
 
-    def serves(self, use_case: str) -> bool:
-        """Whether the model is offered in a use case."""
-        return not self.use_cases or use_case.lower() in self.use_cases
+    def serves(self, project: str) -> bool:
+        """Whether the model is offered in a project."""
+        return not self.projects or project.lower() in self.projects
 
 
 def inside(folder: Path, name: str) -> Path:
@@ -103,13 +103,13 @@ def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
         raise ValueError("options must be a JSON object")
     colors = card.get("colors", {})
     colors = {str(k)[:NAME_MAX]: v for k, v in colors.items() if isinstance(v, str) and COLOR.fullmatch(v)} if isinstance(colors, dict) else {}
-    use_cases = card.get("use_cases", [])
+    projects = card.get("projects", card.get("use_cases", []))  # "use_cases" is the name Inferra 0.1 read
     available = weights is None or (Path(folder) / str(weights)).is_file()
     return ModelSpec(
         id=model_id, name=str(card.get("name", model_id))[:NAME_MAX], folder=Path(folder), adapter=str(adapter),
         classes=classes, target_classes=targets, colors=colors, count_label=str(card.get("count_label", ""))[:40],
         mpp=float(mpp) if mpp is not None else None, options=options,
-        use_cases=tuple(u.lower() for u in _strings(use_cases, "use_cases")) if use_cases else (),
+        projects=tuple(u.lower() for u in _strings(projects, "projects")) if projects else (),
         description=str(card.get("description", ""))[:TEXT_MAX], weights=str(weights) if weights is not None else None,
         available=available, error="" if available else f"the weights file {weights} is not in the model folder",
         example=example,

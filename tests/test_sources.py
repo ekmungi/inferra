@@ -1,4 +1,4 @@
-"""The plus button's storage: adding folders, files and model folders that stay where they are."""
+"""The add buttons' storage: adding folders, files and model folders that stay where they are."""
 
 import json
 
@@ -27,7 +27,7 @@ def test_a_folder_and_a_file_are_added_once_each(tmp_path):
     assert done.added == 3 and done.refused == []
     listed = added_media(data)
     assert [m.name for m in listed] == ["shots/a.png", "shots/sub/b.jpg", "single.png"]
-    assert {m.use_case for m in listed} == {"traffic"} and listed[2].id == media_id(single)
+    assert {m.project for m in listed} == {"traffic"} and listed[2].id == media_id(single)
     assert add_media(data, "traffic", [folder]).added == 0  # added before
 
 
@@ -59,3 +59,8 @@ def test_a_model_folder_is_added_only_when_its_model_json_is_valid(tmp_path):
 def test_a_damaged_list_reads_as_empty(tmp_path):
     (tmp_path / ".sources.json").write_text(json.dumps({"media": [{"path": 3}]}))
     assert read_sources(tmp_path) == {"media": [], "models": []}
+
+
+def test_a_list_written_by_inferra_0_1_still_reads(tmp_path):
+    (tmp_path / ".sources.json").write_text(json.dumps({"media": [{"use_case": "traffic", "path": "C:/x.png"}], "models": []}))
+    assert read_sources(tmp_path)["media"] == [{"project": "traffic", "path": "C:/x.png"}]

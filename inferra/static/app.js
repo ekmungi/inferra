@@ -1,16 +1,16 @@
-// The page's layout and choices: use cases and files, and one, two or four panes that move together.
+// The page's layout and choices: projects and files, and one, two or four panes that move together.
 // region.js draws and edits the region, video.js plays and steps a video, and runs.js runs the models
 // and starts the page.
 
-const REMEMBER = { useCase: "inferra.useCase", file: "inferra.file", layout: "inferra.layout" }; // kept between visits
+const REMEMBER = { project: "inferra.project", file: "inferra.file", layout: "inferra.layout" }; // kept between visits
 const LAYOUTS = [1, 2, 4];
 const MAX_CASES = 12; // files kept with their results while the page is open; the least recently used goes beyond this
 const state = {
-  useCases: [], useCase: null, files: [], file: null, models: {}, layout: 1, layoutChosen: false,
+  projects: [], project: null, files: [], file: null, models: {}, layout: 1, layoutChosen: false,
   selection: null, drawing: false, stale: false, counted: null, frame: 0, leader: null,
   runSeq: 0, running: 0, group: null, cancelling: false, busyTimer: null, cancelSent: Promise.resolve(),
   cases: new Map(), // file id -> what the file showed when it was left
-  useCaseSeq: 0, fileSeq: 0, // which click is the latest; an older click's answer is dropped
+  projectSeq: 0, fileSeq: 0, // which click is the latest; an older click's answer is dropped
 };
 
 function setNotice(text) { $("notice").textContent = text || ""; }
@@ -18,7 +18,7 @@ function setError(text) { $("error").textContent = text || ""; }
 const fail = (error) => setError(error.message);
 
 const panel = new Panel({
-  onUseCase: (id) => openUseCase(id).catch(fail), onFile: (id) => openFile(id).catch(fail),
+  onProject: (id) => openProject(id).catch(fail), onFile: (id) => openFile(id).catch(fail),
   onOptions: () => redrawAll(), onColors: () => redrawAll(),
 });
 const panes = [];
@@ -31,18 +31,18 @@ const leadPane = () => (state.leader && !state.leader.el.hidden ? state.leader :
 
 function redrawAll() { panes.forEach((p) => p.render()); }
 
-// ---- Use cases, files and the panes' models ---------------------------------------------------
+// ---- Projects, files and the panes' models ---------------------------------------------------
 
 function setModels(models) {
   state.models = Object.fromEntries(models.map((m) => [m.id, m]));
   setModelColors(models);
 }
 
-/** The models the open use case offers: those that name it, and those that name no use case. */
-const useCaseModels = () => Object.values(state.models)
-  .filter((m) => !m.use_cases.length || m.use_cases.includes(String(state.useCase).toLowerCase()));
+/** The models the open project offers: those that name it, and those that name no project. */
+const projectModels = () => Object.values(state.models)
+  .filter((m) => !m.projects.length || m.projects.includes(String(state.project).toLowerCase()));
 const fileMarked = () => !!(state.file && state.file.marks.length);
-const useCaseLayout = () => (state.useCases.find((u) => u.id === state.useCase) || {}).layout || {};
+const projectLayout = () => (state.projects.find((u) => u.id === state.project) || {}).layout || {};
 
 /** A model for a pane whose choice cannot be shown: the first runnable model no other pane shows. */
 function standIn(pane, models) {
@@ -50,16 +50,16 @@ function standIn(pane, models) {
   return (models.find((m) => m.available && !taken.has(m.id)) || models.find((m) => m.available) || { id: "" }).id;
 }
 
-/** The line-up a file opens with: the use case's layout.json, then the marks, then the runnable models. */
+/** The line-up a file opens with: the project's layout.json, then the marks, then the runnable models. */
 function lineUp() {
-  const models = useCaseModels();
-  const named = (useCaseLayout().line_up || []).filter((id) => id === MARKS || models.some((m) => m.id === id));
+  const models = projectModels();
+  const named = (projectLayout().line_up || []).filter((id) => id === MARKS || models.some((m) => m.id === id));
   return unique([...named, ...(fileMarked() ? [MARKS] : []), ...models.filter((m) => m.available).map((m) => m.id)]);
 }
 
 /** Give every pane its list and its shown choice for the open file. */
 function fillPaneChoices() {
-  const models = useCaseModels();
+  const models = projectModels();
   panes.forEach((p) => p.setChoices(models, fileMarked(), standIn(p, models)));
 }
 
@@ -67,27 +67,30 @@ function fillPaneChoices() {
 function applyLayout() {
   const line = lineUp();
   panes.forEach((p, i) => { p.wanted = line[i] || line[line.length - 1] || null; });
-  const fixed = useCaseLayout().panes;
-  if (fixed) setLayout(fixed, false);
-  else if (!state.layoutChosen) setLayout(line.length >= 3 ? 4 : Math.max(1, line.length), false);
+  const fits = LAYOUTS.find((n) => n >= line.length) || LAYOUTS[LAYOUTS.length - 1]; // enough panes for every choice
+  const fixed = projectLayout().panes;
+  // A project's layout.json may name models that are not here; it never gets more panes than there are choices
+  if (fixed) setLayout(Math.min(fixed, fits), false);
+  else if (!state.layoutChosen) setLayout(fits, false);
 }
 
-/** Open a use case: list its files and open the last one seen, or the first. Only the latest click counts. */
-async function openUseCase(id) {
-  const seq = ++state.useCaseSeq;
-  panel.showUseCases(state.useCases, id);
+/** Open a project: list its files and open the last one seen, or the first. Only the latest click counts. */
+async function openProject(id) {
+  const seq = ++state.projectSeq;
+  panel.showProjects(state.projects, id);
   let files;
   try {
-    files = await api(`/api/media?use_case=${encodeURIComponent(id)}`);
+    files = await api(`/api/media?project=${encodeURIComponent(id)}`);
   } catch (error) {
-    if (seq === state.useCaseSeq) panel.showUseCases(state.useCases, state.useCase);
+    if (seq === state.projectSeq) panel.showProjects(state.projects, state.project);
     throw error;
   }
-  if (seq !== state.useCaseSeq) return;
-  state.useCase = id;
+  if (seq !== state.projectSeq) return;
+  state.project = id;
   state.files = files;
-  localStorage.setItem(REMEMBER.useCase, id);
-  panel.showColors(unique(useCaseModels().flatMap((m) => m.classes)));
+  localStorage.setItem(REMEMBER.project, id);
+  panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
+  panel.showModels(projectModels());
   panel.showFiles(files, null);
   if (!files.length) { closeFile(); return; }
   const last = localStorage.getItem(REMEMBER.file);
@@ -100,12 +103,12 @@ async function openUseCase(id) {
  */
 async function add(kind) {
   $("add").open = false;
-  const useCase = state.useCase;
+  const project = state.project;
   setNotice({ folder: "Choose a folder in the window that opened.", files: "Choose one or more files in the window that opened.",
     model: "Choose a model folder (it holds a model.json) in the window that opened." }[kind]);
   let result;
   try {
-    result = await api("/api/add", { kind, use_case: useCase });
+    result = await api("/api/add", { kind, project });
   } catch (error) {
     setNotice("");
     throw error;
@@ -113,25 +116,51 @@ async function add(kind) {
   if (result.cancelled) { setNotice(""); return; }
   const refused = result.refused.length ? ` Not added: ${result.refused.join("; ")}.` : "";
   if (kind === "model") {
-    const [models, useCases] = await Promise.all([api("/api/models"), api("/api/use-cases")]);
+    const [models, projects] = await Promise.all([api("/api/models"), api("/api/projects")]);
     setModels(models);
-    state.useCases = useCases;
-    panel.showUseCases(useCases, state.useCase);
+    state.projects = projects;
+    panel.showProjects(projects, state.project);
+    panel.showModels(projectModels());
+    panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
     fillPaneChoices();
     redrawAll();
     setNotice(result.added ? "Model added. Choose it in a pane's list." : refused.trim() || "That model folder was added before.");
     return;
   }
-  const [files, useCases] = await Promise.all([api(`/api/media?use_case=${encodeURIComponent(useCase)}`), api("/api/use-cases")]);
-  state.useCases = useCases;
-  if (useCase !== state.useCase) return; // another use case was opened meanwhile
+  const [files, projects] = await Promise.all([api(`/api/media?project=${encodeURIComponent(project)}`), api("/api/projects")]);
+  state.projects = projects;
+  if (project !== state.project) return; // another project was opened meanwhile
   state.files = files;
   panel.showFiles(files, state.file ? state.file.id : null);
   setNotice((result.added === 1 ? "1 file added." : `${number(result.added)} files added.`) + refused);
   if (!state.file && files.length) await openFile(files[0].id);
 }
 
-/** Show no file, for a use case that has none yet; the file on screen is kept first. */
+/** Make a new project (a folder in the data folder) and open it; a refused name is explained in the form. */
+async function createProject(name) {
+  $("project-error").textContent = "";
+  let made;
+  try {
+    made = await api("/api/projects", { name });
+  } catch (error) {
+    $("project-error").textContent = error.message;
+    $("project-name").focus();
+    return;
+  }
+  $("new-project").open = false;
+  $("project-name").value = "";
+  state.projects = await api("/api/projects");
+  await openProject(made.id);
+  setNotice(`Project "${projectName(made.id)}" is ready. Add its pictures, videos or slides with the picture button.`);
+}
+
+/** How the page names a project, as the server does: "viral-plaques" becomes "Viral plaques". */
+function projectName(id) {
+  const found = state.projects.find((p) => p.id === id);
+  return found ? found.name : id;
+}
+
+/** Show no file, for a project that has none yet; the file on screen is kept first. */
 function closeFile() {
   keepCase();
   forgetRuns();
@@ -148,7 +177,7 @@ function closeFile() {
 }
 
 /**
- * Open a file: as it was left when it was open before, otherwise with the use case's line-up. The file
+ * Open a file: as it was left when it was open before, otherwise with the project's line-up. The file
  * on screen stays until the new file's details arrive, and only the latest click counts.
  */
 async function openFile(id) {
