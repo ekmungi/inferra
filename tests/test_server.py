@@ -210,3 +210,11 @@ def test_the_new_project_window_makes_a_project_from_chosen_files_and_models(dem
     assert stored["name"] == "Plates 2" and stored["models"] == [str(counter.resolve())] and stored["mpp"] is None
     expired = client.post("/api/projects", json={"name": "Other", "files": ["no-such-choice"]})
     assert expired.status_code == 400 and "Choose it again" in expired.json()["detail"]
+
+
+def test_the_window_cannot_name_a_model_folder_by_path(client, tmp_path):
+    sneaky = client.post("/api/projects", json={"name": "Sneaky", "models": [str(tmp_path / "evil")]})
+    assert sneaky.status_code == 400 and "Unknown model" in sneaky.json()["detail"]
+    assert not (tmp_path / "Sneaky").exists()
+    saved = client.post("/api/projects/settings", json={"project": "demo", "name": "Demo", "models": ["C:/evil"]})
+    assert saved.status_code == 400

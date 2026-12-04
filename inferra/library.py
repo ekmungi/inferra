@@ -70,6 +70,16 @@ def _ids(models) -> tuple[str, ...]:
     return tuple(dict.fromkeys(str(m).strip().lower() for m in models if str(m).strip()))
 
 
+def _known(models, known: set[str]) -> tuple[str, ...]:
+    """Model ids from the page, each once. Raises ValueError for a path or an unknown id: a model folder joins a
+    project only through the server's own dialog, never through a path the page sends."""
+    ids = _ids(models)
+    unknown = [m for m in ids if is_path(m) or m not in known]
+    if unknown:
+        raise ValueError(f"Unknown model: {', '.join(unknown[:3])}. Add a model folder with its button instead.")
+    return ids
+
+
 def sidecar(path: Path, suffix: str) -> Path:
     """The file beside a media file that holds its marks or its case: clip.mp4 -> clip.marks.json."""
     return path.with_name(path.stem + suffix)
@@ -158,8 +168,9 @@ class Library:
         folder = parent / name
         if folder.resolve().parent != parent.resolve():  # a last guard: the folder sits right in the parent folder
             raise ValueError("A project name cannot point outside the chosen folder.")
+        ids = _known(models, {spec.id for spec in self.models()})  # checked before anything is made
         folder.mkdir()
-        write_project(Project(folder, name, note=note.strip(), mpp=mpp, models=_ids(models)))
+        write_project(Project(folder, name, note=note.strip(), mpp=mpp, models=ids))
         self._keep_open([*(p.folder for p in opened), folder])
         return name
 
@@ -215,7 +226,7 @@ class Library:
         specs = self.models()
         # A ticked model that the project names by a folder's path keeps that path, so the folder stays found
         by_id = {offered(replace(project, models=(m,)), specs)[0]: m for m in project.models if is_path(m)}
-        entries = tuple(by_id.get(m, m) for m in _ids(models))
+        entries = tuple(by_id.get(m, m) for m in _known(models, {spec.id for spec in specs} | set(by_id)))
         write_project(replace(project, name=name, note=note.strip(), mpp=mpp, models=entries))
         self.forget_scan()
 
