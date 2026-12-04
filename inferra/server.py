@@ -78,6 +78,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     app = FastAPI(title="Inferra", version=__version__)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     library = Library(data_dir, models_dir, device)
+    library.migrate()  # the first start of Inferra 0.2 gives each project folder its project.json
     runs = RunManager()
 
     @app.middleware("http")
@@ -246,8 +247,8 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
 
     @app.post("/api/add")
     def add(request: AddRequest) -> dict:
-        if request.kind != "model" and request.project not in {u["id"] for u in library.projects()}:
-            raise HTTPException(404, "There is no such project.")
+        if request.kind != "model" or request.project is not None:
+            library.project(request.project)  # 404 before any dialog opens
         try:
             paths = sources.choose_paths(request.kind)
         except sources.DialogBusy as error:
@@ -258,9 +259,10 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             return {"added": 0, "refused": [], "cancelled": True}
         if request.kind == "model":
             done = sources.add_model(library.data_dir, paths[0])
+            if request.project is not None and not done.refused:
+                library.add_model_to(request.project, paths[0])  # the model joins the project it was added in
         else:
-            done = sources.add_media(library.data_dir, request.project, paths)
-            library.forget_scan()
+            done = library.add_files(request.project, paths)
         return {"added": done.added, "refused": done.refused, "cancelled": False}
 
     # ---- The page ------------------------------------------------------------------------------------

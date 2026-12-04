@@ -1,18 +1,16 @@
-"""The media and models the server shares between requests.
+"""The open projects, their media and the loaded models, shared by the server's request threads.
 
-Each project is a folder under the data folder (data/cells/, data/traffic/); files at the top of the
-data folder belong to the project "general". Files added with the picture button join the project they
-were added to. Only the last few media opened are kept open, and each thumbnail is made once and kept
-in a hidden folder of the data folder. Beside a file may sit its marks ("<file>.marks.json", see
-inferra.scoring) and its case file ("<file>.case.json", which models saw it in training). A project
-folder may hold layout.json: the panes and the model in each that its files open with.
+Each project is a folder holding project.json (inferra.projects), which may sit anywhere on the computer.
+Its files are those in its folder and those its project.json lists by path. Only the last few media opened
+are kept open, and each thumbnail is made once and kept in a hidden folder of the data folder. Beside a
+file may sit its marks ("<file>.marks.json", see inferra.scoring) and its case file ("<file>.case.json",
+which models saw it in training).
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 import time
 import uuid
@@ -22,22 +20,22 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from inferra.media import open_media
-from inferra.plugins import ModelSpec, list_models, load_detector
+from inferra.migration import migrate
+from inferra.plugins import MODEL_FILE, ModelSpec, list_models, load_detector
+from inferra.projects import (Project, check_project_name, folders_in, is_path, model_folders, project_media,
+                              read_open, read_project, with_files, with_models, write_open, write_project)
 from inferra.scoring import MARKS_SUFFIX, read_marks
-from inferra.sources import MediaInfo, added_media, added_models, media_in
+from inferra.sources import Added, MediaInfo, added_models, refusal
 
 log = logging.getLogger(__name__)
 
-GENERAL = "general"  # the project of files at the top of the data folder
 LOADED_MODELS = 4  # models kept in memory: one per pane
 OPEN_MEDIA = 3  # the file on screen and the two opened before it stay open
 THUMBNAIL_FOLDER = ".thumbnails"
 CASE_SUFFIX = ".case.json"
-LAYOUT_FILE = "layout.json"
 MARKS_CHOICE = "marks"  # the pane choice that shows the marks instead of a model
 SEEN = ("seen", "not seen", "may have been seen")  # the only wordings a case file may use
-LAYOUTS = (1, 2, 4)
-SCAN_SECONDS = 5.0  # how long one scan of the data folder is reused; new files show up within this time
+SCAN_SECONDS = 5.0  # how long one scan of the projects is reused; new files show up within this time
 NO_CASE = {"note": "", "seen": {}}
 
 
@@ -58,41 +56,12 @@ def read_case(path: Path) -> dict:
     return {"note": str(raw.get("note", ""))[:400], "seen": {str(k)[:80].lower(): v for k, v in seen.items() if v in SEEN}}
 
 
-def read_layout(path: Path) -> dict:
-    """A project's layout, keeping only well-formed fields: panes and line_up (model ids or "marks")."""
-    raw, layout = _read_json(path), {}
-    if raw.get("panes") in LAYOUTS:
-        layout["panes"] = raw["panes"]
-    if isinstance(raw.get("line_up"), list):
-        layout["line_up"] = [str(m)[:80].lower() for m in raw["line_up"]][: LAYOUTS[-1]]
-    return layout
-
-
-PROJECT_NAME_MAX = 60
-FORBIDDEN_IN_NAME = set('<>:"/\\|?*')  # characters a folder name cannot hold on every system
-RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
-
-
-def check_project_name(name: str) -> str:
-    """A new project's folder name, trimmed. Raises ValueError, with a reason a person can act on, when it cannot be one."""
-    name = str(name).strip()
-    if not name:
-        raise ValueError("Give the project a name.")
-    if len(name) > PROJECT_NAME_MAX:
-        raise ValueError(f"A project name may have at most {PROJECT_NAME_MAX} characters.")
-    if name.startswith("."):
-        raise ValueError("A project name cannot start with a dot.")
-    if any(c in FORBIDDEN_IN_NAME or ord(c) < 32 for c in name):
-        raise ValueError('A project name cannot hold any of these characters: < > : " / \\ | ? *')
-    if name.endswith((".", " ")) or name.split(".")[0].strip().lower() in RESERVED_NAMES:
-        raise ValueError(f"{name!r} cannot be a folder name on Windows. Choose another name.")
-    return name
-
-
-def project_name(project: str) -> str:
-    """How the page names a project: "car-tracking" becomes "Car tracking"."""
-    words = re.sub(r"[-_]+", " ", project).strip()
-    return words[:1].upper() + words[1:] if words else project
+def offered(project: Project, specs: list[ModelSpec]) -> list[str]:
+    """The ids of the models a project offers, in its order. A model folder named by its full path takes the id
+    Inferra gave that folder, which is its name unless another model's folder has the same name."""
+    by_folder = {str(spec.folder.resolve()).lower(): spec.id for spec in specs}
+    ids = [by_folder.get(str(Path(m).resolve()).lower(), Path(m).name.lower()) if is_path(m) else m for m in project.models]
+    return list(dict.fromkeys(ids))
 
 
 def sidecar(path: Path, suffix: str) -> Path:
@@ -101,7 +70,7 @@ def sidecar(path: Path, suffix: str) -> Path:
 
 
 class Library:
-    """Listed and opened media, and loaded models, shared by the request threads."""
+    """The open projects, their media and the loaded models, shared by the request threads."""
 
     def __init__(self, data_dir: Path, models_dir: Path | None, device: str) -> None:
         self.data_dir, self.models_dir, self.device = Path(data_dir), Path(models_dir) if models_dir else None, device
@@ -110,29 +79,111 @@ class Library:
         self._lock = threading.Lock()
         self._model_lock = threading.Lock()
         self._scan_lock = threading.Lock()
+        self._projects: list[Project] = []
         self._scan: list[MediaInfo] = []
         self._scanned = -SCAN_SECONDS - 1.0
 
-    # ---- Media -----------------------------------------------------------------------------------
+    def migrate(self) -> None:
+        """Give the data folder's project folders their project.json, once (inferra.migration)."""
+        written = migrate(self.data_dir, self.models())
+        if written:
+            log.info("wrote project.json for %s", ", ".join(written))
+        self.forget_scan()
+
+    # ---- Projects --------------------------------------------------------------------------------
 
     def _all(self) -> list[MediaInfo]:
-        """The data folder's files and the added ones, scanned again when the last scan is older than SCAN_SECONDS."""
+        """The open projects' files, scanned again when the last scan is older than SCAN_SECONDS."""
         with self._scan_lock:
             if time.monotonic() - self._scanned > SCAN_SECONDS:
-                found = []
-                if self.data_dir.is_dir():
-                    for item in media_in(self.data_dir, GENERAL):
-                        first, _, rest = item.name.partition("/")
-                        project = first if rest else GENERAL
-                        found.append(MediaInfo(item.id, item.name, item.path, project, item.kind))
-                self._scan = found + added_media(self.data_dir)
+                folders = read_open(self.data_dir)
+                folders = folders_in(self.data_dir) if folders is None else folders
+                self._projects = [read_project(folder) for folder in folders if folder.is_dir()]
+                self._scan = [item for project in self._projects for item in project_media(project)]
                 self._scanned = time.monotonic()
             return self._scan
 
+    def open_projects(self) -> list[Project]:
+        """The open projects, as their project files say; a folder that is gone is left out."""
+        self._all()
+        return list(self._projects)
+
     def forget_scan(self) -> None:
-        """Scan again on the next listing, as after files are added."""
+        """Scan again on the next listing, as after files are added or a project file is written."""
         with self._scan_lock:
             self._scanned = -SCAN_SECONDS - 1.0
+
+    def project(self, project_id: str | None) -> Project:
+        """An open project. Raises HTTPException 404 when no open project has that id."""
+        found = next((p for p in self.open_projects() if p.id == project_id), None)
+        if found is None:
+            raise HTTPException(404, "There is no such project.")
+        return found
+
+    def projects(self) -> list[dict]:
+        """The open projects for the page, in name order whatever the capitals ("Bees" between "apples" and "demo")."""
+        items, specs = self._all(), self.models()
+        result = []
+        for project in sorted(self.open_projects(), key=lambda p: (p.id.lower(), p.id)):
+            result.append({"id": project.id, "name": project.name, "note": project.note, "folder": str(project.folder),
+                           "mpp": project.mpp, "files": sum(m.project == project.id for m in items),
+                           "models": offered(project, specs), "layout": project.layout, "error": project.error})
+        return result
+
+    def _keep_open(self, folders: list[Path]) -> None:
+        write_open(self.data_dir, folders)
+        self.forget_scan()
+
+    def create_project(self, name: str, parent: Path | None = None) -> str:
+        """Make a new project's folder and project.json, open it, and return its id (the folder name).
+
+        The folder is made in the data folder unless another parent folder is given. Raises ValueError for a
+        name that cannot be a folder name, and FileExistsError when a folder or an open project of that name,
+        in any mix of capitals, exists already.
+        """
+        name = check_project_name(name)
+        parent = Path(parent) if parent else self.data_dir
+        parent.mkdir(parents=True, exist_ok=True)
+        opened = self.open_projects()
+        taken = {p.name.lower() for p in parent.iterdir() if p.is_dir()} | {p.id.lower() for p in opened}
+        if name.lower() in taken:
+            raise FileExistsError(f"A project called {name!r} exists already.")
+        folder = parent / name
+        if folder.resolve().parent != parent.resolve():  # a last guard: the folder sits right in the parent folder
+            raise ValueError("A project name cannot point outside the chosen folder.")
+        folder.mkdir()
+        write_project(Project(folder, name))
+        self._keep_open([*(p.folder for p in opened), folder])
+        return name
+
+    def add_files(self, project_id: str, paths: list[Path]) -> Added:
+        """List files and folders from elsewhere in a project's project.json; returns how many files are new."""
+        project = self.project(project_id)
+        refused, new = [], []
+        for path in (Path(p) for p in paths):
+            reason = refusal(path, project.folder)
+            if reason:
+                refused.append(reason)
+            else:
+                new.append(str(path.resolve()))
+        updated = with_files(project, new)
+        if updated == project:
+            return Added(0, refused)
+        before = {m.id for m in project_media(project)}
+        write_project(updated)
+        self.forget_scan()
+        return Added(len({m.id for m in project_media(updated)} - before), refused)
+
+    def add_model_to(self, project_id: str, folder: Path) -> None:
+        """Offer a model folder in a project: by id when it sits in the models folder, otherwise by its full path."""
+        project, folder = self.project(project_id), Path(folder).resolve()
+        inside = self.models_dir is not None and folder.parent == self.models_dir.resolve()
+        updated = with_models(project, [folder.name.lower() if inside else str(folder)])
+        if updated != project:
+            write_project(updated)
+            self.forget_scan()
+
+    # ---- Media -----------------------------------------------------------------------------------
 
     def media(self, project: str | None = None) -> dict[str, MediaInfo]:
         """Listed media by id; with a project, only its own."""
@@ -145,52 +196,26 @@ class Library:
             raise HTTPException(404, "unknown file")
         return item
 
-    def create_project(self, name: str) -> str:
-        """Make a new project's folder in the data folder and return its id (the folder name).
-
-        Raises ValueError for a name that cannot be a folder name, and FileExistsError when a project
-        folder of that name, in any mix of capitals, exists already.
-        """
-        name = check_project_name(name)
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        taken = {p.name.lower() for p in self.data_dir.iterdir() if p.is_dir()}
-        if name.lower() in taken:
-            raise FileExistsError(f"A project called {name!r} exists already.")
-        folder = self.data_dir / name
-        if folder.resolve().parent != self.data_dir.resolve():  # a last guard: the folder sits right in the data folder
-            raise ValueError("A project name cannot point outside Inferra's data folder.")
-        folder.mkdir()
-        return name
-
-    def projects(self) -> list[dict]:
-        """Every project that has a folder, a file or a model of its own, "general" first when it has files."""
-        items, models = self._all(), self.models()
-        found = {m.project for m in items}
-        if self.data_dir.is_dir():
-            found |= {p.name for p in self.data_dir.iterdir() if p.is_dir() and not p.name.startswith(".")}
-        known = {u.lower() for u in found}
-        found |= {u for spec in models for u in spec.projects if u not in known}  # a model's project with no folder yet
-        if not found:
-            found = {GENERAL}
-        result = []
-        for project in sorted(found, key=lambda u: (u != GENERAL, u.lower(), u)):  # "Bees" between "apples" and "demo"
-            layout_path = self.data_dir / project / LAYOUT_FILE
-            result.append({"id": project, "name": project_name(project), "files": sum(m.project == project for m in items),
-                           "models": sum(spec.serves(project) for spec in models),
-                           "layout": read_layout(layout_path) if layout_path.is_file() else {}})
-        return result
+    def _project_mpp(self, project_id: str) -> float | None:
+        return next((p.mpp for p in self.open_projects() if p.id == project_id), None)
 
     def source(self, media_id: str):
-        """The opened file for an id, closing the oldest beyond OPEN_MEDIA. Raises HTTPException 404 or 422."""
+        """The opened file for an id, closing the oldest beyond OPEN_MEDIA. Raises HTTPException 404 or 422.
+
+        A picture that does not say its resolution takes the one its project's project.json gives.
+        """
         with self._lock:
             if media_id not in self._open:
                 item = self.info(media_id)
                 try:
-                    self._open[media_id] = open_media(item.path)
+                    opened = open_media(item.path)
                 except FileNotFoundError:
                     raise HTTPException(404, f"{item.name} is no longer where it was") from None
                 except ValueError as error:
                     raise HTTPException(422, str(error)) from None
+                if getattr(opened, "mpp", False) is None:
+                    opened.mpp = self._project_mpp(item.project)
+                self._open[media_id] = opened
                 while len(self._open) > OPEN_MEDIA:
                     self._open.popitem(last=False)  # a run still using it keeps its own reference
             self._open.move_to_end(media_id)
@@ -239,7 +264,9 @@ class Library:
     # ---- Models ----------------------------------------------------------------------------------
 
     def models(self) -> list[ModelSpec]:
-        return list_models(self.models_dir, added_models(self.data_dir))
+        """Every model: the examples, the models folder's, the added ones and those the open projects name by path."""
+        named = [f for p in self.open_projects() for f in model_folders(p) if (f / MODEL_FILE).is_file()]
+        return list_models(self.models_dir, list(dict.fromkeys(added_models(self.data_dir) + named)))
 
     def spec(self, model_id: str) -> ModelSpec:
         """The model's spec. Raises HTTPException 404 for an unknown model and 503 for one that cannot run."""

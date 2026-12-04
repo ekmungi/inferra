@@ -53,12 +53,12 @@ class Panel {
     this.picker.replaceChildren(...projects.map((project) => {
       const option = make("option", "", project.name);
       option.value = project.id;
-      option.title = `${number(project.files)} files, ${number(project.models)} models`;
+      option.title = `${number(project.files)} files, ${number((project.models || []).length)} models`;
       return option;
     }));
     this.picker.value = active || "";
     const open = projects.find((p) => p.id === active);
-    this.picker.title = open ? `${open.name}: ${number(open.files)} files, ${number(open.models)} models` : "";
+    this.picker.title = open ? `${open.name}: ${number(open.files)} files, ${number((open.models || []).length)} models` : "";
   }
 
   /** The project's files as thumbnails: tagged when they are videos or slides, with a ring when they carry marks. */

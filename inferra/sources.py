@@ -1,7 +1,8 @@
 """What the page's add buttons add: folders and files of media, and model folders, used where they are.
 
-Nothing is copied. The list of added paths lives in the data folder's hidden file .sources.json, so it
-survives a restart. The paths come from the standard file dialog, which the server opens on its own
+Nothing is copied. Media added to a project are listed in its project.json (inferra.projects); added model
+folders are listed in the data folder's hidden file .sources.json, so they survive a restart. Inferra 0.1
+also listed added media there, which inferra.migration moves into the project files. The paths come from the standard file dialog, which the server opens on its own
 computer (inferra.dialog); the page only asks for the dialog and never sends a path.
 """
 
@@ -90,61 +91,22 @@ def media_in(folder: Path, project: str, prefix: str = "") -> list[MediaInfo]:
     return found
 
 
-def added_media(data_dir: Path) -> list[MediaInfo]:
-    """Every file the added paths hold, each once, in the order the paths were added."""
-    seen, found = set(), []
-    for entry in read_sources(data_dir)["media"]:
-        path = Path(entry["path"])
-        if path.is_file():
-            items = [MediaInfo(media_id(path), path.name, path, entry["project"], kind_of(path))] if kind_of(path) else []
-        elif path.is_dir():
-            items = media_in(path, entry["project"], prefix=f"{path.name}/")
-        else:
-            items = []  # moved or deleted since it was added
-        for item in items:
-            if item.id not in seen:
-                seen.add(item.id)
-                found.append(item)
-    return found
-
-
 def added_models(data_dir: Path) -> list[Path]:
     """The added model folders that still exist."""
     return [Path(p) for p in read_sources(data_dir)["models"] if (Path(p) / MODEL_FILE).is_file()]
 
 
-def _refusal(path: Path, data_dir: Path) -> str | None:
-    """Why a media path cannot be added, or None when it can."""
+def refusal(path: Path, project_folder: Path) -> str | None:
+    """Why a media path cannot be added to a project, or None when it can."""
     if not path.is_absolute():
         return f"{path}: not a full path"
     if not path.exists():
         return f"{path}: not found"
     if path.is_file() and kind_of(path) is None:
         return f"{path.name}: not a picture, slide or video Inferra can open"
-    if path.resolve().is_relative_to(Path(data_dir).resolve()):
-        return f"{path.name}: already in Inferra's data folder"
+    if path.resolve().is_relative_to(Path(project_folder).resolve()):
+        return f"{path.name}: already in the project's folder"
     return None
-
-
-def add_media(data_dir: Path, project: str, paths: list[Path]) -> Added:
-    """Add folders and files to a project and store the list; returns how many files are new."""
-    sources = read_sources(data_dir)
-    known = {m.id for m in added_media(data_dir)}
-    stored = {(e["project"], e["path"]) for e in sources["media"]}
-    refused, new = [], []
-    for path in (Path(p) for p in paths):
-        reason = _refusal(path, data_dir)
-        if reason:
-            refused.append(reason)
-            continue
-        entry = {"project": project, "path": str(path.resolve())}
-        if (entry["project"], entry["path"]) not in stored:
-            stored.add((entry["project"], entry["path"]))
-            new.append(entry)
-    if new:
-        _write_sources(data_dir, {**sources, "media": sources["media"] + new})
-    fresh = {m.id for m in added_media(data_dir)} - known
-    return Added(added=len(fresh), refused=refused)
 
 
 def add_model(data_dir: Path, folder: Path) -> Added:

@@ -76,9 +76,34 @@ stays fast.
 
 ## Your files
 
-Put files in a project's folder under `~/.inferra/data`, or press the picture button above the files to
-add a folder or files from anywhere on your computer. Added files stay where they are; Inferra stores
-only their paths, in `~/.inferra/data/.sources.json`.
+Each project is a folder holding a **project file**, `project.json`. The folder may sit anywhere on your
+computer; new projects go in `~/.inferra/data` unless you choose another place. The files inside the
+project folder belong to the project. Press the picture button above the files to add a folder or files
+from anywhere else: they stay where they are, and the project file lists their paths, so the
+`~/.inferra` folder does not grow with your datasets.
+
+```json
+{
+  "format": 1,
+  "name": "Viral plaques",
+  "note": "Plaque assays in 6-well plates",
+  "mpp": null,
+  "files": ["D:/datasets/plates"],
+  "models": ["plaque-counter", "D:/models/plaque-counter-v2"],
+  "layout": {"panes": 2, "line_up": ["marks", "plaque-counter"]}
+}
+```
+
+`files` lists files and folders kept outside the project folder. `models` lists the models the project
+offers, by id for a folder in `~/.inferra/models`, or by full path for a model folder kept elsewhere.
+`layout` sets how many panes the project opens with and what each pane shows first; it applies to the
+first file you open in the project, and after that the panes stay as you set them. `mpp` is the
+resolution, in micrometres per pixel, of the pictures that do not give their own.
+
+Inferra 0.1 kept these settings in three other places. On its first start Inferra 0.2 writes a
+`project.json` into every project folder that has none, from the folder's `layout.json`, the files added
+from elsewhere (`~/.inferra/data/.sources.json`) and the `projects` lists in the models' `model.json`.
+It deletes none of them, but it reads them no more.
 
 Files beside a picture, slide or video add to it. For a picture named `cells.png`:
 
@@ -88,14 +113,11 @@ Files beside a picture, slide or video add to it. For a picture named `cells.png
 | `cells.case.json` | Whether each model saw this file in training, shown on its pane: `{"note": "...", "seen": {"my-model": "seen"}}`, with `seen`, `not seen` or `may have been seen`. Videos may have one too. |
 | `cells.png.json` | The picture's resolution in micrometres per pixel: `{"mpp": 0.25}`. It lets the card give an area and a density. Slides usually carry their own. |
 
-A project folder may hold a `layout.json`, which sets how many panes the project opens with and what
-each pane shows first: `{"panes": 2, "line_up": ["marks", "my-model"]}`. It applies to the first file
-you open in the project; after that the panes stay as you set them.
-
 ## Your models
 
 A model is a folder holding a `model.json` and a Python file. Put the folder in `~/.inferra/models`,
-or press the chip button beside the model list to add a model folder from anywhere. The quickest start
+or press the chip button beside the model list to add a model folder from anywhere; the model then
+joins the open project. The quickest start
 is to copy [`inferra/examples/blob-finder`](inferra/examples/blob-finder) and change it.
 
 `model.json`:
@@ -116,8 +138,8 @@ is to copy [`inferra/examples/blob-finder`](inferra/examples/blob-finder) and ch
 ```
 
 Only `adapter` is required. `target_classes` are the classes the card's headline counts (all classes
-when left out). `projects` limits the model to those projects (every project when left out); Inferra
-0.1 called this field `use_cases`, which still works. `weights` names a file in the folder; the model
+when left out). `projects` (Inferra 0.1 called it `use_cases`) is read only once, when Inferra 0.2
+first moves an older project onto its project file; after that, each project file lists its own models. `weights` names a file in the folder; the model
 is listed as unable to run until that file is there. `mpp` (micrometres per pixel) is for microscopy
 models: Inferra then rescales each region to the resolution the model was trained at.
 

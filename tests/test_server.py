@@ -37,15 +37,15 @@ def test_projects_files_and_models_are_listed(client):
     projects = client.get("/api/projects").json()
     assert [u["id"] for u in projects] == ["demo"] and projects[0]["files"] == 2
     files = {m["name"]: m for m in client.get("/api/media", params={"project": "demo"}).json()}
-    assert files["demo/spots.png"]["kind"] == "picture" and files["demo/spots.png"]["marked"]
-    assert files["demo/moving-spots.mp4"]["kind"] == "video" and not files["demo/moving-spots.mp4"]["marked"]
+    assert files["spots.png"]["kind"] == "picture" and files["spots.png"]["marked"]
+    assert files["moving-spots.mp4"]["kind"] == "video" and not files["moving-spots.mp4"]["marked"]
     models = client.get("/api/models").json()
     assert [m["id"] for m in models] == ["blob-finder"] and models[0]["available"]
 
 
 def test_a_picture_has_tiles_and_a_video_has_frames(client):
     ids = media_ids(client)
-    picture, video = ids["demo/spots.png"], ids["demo/moving-spots.mp4"]
+    picture, video = ids["spots.png"], ids["moving-spots.mp4"]
     assert client.get(f"/dz/{picture}.dzi").status_code == 200
     assert client.get(f"/dz/{picture}_files/0/0_0.jpeg").headers["content-type"] == "image/jpeg"
     assert client.get(f"/dz/{video}.dzi").status_code == 404
@@ -60,7 +60,7 @@ def test_a_picture_has_tiles_and_a_video_has_frames(client):
 
 
 def test_the_example_model_runs_on_the_marked_picture_and_is_scored(client):
-    picture = media_ids(client)["demo/spots.png"]
+    picture = media_ids(client)["spots.png"]
     result = client.post("/api/detect", json={"media": picture, "model": "blob-finder", "x": 0, "y": 0, "w": 1600, "h": 1200}).json()
     assert not result["cancelled"] and result["frame"] == 0
     rows = {r["name"]: r for r in result["score"]["rows"]}
@@ -69,7 +69,7 @@ def test_the_example_model_runs_on_the_marked_picture_and_is_scored(client):
 
 
 def test_the_example_model_runs_on_a_video_frame_and_on_a_range(client):
-    video = media_ids(client)["demo/moving-spots.mp4"]
+    video = media_ids(client)["moving-spots.mp4"]
     region = {"media": video, "model": "blob-finder", "x": 0, "y": 0, "w": 640, "h": 480}
     one = client.post("/api/detect", json={**region, "frame": 60}).json()
     assert one["frame"] == 60 and "score" not in one and sum(one["counts"].values()) >= 15
@@ -84,15 +84,15 @@ def test_the_example_model_runs_on_a_video_frame_and_on_a_range(client):
     ({"x": 0, "y": 0, "w": 0, "h": 10}, 422),  # no width
 ])
 def test_a_bad_region_is_refused(client, body, code):
-    picture = media_ids(client)["demo/spots.png"]
+    picture = media_ids(client)["spots.png"]
     assert client.post("/api/detect", json={"media": picture, "model": "blob-finder", **body}).status_code == code
 
 
 def test_a_range_needs_a_video_and_a_known_model(client):
     ids = media_ids(client)
     region = {"x": 0, "y": 0, "w": 100, "h": 100, "start": 0, "end": 5}
-    assert client.post("/api/detect-range", json={"media": ids["demo/spots.png"], "model": "blob-finder", **region}).status_code == 400
-    assert client.post("/api/detect-range", json={"media": ids["demo/moving-spots.mp4"], "model": "nothing", **region}).status_code == 404
+    assert client.post("/api/detect-range", json={"media": ids["spots.png"], "model": "blob-finder", **region}).status_code == 400
+    assert client.post("/api/detect-range", json={"media": ids["moving-spots.mp4"], "model": "nothing", **region}).status_code == 404
 
 
 def test_adding_to_an_unknown_project_is_refused(client):
@@ -105,7 +105,7 @@ def test_a_model_that_fails_is_reported_and_the_server_carries_on(demo_data, tmp
     write_model(tmp_path / "models" / "faulty", {"adapter": "detector.py:Detector"},
                 "class Detector:\n    def detect(self, image):\n        raise RuntimeError('broken on purpose')\n")
     client = TestClient(create_app(demo_data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
-    picture = media_ids(client)["demo/spots.png"]
+    picture = media_ids(client)["spots.png"]
     failed = client.post("/api/detect", json={"media": picture, "model": "faulty", "x": 0, "y": 0, "w": 50, "h": 50})
     assert failed.status_code == 500 and "broken on purpose" in failed.json()["detail"]
     assert client.get("/api/progress").json()["stage"] == "idle"

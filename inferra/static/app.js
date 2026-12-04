@@ -40,11 +40,11 @@ function setModels(models) {
   setModelColors(models);
 }
 
-/** The models the open project offers: those that name it, and those that name no project. */
-const projectModels = () => Object.values(state.models)
-  .filter((m) => !m.projects.length || m.projects.includes(String(state.project).toLowerCase()));
+const currentProject = () => state.projects.find((u) => u.id === state.project) || {};
+/** The models the open project offers, in the order its project file lists them. */
+const projectModels = () => (currentProject().models || []).map((id) => state.models[id]).filter(Boolean);
 const fileMarked = () => !!(state.file && state.file.marks.length);
-const projectLayout = () => (state.projects.find((u) => u.id === state.project) || {}).layout || {};
+const projectLayout = () => currentProject().layout || {};
 
 /** A model for a pane whose choice cannot be shown: the first runnable model no other pane shows. */
 function standIn(pane, models) {

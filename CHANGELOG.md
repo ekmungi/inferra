@@ -2,6 +2,14 @@
 
 ## 0.2.0 (2026-12-04)
 
+- Each project now has a **project file**, `project.json`, that holds everything it uses: its name, a
+  note, the files and folders it uses from elsewhere, the models it offers, its pane layout and a
+  resolution for pictures that give none. A project folder may sit anywhere on the computer, and a
+  model folder may be named by its path, so `~/.inferra` need not grow with your datasets. The first
+  start writes a `project.json` for every 0.1 project from its `layout.json`, `.sources.json` and the
+  models' `projects` lists, deleting nothing. Files in a project folder are now listed by their names
+  inside the folder (`spots.png`, not `demo/spots.png`). Files at the top of the data folder no longer
+  form a "general" project. The example spot finder now appears only in the Demo project.
 - **Projects** replace use cases: the tabs at the top of the side panel are now called projects.
   A model.json may say `projects`; the old `use_cases` field still works, and so does a list of added
   files saved by 0.1.
