@@ -7,6 +7,10 @@ model.json describes the model; its "adapter" names a class in a .py file inside
 The class has load(folder, device, options) and detect(image). The image is an RGB array; detect
 returns one dictionary per object found, {"x", "y", "cls", "score"}, with the centre in pixels from
 the image's top-left corner, and optionally "box": [left, top, right, bottom] in the same pixels.
+
+A model exported to ONNX needs no Python file: "adapter": "builtin:onnx" runs it on Inferra's built-in
+runner, and model.json's "onnx" block says how to feed the network and decode its output (see
+inferra.onnx.settings). The runner needs onnxruntime: `uv sync --extra onnx`.
 """
 
 from __future__ import annotations
@@ -19,6 +23,9 @@ import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from inferra.onnx import ADAPTER as ONNX_ADAPTER
+from inferra.onnx import OnnxModel, check_model
 
 log = logging.getLogger(__name__)
 
@@ -79,22 +86,36 @@ def _strings(value, what: str, limit: int = CLASSES_MAX) -> tuple[str, ...]:
     return tuple(v[:NAME_MAX] for v in value[:limit])
 
 
+def _python_adapter(card: dict, folder: Path) -> tuple[str | None, str]:
+    """The weights file and why the model cannot run ("" when it can), for a model with its own Python file.
+
+    Raises ValueError when "adapter" does not name a class in a .py file of the folder.
+    """
+    adapter = card["adapter"]
+    file_name, _, class_name = str(adapter).rpartition(":")
+    if not file_name.endswith(".py") or not class_name.isidentifier():
+        raise ValueError(f"adapter {adapter!r} must name a class in a .py file of the folder, such as \"detector.py:Detector\", "
+                         f"or be \"{ONNX_ADAPTER}\" for a network exported to ONNX")
+    if not inside(folder, file_name).is_file():
+        raise ValueError(f"{file_name} is not in the model folder")
+    weights = card.get("weights")
+    if weights is None:
+        return None, ""
+    inside(folder, str(weights))
+    found = (Path(folder) / str(weights)).is_file()
+    return str(weights), "" if found else f"the weights file {weights} is not in the model folder"
+
+
 def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
     """A model's spec from its folder. Raises ValueError, KeyError or TypeError when model.json is not valid."""
     card = json.loads((Path(folder) / MODEL_FILE).read_text(encoding="utf-8"))
     if not isinstance(card, dict):
         raise ValueError("model.json must hold one JSON object")
     adapter = card["adapter"]
-    file_name, _, class_name = str(adapter).rpartition(":")
-    if not file_name.endswith(".py") or not class_name.isidentifier():
-        raise ValueError(f"adapter {adapter!r} must name a class in a .py file of the folder, such as \"detector.py:Detector\"")
-    if not inside(folder, file_name).is_file():
-        raise ValueError(f"{file_name} is not in the model folder")
     classes = _strings(card.get("classes", ["object"]), "classes")
     targets = _strings(card["target_classes"], "target_classes") if "target_classes" in card else classes
-    weights = card.get("weights")
-    if weights is not None:
-        inside(folder, str(weights))
+    # A built-in runner's network file stands where a Python model's weights file stands
+    weights, error = check_model(card, folder, classes) if adapter == ONNX_ADAPTER else _python_adapter(card, folder)
     mpp = card.get("mpp")
     if mpp is not None and (not isinstance(mpp, (int, float)) or mpp <= 0):
         raise ValueError("mpp must be a positive number of micrometres per pixel")
@@ -104,14 +125,12 @@ def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
     colors = card.get("colors", {})
     colors = {str(k)[:NAME_MAX]: v for k, v in colors.items() if isinstance(v, str) and COLOR.fullmatch(v)} if isinstance(colors, dict) else {}
     projects = card.get("projects", card.get("use_cases", []))  # "use_cases" is the name Inferra 0.1 read
-    available = weights is None or (Path(folder) / str(weights)).is_file()
     return ModelSpec(
         id=model_id, name=str(card.get("name", model_id))[:NAME_MAX], folder=Path(folder), adapter=str(adapter),
         classes=classes, target_classes=targets, colors=colors, count_label=str(card.get("count_label", ""))[:40],
         mpp=float(mpp) if mpp is not None else None, options=options,
         projects=tuple(u.lower() for u in _strings(projects, "projects")) if projects else (),
-        description=str(card.get("description", ""))[:TEXT_MAX], weights=str(weights) if weights is not None else None,
-        available=available, error="" if available else f"the weights file {weights} is not in the model folder",
+        description=str(card.get("description", ""))[:TEXT_MAX], weights=weights, available=not error, error=error,
         example=example,
     )
 
@@ -151,7 +170,9 @@ def list_models(models_dir: Path | None, added: list[Path] = ()) -> list[ModelSp
 
 
 def _adapter_class(spec: ModelSpec) -> type:
-    """Import the class that model.json names, from the file inside the model folder."""
+    """The built-in ONNX runner, or the class that model.json names, imported from the file inside the model folder."""
+    if spec.adapter == ONNX_ADAPTER:
+        return OnnxModel
     file_name, _, class_name = spec.adapter.rpartition(":")
     module_name = "inferra_model_" + re.sub(r"\W", "_", spec.id)
     module_spec = importlib.util.spec_from_file_location(module_name, inside(spec.folder, file_name))

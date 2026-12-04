@@ -25,6 +25,13 @@ models = [
     "scikit-image>=0.24",
     "timm>=1.0",
 ]
+# The built-in runner for models exported to ONNX, which then need no Python file and no PyTorch.
+# scipy gives each pixel its exact nearest peak when the runner sizes objects from an area map.
+# Install it with `uv sync --extra onnx`.
+onnx = [
+    "onnxruntime>=1.20",
+    "scipy>=1.11",
+]
 
 [project.scripts]
 inferra = "inferra.__main__:main"
