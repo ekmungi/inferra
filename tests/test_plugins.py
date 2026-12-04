@@ -34,10 +34,10 @@ def test_the_example_model_is_listed_last_and_can_run(tmp_path):
 
 
 def test_a_model_folder_is_read_with_defaults(tmp_path):
-    folder = write_model(tmp_path / "Cars", {"adapter": "detector.py:Detector", "use_cases": ["Traffic"]}, TWO_ARGUMENT_LOAD)
+    folder = write_model(tmp_path / "Cars", {"adapter": "detector.py:Detector", "projects": ["Traffic"]}, TWO_ARGUMENT_LOAD)
     spec = read_spec("cars", folder)
     assert spec.name == "cars" and spec.classes == ("object",) and spec.target_classes == ("object",)
-    assert spec.use_cases == ("traffic",) and spec.serves("TRAFFIC") and not spec.serves("wildlife")
+    assert spec.projects == ("traffic",) and spec.serves("TRAFFIC") and not spec.serves("wildlife")
     assert spec.mpp is None and spec.available
 
 
@@ -86,3 +86,10 @@ def test_a_detector_loads_with_two_or_three_arguments(tmp_path):
                                            THREE_ARGUMENT_LOAD))
     assert load_detector(two, "cpu").detect(np.zeros((4, 4, 3), np.uint8))[0]["cls"] == "thing"
     assert load_detector(three, "cpu").options == {"k": 3}
+
+
+def test_a_model_names_its_projects_and_the_old_field_still_works(tmp_path):
+    new = write_model(tmp_path / "new", {"adapter": "detector.py:Detector", "projects": ["Traffic"]}, TWO_ARGUMENT_LOAD)
+    old = write_model(tmp_path / "old", {"adapter": "detector.py:Detector", "use_cases": ["Traffic"]}, TWO_ARGUMENT_LOAD)
+    assert read_spec("new", new).projects == ("traffic",) == read_spec("old", old).projects
+    assert read_spec("new", new).public()["projects"] == ["traffic"]

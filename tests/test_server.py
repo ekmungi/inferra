@@ -12,7 +12,7 @@ from inferra.server import create_app
 
 
 def media_ids(client):
-    return {m["name"]: m["id"] for m in client.get("/api/media", params={"use_case": "demo"}).json()}
+    return {m["name"]: m["id"] for m in client.get("/api/media", params={"project": "demo"}).json()}
 
 
 def test_only_this_computer_may_call_it(client):
@@ -33,10 +33,10 @@ def test_the_page_and_its_scripts_are_served_fresh(client):
     assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
 
 
-def test_use_cases_files_and_models_are_listed(client):
-    use_cases = client.get("/api/use-cases").json()
-    assert [u["id"] for u in use_cases] == ["demo"] and use_cases[0]["files"] == 2
-    files = {m["name"]: m for m in client.get("/api/media", params={"use_case": "demo"}).json()}
+def test_projects_files_and_models_are_listed(client):
+    projects = client.get("/api/projects").json()
+    assert [u["id"] for u in projects] == ["demo"] and projects[0]["files"] == 2
+    files = {m["name"]: m for m in client.get("/api/media", params={"project": "demo"}).json()}
     assert files["demo/spots.png"]["kind"] == "picture" and files["demo/spots.png"]["marked"]
     assert files["demo/moving-spots.mp4"]["kind"] == "video" and not files["demo/moving-spots.mp4"]["marked"]
     models = client.get("/api/models").json()
@@ -95,8 +95,8 @@ def test_a_range_needs_a_video_and_a_known_model(client):
     assert client.post("/api/detect-range", json={"media": ids["demo/moving-spots.mp4"], "model": "nothing", **region}).status_code == 404
 
 
-def test_adding_to_an_unknown_use_case_is_refused(client):
-    assert client.post("/api/add", json={"kind": "files", "use_case": "nowhere"}).status_code == 404
+def test_adding_to_an_unknown_project_is_refused(client):
+    assert client.post("/api/add", json={"kind": "files", "project": "nowhere"}).status_code == 404
 
 
 def test_a_model_that_fails_is_reported_and_the_server_carries_on(demo_data, tmp_path):
@@ -109,3 +109,43 @@ def test_a_model_that_fails_is_reported_and_the_server_carries_on(demo_data, tmp
     failed = client.post("/api/detect", json={"media": picture, "model": "faulty", "x": 0, "y": 0, "w": 50, "h": 50})
     assert failed.status_code == 500 and "broken on purpose" in failed.json()["detail"]
     assert client.get("/api/progress").json()["stage"] == "idle"
+
+
+def test_a_new_project_becomes_a_folder_and_a_tab(demo_data, tmp_path):
+    import shutil
+
+    data = tmp_path / "data"
+    shutil.copytree(demo_data, data)
+    client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    made = client.post("/api/projects", json={"name": "  Viral plaques "})
+    assert made.status_code == 200 and made.json() == {"id": "Viral plaques"}
+    assert (data / "Viral plaques").is_dir()
+    listed = {p["id"]: p for p in client.get("/api/projects").json()}
+    assert listed["Viral plaques"]["files"] == 0 and listed["Viral plaques"]["name"] == "Viral plaques"
+    assert client.get("/api/media", params={"project": "Viral plaques"}).json() == []
+    again = client.post("/api/projects", json={"name": "viral PLAQUES"})
+    assert again.status_code == 409 and "exists already" in again.json()["detail"]
+
+
+def test_the_tabs_are_in_alphabetical_order_whatever_the_capitals(demo_data, tmp_path):
+    import shutil
+
+    data = tmp_path / "data"
+    shutil.copytree(demo_data, data)
+    client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    for name in ("Zebra fish", "apples", "Bees"):
+        assert client.post("/api/projects", json={"name": name}).status_code == 200
+    assert [p["id"] for p in client.get("/api/projects").json()] == ["apples", "Bees", "demo", "Zebra fish"]
+
+
+@pytest.mark.parametrize("name", ["", "   ", "../outside", ".hidden", "a/b", "a\b", "what?", "CON", "lpt1.txt", "trailing.",
+                                  "x" * 61])
+def test_a_project_name_that_cannot_be_a_folder_is_refused(client, name, tmp_path):
+    answer = client.post("/api/projects", json={"name": name})
+    assert answer.status_code == 400 and answer.json()["detail"]
+    assert not (tmp_path / "outside").exists()
+
+
+def test_another_site_cannot_make_a_project(client):
+    answer = client.post("/api/projects", json={"name": "sneaky"}, headers={"origin": "https://elsewhere.example"})
+    assert answer.status_code == 403

@@ -13,7 +13,7 @@ BASE_URL = "http://127.0.0.1:8800"  # a host the app accepts
 
 @pytest.fixture(scope="session")
 def demo_data(tmp_path_factory) -> Path:
-    """A data folder whose "demo" use case holds the generated picture, its marks and the video."""
+    """A data folder whose "demo" project holds the generated picture, its marks and the video."""
     data = tmp_path_factory.mktemp("data")
     make_demo(data / "demo")
     return data

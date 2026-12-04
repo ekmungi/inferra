@@ -14,8 +14,24 @@ import uvicorn
 from inferra.samples import make_demo
 from inferra.server import create_app
 
-REPO = Path(__file__).resolve().parent.parent
+HOME = Path.home() / ".inferra"  # outside the code folder, so a fresh clone or an update never touches your files
 DEFAULT_PORT = 8800
+DEMO_MARK = ".demo-made"  # hidden, so the data folder's scan skips it
+
+
+def prepare_data(data_dir: Path) -> bool:
+    """Make the demonstration files the first time, even when the data folder holds other projects already.
+
+    Returns True when it made them. Once made, they are not made again, so deleting the demo folder is for good.
+    """
+    data_dir = Path(data_dir)
+    mark = data_dir / DEMO_MARK
+    if mark.exists() or (data_dir / "demo").exists():
+        return False
+    make_demo(data_dir / "demo")
+    mark.write_text("Inferra made the demo folder once. Delete the folder if you no longer want it; it will not come back.\n",
+                    encoding="utf-8")
+    return True
 
 
 def pick_device(requested: str) -> str:
@@ -32,8 +48,9 @@ def pick_device(requested: str) -> str:
 def main() -> None:
     """Parse the command line, build the app and serve it on this computer only."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=REPO / "data", help="folder of use cases: one folder of pictures, videos or slides each")
-    parser.add_argument("--models", type=Path, default=REPO / "models", help="folder of model folders")
+    parser.add_argument("--data", type=Path, default=HOME / "data",
+                        help="folder of projects: one folder of pictures, videos or slides each (default: ~/.inferra/data)")
+    parser.add_argument("--models", type=Path, default=HOME / "models", help="folder of model folders (default: ~/.inferra/models)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("INFERRA_PORT", DEFAULT_PORT)))
     parser.add_argument("--device", default="auto", help="auto, cuda or cpu: passed to each model when it loads")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
@@ -41,9 +58,8 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     log = logging.getLogger("inferra")
-    if not args.data.exists():  # the first start: a demonstration picture and video to try the example model on
-        log.info("making the demonstration files in %s", args.data / "demo")
-        make_demo(args.data / "demo")
+    if prepare_data(args.data):  # the first start: a demonstration picture and video to try the example model on
+        log.info("made the demonstration files in %s", args.data / "demo")
     args.models.mkdir(parents=True, exist_ok=True)
     device = pick_device(args.device)
     log.info("data %s, models %s, device %s", args.data, args.models, device)

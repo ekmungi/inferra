@@ -83,7 +83,7 @@ class Pane {
 
   get model() { return this.models.find((m) => m.id === this.shown); }
 
-  /** Fill the pane's list with the marks (usable when the file has some) and the use case's models. */
+  /** Fill the pane's list with the marks (usable when the file has some) and the project's models. */
   setChoices(models, marked, standIn) {
     this.models = models;
     fillSelect(this.select, [
@@ -119,7 +119,7 @@ class Pane {
       : `/dz/${encodeURIComponent(file.id)}.dzi`);
   }
 
-  /** Show no file and no results, for a use case that has no files yet. */
+  /** Show no file and no results, for a project that has no files yet. */
   close() {
     this.file = null;
     this.opened = null;

@@ -1,7 +1,8 @@
 """Make the demonstration files: a picture of spots with its marks, and a short video of moving spots.
 
 They are drawn here from random numbers, so they carry no licence terms and need no download. Inferra
-makes them in data/demo/ the first time it starts; `python -m inferra.samples <folder>` makes them again.
+makes them in the demo folder of its data folder (~/.inferra/data/demo) the first time it starts;
+`python -m inferra.samples <folder>` makes them again.
 """
 
 from __future__ import annotations

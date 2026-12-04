@@ -1,10 +1,10 @@
 """The media and models the server shares between requests.
 
-Each use case is a folder under the data folder (data/cells/, data/traffic/); files at the top of the
-data folder belong to the use case "general". Files added with the plus button join the use case they
+Each project is a folder under the data folder (data/cells/, data/traffic/); files at the top of the
+data folder belong to the project "general". Files added with the picture button join the project they
 were added to. Only the last few media opened are kept open, and each thumbnail is made once and kept
 in a hidden folder of the data folder. Beside a file may sit its marks ("<file>.marks.json", see
-inferra.scoring) and its case file ("<file>.case.json", which models saw it in training). A use case
+inferra.scoring) and its case file ("<file>.case.json", which models saw it in training). A project
 folder may hold layout.json: the panes and the model in each that its files open with.
 """
 
@@ -28,7 +28,7 @@ from inferra.sources import MediaInfo, added_media, added_models, media_in
 
 log = logging.getLogger(__name__)
 
-GENERAL = "general"  # the use case of files at the top of the data folder
+GENERAL = "general"  # the project of files at the top of the data folder
 LOADED_MODELS = 4  # models kept in memory: one per pane
 OPEN_MEDIA = 3  # the file on screen and the two opened before it stay open
 THUMBNAIL_FOLDER = ".thumbnails"
@@ -59,7 +59,7 @@ def read_case(path: Path) -> dict:
 
 
 def read_layout(path: Path) -> dict:
-    """A use case's layout, keeping only well-formed fields: panes and line_up (model ids or "marks")."""
+    """A project's layout, keeping only well-formed fields: panes and line_up (model ids or "marks")."""
     raw, layout = _read_json(path), {}
     if raw.get("panes") in LAYOUTS:
         layout["panes"] = raw["panes"]
@@ -68,10 +68,31 @@ def read_layout(path: Path) -> dict:
     return layout
 
 
-def use_case_name(use_case: str) -> str:
-    """How the page names a use case: "car-tracking" becomes "Car tracking"."""
-    words = re.sub(r"[-_]+", " ", use_case).strip()
-    return words[:1].upper() + words[1:] if words else use_case
+PROJECT_NAME_MAX = 60
+FORBIDDEN_IN_NAME = set('<>:"/\\|?*')  # characters a folder name cannot hold on every system
+RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def check_project_name(name: str) -> str:
+    """A new project's folder name, trimmed. Raises ValueError, with a reason a person can act on, when it cannot be one."""
+    name = str(name).strip()
+    if not name:
+        raise ValueError("Give the project a name.")
+    if len(name) > PROJECT_NAME_MAX:
+        raise ValueError(f"A project name may have at most {PROJECT_NAME_MAX} characters.")
+    if name.startswith("."):
+        raise ValueError("A project name cannot start with a dot.")
+    if any(c in FORBIDDEN_IN_NAME or ord(c) < 32 for c in name):
+        raise ValueError('A project name cannot hold any of these characters: < > : " / \\ | ? *')
+    if name.endswith((".", " ")) or name.split(".")[0].strip().lower() in RESERVED_NAMES:
+        raise ValueError(f"{name!r} cannot be a folder name on Windows. Choose another name.")
+    return name
+
+
+def project_name(project: str) -> str:
+    """How the page names a project: "car-tracking" becomes "Car tracking"."""
+    words = re.sub(r"[-_]+", " ", project).strip()
+    return words[:1].upper() + words[1:] if words else project
 
 
 def sidecar(path: Path, suffix: str) -> Path:
@@ -102,8 +123,8 @@ class Library:
                 if self.data_dir.is_dir():
                     for item in media_in(self.data_dir, GENERAL):
                         first, _, rest = item.name.partition("/")
-                        use_case = first if rest else GENERAL
-                        found.append(MediaInfo(item.id, item.name, item.path, use_case, item.kind))
+                        project = first if rest else GENERAL
+                        found.append(MediaInfo(item.id, item.name, item.path, project, item.kind))
                 self._scan = found + added_media(self.data_dir)
                 self._scanned = time.monotonic()
             return self._scan
@@ -113,9 +134,9 @@ class Library:
         with self._scan_lock:
             self._scanned = -SCAN_SECONDS - 1.0
 
-    def media(self, use_case: str | None = None) -> dict[str, MediaInfo]:
-        """Listed media by id; with a use case, only its own."""
-        return {m.id: m for m in self._all() if use_case is None or m.use_case == use_case}
+    def media(self, project: str | None = None) -> dict[str, MediaInfo]:
+        """Listed media by id; with a project, only its own."""
+        return {m.id: m for m in self._all() if project is None or m.project == project}
 
     def info(self, media_id: str) -> MediaInfo:
         """A listed file. Raises HTTPException 404 for an unknown id."""
@@ -124,21 +145,38 @@ class Library:
             raise HTTPException(404, "unknown file")
         return item
 
-    def use_cases(self) -> list[dict]:
-        """Every use case that has a folder, a file or a model of its own, "general" first when it has files."""
+    def create_project(self, name: str) -> str:
+        """Make a new project's folder in the data folder and return its id (the folder name).
+
+        Raises ValueError for a name that cannot be a folder name, and FileExistsError when a project
+        folder of that name, in any mix of capitals, exists already.
+        """
+        name = check_project_name(name)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        taken = {p.name.lower() for p in self.data_dir.iterdir() if p.is_dir()}
+        if name.lower() in taken:
+            raise FileExistsError(f"A project called {name!r} exists already.")
+        folder = self.data_dir / name
+        if folder.resolve().parent != self.data_dir.resolve():  # a last guard: the folder sits right in the data folder
+            raise ValueError("A project name cannot point outside Inferra's data folder.")
+        folder.mkdir()
+        return name
+
+    def projects(self) -> list[dict]:
+        """Every project that has a folder, a file or a model of its own, "general" first when it has files."""
         items, models = self._all(), self.models()
-        found = {m.use_case for m in items}
+        found = {m.project for m in items}
         if self.data_dir.is_dir():
             found |= {p.name for p in self.data_dir.iterdir() if p.is_dir() and not p.name.startswith(".")}
         known = {u.lower() for u in found}
-        found |= {u for spec in models for u in spec.use_cases if u not in known}  # a model's use case with no folder yet
+        found |= {u for spec in models for u in spec.projects if u not in known}  # a model's project with no folder yet
         if not found:
             found = {GENERAL}
         result = []
-        for use_case in sorted(found, key=lambda u: (u != GENERAL, u)):
-            layout_path = self.data_dir / use_case / LAYOUT_FILE
-            result.append({"id": use_case, "name": use_case_name(use_case), "files": sum(m.use_case == use_case for m in items),
-                           "models": sum(spec.serves(use_case) for spec in models),
+        for project in sorted(found, key=lambda u: (u != GENERAL, u.lower(), u)):  # "Bees" between "apples" and "demo"
+            layout_path = self.data_dir / project / LAYOUT_FILE
+            result.append({"id": project, "name": project_name(project), "files": sum(m.project == project for m in items),
+                           "models": sum(spec.serves(project) for spec in models),
                            "layout": read_layout(layout_path) if layout_path.is_file() else {}})
         return result
 

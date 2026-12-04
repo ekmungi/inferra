@@ -1,13 +1,13 @@
-// The side panel: one tab per use case, the use case's files as thumbnails (one click opens a file),
+// The side panel: one tab per project, the project's files as thumbnails (one click opens a file),
 // the display options and the class colours, which are kept in this browser.
 
 const KIND_TAG = { video: "Video", slide: "Slide" };
 
 class Panel {
-  /** @param hooks {onUseCase(id), onFile(id), onOptions(), onColors()} */
+  /** @param hooks {onProject(id), onFile(id), onOptions(), onColors()} */
   constructor(hooks) {
     this.hooks = hooks;
-    this.tabs = $("use-cases");
+    this.tabs = $("projects");
     this.thumbs = $("files");
     this.colorRows = $("color-rows");
     this.marks = $("show-marks");
@@ -24,23 +24,23 @@ class Panel {
   /** The display options: whether the models' panes show the marks, and whether only mistakes. */
   options() { return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked }; }
 
-  showUseCases(useCases, active) {
-    this.tabs.replaceChildren(...useCases.map((useCase) => {
-      const tab = make("button", "tab", useCase.name);
+  showProjects(projects, active) {
+    this.tabs.replaceChildren(...projects.map((project) => {
+      const tab = make("button", "tab", project.name);
       tab.type = "button";
       tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-selected", String(useCase.id === active));
-      tab.title = `${number(useCase.files)} files, ${number(useCase.models)} models`;
-      tab.addEventListener("click", () => this.hooks.onUseCase(useCase.id));
+      tab.setAttribute("aria-selected", String(project.id === active));
+      tab.title = `${number(project.files)} files, ${number(project.models)} models`;
+      tab.addEventListener("click", () => this.hooks.onProject(project.id));
       return tab;
     }));
   }
 
-  /** The use case's files as thumbnails, tagged when they are videos or slides, or carry marks. */
+  /** The project's files as thumbnails, tagged when they are videos or slides, or carry marks. */
   showFiles(files, active) {
     $("file-count").textContent = files.length === 1 ? "1 file" : `${number(files.length)} files`;
     if (!files.length) {
-      this.thumbs.replaceChildren(make("p", "muted small", "No files here yet. Press + to add a folder, pictures or videos."));
+      this.thumbs.replaceChildren(make("p", "muted small", "No files here yet. Use the picture button above to add a folder, pictures, videos or slides."));
       return;
     }
     this.thumbs.replaceChildren(...files.map((file) => {
@@ -60,6 +60,16 @@ class Panel {
       return button;
     }));
     this.markFile(active);
+  }
+
+  /** The project's models by name; one that cannot run is greyed, with the reason on hover. */
+  showModels(models) {
+    $("model-count").textContent = models.length === 1 ? "1 model" : `${number(models.length)} models`;
+    $("model-list").replaceChildren(...models.map((m) => {
+      const item = make("li", m.available ? "" : "off", m.available ? m.name : `${m.name} (cannot run)`);
+      item.title = m.available ? m.description || m.name : m.error;
+      return item;
+    }));
   }
 
   markFile(id) {

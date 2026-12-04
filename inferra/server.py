@@ -60,15 +60,21 @@ class RangeRequest(Region):
     step: int = Field(default=1, ge=1, le=10_000)
 
 
+class ProjectRequest(BaseModel):
+    """A new project's name; it becomes a folder in the data folder."""
+
+    name: str = Field(max_length=200)
+
+
 class AddRequest(BaseModel):
-    """Open the dialog to add files to a use case, or a model folder; the paths come from the dialog, never from here."""
+    """Open the dialog to add files to a project, or a model folder; the paths come from the dialog, never from here."""
 
     kind: Literal["folder", "files", "model"]
-    use_case: str | None = Field(default=None, max_length=80)
+    project: str | None = Field(default=None, max_length=80)
 
 
 def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> FastAPI:
-    """Build the app for a data folder (media, one folder per use case) and a models folder (model folders)."""
+    """Build the app for a data folder (media, one folder per project) and a models folder (model folders)."""
     app = FastAPI(title="Inferra", version=__version__)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     library = Library(data_dir, models_dir, device)
@@ -92,17 +98,26 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             response.headers["Cache-Control"] = "no-cache"
         return response
 
-    # ---- Use cases and media ---------------------------------------------------------------------
+    # ---- Projects and media ---------------------------------------------------------------------
 
-    @app.get("/api/use-cases")
-    def use_cases() -> list[dict]:
-        return library.use_cases()
+    @app.get("/api/projects")
+    def projects() -> list[dict]:
+        return library.projects()
+
+    @app.post("/api/projects")
+    def create_project(request: ProjectRequest) -> dict:
+        try:
+            return {"id": library.create_project(request.name)}
+        except FileExistsError as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
 
     @app.get("/api/media")
-    def media(use_case: str | None = None) -> list[dict]:
-        return [{"id": m.id, "name": m.name, "kind": m.kind, "use_case": m.use_case,
+    def media(project: str | None = None) -> list[dict]:
+        return [{"id": m.id, "name": m.name, "kind": m.kind, "project": m.project,
                  "marked": library.marks(m.id) is not None, "case": library.case(m.id)}
-                for m in library.media(use_case).values()]
+                for m in library.media(project).values()]
 
     @app.get("/api/media/{media_id}")
     def media_info(media_id: str) -> dict:
@@ -227,12 +242,12 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         runs.cancel()
         return {"cancelled": True}
 
-    # ---- The plus button ---------------------------------------------------------------------------
+    # ---- The add buttons ---------------------------------------------------------------------------
 
     @app.post("/api/add")
     def add(request: AddRequest) -> dict:
-        if request.kind != "model" and request.use_case not in {u["id"] for u in library.use_cases()}:
-            raise HTTPException(404, "There is no such use case.")
+        if request.kind != "model" and request.project not in {u["id"] for u in library.projects()}:
+            raise HTTPException(404, "There is no such project.")
         try:
             paths = sources.choose_paths(request.kind)
         except sources.DialogBusy as error:
@@ -244,7 +259,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         if request.kind == "model":
             done = sources.add_model(library.data_dir, paths[0])
         else:
-            done = sources.add_media(library.data_dir, request.use_case, paths)
+            done = sources.add_media(library.data_dir, request.project, paths)
             library.forget_scan()
         return {"added": done.added, "refused": done.refused, "cancelled": False}
 

@@ -7,7 +7,7 @@ const MIN_REGION_PX = 4; // a region thinner than this, in image pixels, is a sl
 const ON_SCREEN_SHARE = 0.9; // the share of a region on screen for Run to run on it, not on the view
 const CURSORS = { n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", move: "move" };
 const HINTS = {
-  none: "Press + to add a folder, pictures, videos or slides.",
+  none: "Use the picture button in the side panel to add a folder, pictures, videos or slides.",
   drawing: "Drag on any pane to draw the region. Press Esc to stop drawing.",
   region: "Drag the region to move it, or its edges to resize it. Run runs on it while it is on screen; Delete removes it.",
   view: "Run runs every pane's model on what is on screen. To run on a smaller area, draw a region.",

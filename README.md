@@ -23,17 +23,22 @@ uv run inferra
 Your browser opens Inferra at `http://127.0.0.1:8800`. On Windows you can also double-click
 `start.cmd`; on macOS and Linux, run `./start.sh`.
 
-The first start makes a `data/demo` folder with a generated picture of spots, the marks for it, and a
+Inferra keeps your projects and models in a folder of its own, `~/.inferra` (on Windows,
+`C:\Users\<you>\.inferra`). It sits outside the code folder, so updating Inferra or cloning it again
+never touches your files, and the code folder's git never sees them.
+
+The first start makes a **Demo** project there with a generated picture of spots, the marks for it, and a
 short video of moving spots. The example model, **Spot finder**, finds those spots. It is a classical
 method rather than an AI model, so it needs no weights and no download, and it shows the whole model
-contract in a few lines.
+contract in a few lines. Delete the demo folder when you no longer want it; it does not come back.
 
 To stop Inferra, press Ctrl+C in the window where it runs.
 
 ## Use it
 
-- **Use cases** are the tabs at the top of the side panel. Each one is a folder in `data`, such as
-  `data/traffic` or `data/microscopy`, and each lists its own files and its own models.
+- **Projects** are the tabs at the top of the side panel, such as Traffic or Microscopy. Each one is a
+  folder in `~/.inferra/data` and lists its own files and its own models. The folder button beside the
+  tabs makes a new project: give it a name, and it opens empty, ready for files.
 - **Files** appear as thumbnails. One click opens a file in every pane.
 - **Panes**: choose 1, 2 or 4 at the top. Each pane has its own model, chosen in the list above it.
   The panes pan and zoom together.
@@ -68,9 +73,9 @@ stays fast.
 
 ## Your files
 
-Put files in a use-case folder under `data`, or press **+** in the side panel to add a folder or files
-from anywhere on your computer. Added files stay where they are; Inferra stores only their paths, in
-`data/.sources.json`.
+Put files in a project's folder under `~/.inferra/data`, or press the picture button above the files to
+add a folder or files from anywhere on your computer. Added files stay where they are; Inferra stores
+only their paths, in `~/.inferra/data/.sources.json`.
 
 Files beside a picture, slide or video add to it. For a picture named `cells.png`:
 
@@ -80,14 +85,14 @@ Files beside a picture, slide or video add to it. For a picture named `cells.png
 | `cells.case.json` | Whether each model saw this file in training, shown on its pane: `{"note": "...", "seen": {"my-model": "seen"}}`, with `seen`, `not seen` or `may have been seen`. Videos may have one too. |
 | `cells.png.json` | The picture's resolution in micrometres per pixel: `{"mpp": 0.25}`. It lets the card give an area and a density. Slides usually carry their own. |
 
-A use-case folder may hold a `layout.json`, which sets how many panes its files open with and what
+A project folder may hold a `layout.json`, which sets how many panes its files open with and what
 each pane shows first: `{"panes": 2, "line_up": ["marks", "my-model"]}`.
 
 ## Your models
 
-A model is a folder holding a `model.json` and a Python file. Put the folder in `models`, or press
-**+** and choose **Add a model folder**. The quickest start is to copy
-[`inferra/examples/blob-finder`](inferra/examples/blob-finder) and change it.
+A model is a folder holding a `model.json` and a Python file. Put the folder in `~/.inferra/models`,
+or press the chip button beside the model list to add a model folder from anywhere. The quickest start
+is to copy [`inferra/examples/blob-finder`](inferra/examples/blob-finder) and change it.
 
 `model.json`:
 
@@ -100,17 +105,17 @@ A model is a folder holding a `model.json` and a Python file. Put the folder in 
   "target_classes": ["car"],
   "colors": {"car": "#22d3ee", "lorry": "#facc15"},
   "count_label": "cars",
-  "use_cases": ["traffic"],
+  "projects": ["traffic"],
   "weights": "model.pt",
   "options": {"threshold": 0.4}
 }
 ```
 
 Only `adapter` is required. `target_classes` are the classes the card's headline counts (all classes
-when left out). `use_cases` limits the model to those use cases (every use case when left out).
-`weights` names a file in the folder; the model is listed as unable to run until that file is there.
-`mpp` (micrometres per pixel) is for microscopy models: Inferra then rescales each region to the
-resolution the model was trained at.
+when left out). `projects` limits the model to those projects (every project when left out); Inferra
+0.1 called this field `use_cases`, which still works. `weights` names a file in the folder; the model
+is listed as unable to run until that file is there. `mpp` (micrometres per pixel) is for microscopy
+models: Inferra then rescales each region to the resolution the model was trained at.
 
 `detector.py`:
 
@@ -142,7 +147,8 @@ with `--device cpu`).
 uv run inferra --data D:/my-data --models D:/my-models --port 8801 --device cpu --no-browser
 ```
 
-The port can also be set with the `INFERRA_PORT` environment variable. Inferra answers only on this
+`--data` and `--models` choose other folders than `~/.inferra/data` and `~/.inferra/models`. The port
+can also be set with the `INFERRA_PORT` environment variable. Inferra answers only on this
 computer (127.0.0.1) and refuses requests from other sites.
 
 ## Tests
