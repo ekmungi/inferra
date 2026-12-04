@@ -99,11 +99,13 @@
       </div>
       <div id="display-body" class="block-body display">
         <div class="legend small">
-          <span><i class="glyph ring" aria-hidden="true"></i>Marked by a person</span>
+          <span class="needs-marks"><i class="glyph ring" aria-hidden="true"></i>Marked by a person: a ring as wide as the matching distance</span>
           <span><i class="glyph dot" aria-hidden="true"></i>Found by a model</span>
+          <span><i class="glyph box" aria-hidden="true"></i>Found by a model, drawn as its box when the box is large enough on screen</span>
         </div>
-        <label><input id="show-marks" type="checkbox" checked> Show the marks on the models' panes</label>
-        <label><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
+        <label class="needs-marks"><input id="show-marks" type="checkbox" checked> Show the marks on the models' panes</label>
+        <label class="needs-marks"><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
+        <p id="no-marks-note" class="small muted" hidden>This file has no marks, so there is nothing to show or to score the models against. Add marks made with another tool in Project settings, part 2.</p>
       </div>
       </section>
       <section class="block" data-block="colours">

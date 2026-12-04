@@ -146,6 +146,7 @@ async function saveProjectWindow() {
     setNotice(`Project "${projectName(result.id)}" is ready.${refused}`);
   } else {
     await refreshProject();
+    if (state.file && result.marks && result.marks.written) await openFile(state.file.id); // show the new marks
     setNotice(`Settings of "${projectName(state.project)}" saved.${refused}`);
   }
 }

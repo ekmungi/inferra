@@ -45,6 +45,15 @@ class Panel {
     });
   }
 
+  /** Grey out the options about marks when the open file has none, and say why when a file is open.
+   * file: the open file's details, or null when no file is open. */
+  showMarksState(file) {
+    const hasMarks = !!(file && file.marks && file.marks.length);
+    [this.marks, this.mistakes].forEach((box) => { box.disabled = !hasMarks; });
+    $("display-body").classList.toggle("no-marks", !hasMarks);
+    $("no-marks-note").hidden = hasMarks || !file;
+  }
+
   /** The display options: whether the models' panes show the marks, and whether only mistakes. */
   options() { return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked }; }
 

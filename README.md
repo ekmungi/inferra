@@ -56,6 +56,8 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   box to hide or show each class.
 - **Marks**: when a picture has hand-made marks, one pane can show them, and each model's pane scores
   the model against them: precision, recall and F1 per class, with the marks drawn as rings.
+  A model's finds are dots, or boxes once a box is large enough on screen to read. The Display
+  options about marks are greyed out for a file that has none.
 
 ### Videos
 

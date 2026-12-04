@@ -200,6 +200,7 @@ function closeFile() {
   setStale(false);
   state.counted = null;
   state.file = null;
+  panel.showMarksState(null);
   state.frame = 0;
   panes.forEach((p) => p.close());
   applyLayout();
@@ -227,6 +228,7 @@ async function openFile(id) {
   setNotice("");
   state.counted = null;
   state.file = file;
+  panel.showMarksState(file);
   localStorage.setItem(REMEMBER.file, id);
   panel.markFile(id);
   const saved = state.cases.get(id);

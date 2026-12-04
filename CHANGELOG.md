@@ -2,6 +2,9 @@
 
 ## 0.2.0 (2026-12-04)
 
+- The **Display** section now explains every shape: a ring is a person's mark, and a dot or a box is a
+  model's find, shown as its box once the box is large enough on screen. Its options about marks are
+  greyed out, with the reason, when the open file has no marks.
 - **Annotations from other tools** come into a project through part 2 of the New project and Project
   settings window: Inferra marks, CSV files of points, COCO JSON, QuPath GeoJSON and instance masks.
   The window reads them first and says what it found per class, which pictures got nothing and which
