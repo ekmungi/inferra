@@ -45,11 +45,13 @@ function clearSelection() {
   updateHint();
 }
 
+/** Draw region on or off; each pane's move button shows as pressed while it is off. */
 function setDrawing(on) {
   state.drawing = on;
   $("select").classList.toggle("active", on);
   $("select").setAttribute("aria-pressed", String(on));
   $("panes").classList.toggle("drawing", on);
+  document.querySelectorAll('.pane-tool[data-tool="move"]').forEach((b) => b.setAttribute("aria-pressed", String(!on)));
   updateHint();
 }
 

@@ -15,7 +15,14 @@
   folders. The demo project is made once; delete it and it stays deleted.
   If you used 0.1, your files are still in the code folder's `data` folder: move them to
   `~/.inferra/data`, or start with `uv run inferra --data data`.
-- The project tabs are in alphabetical order whatever the capitals.
+- A **project picker** replaces the project tabs, so any number of projects, with names of any length,
+  fits on one line. Projects are listed in alphabetical order whatever the capitals.
+- The panes **keep their number and their models** when you open another file. A project's
+  `layout.json` sets the panes only for the first file you open in it.
+- A **click no longer zooms**; the scroll wheel zooms around the pointer, and the panes follow.
+- Each pane has **zoom in, zoom out, fit and move buttons** in its top right corner. Move leaves Draw
+  region. The results card stays below them.
+- A **black and white look** replaces the purple accent, so the picture and the marks carry the colour.
 - An optional set of model libraries: `uv sync --extra models` installs PyTorch (on Windows and
   Linux its build for NVIDIA graphics cards), torchvision, scipy, scikit-image and timm.
 

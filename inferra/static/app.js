@@ -11,6 +11,7 @@ const state = {
   runSeq: 0, running: 0, group: null, cancelling: false, busyTimer: null, cancelSent: Promise.resolve(),
   cases: new Map(), // file id -> what the file showed when it was left
   projectSeq: 0, fileSeq: 0, // which click is the latest; an older click's answer is dropped
+  lineUpFor: null, // the project whose starting layout the panes have taken; until then its first file takes it
 };
 
 function setNotice(text) { $("notice").textContent = text || ""; }
@@ -23,7 +24,8 @@ const panel = new Panel({
 });
 const panes = [];
 // The hooks call through arrows: the functions they name live in files that load after this one
-const paneHooks = { onModel: (p, id) => modelChosen(p, id), options: () => panel.options(), onFrame: (f) => goToFrame(f) };
+const paneHooks = { onModel: (p, id) => modelChosen(p, id), options: () => panel.options(), onFrame: (f) => goToFrame(f),
+  onMove: () => setDrawing(false) };
 for (let i = 0; i < LAYOUTS[LAYOUTS.length - 1]; i++) panes.push(new Pane(i, $("panes"), paneHooks));
 const shownPanes = () => panes.slice(0, state.layout);
 /** The pane the others follow: the one the pointer was last on, or the first. */
@@ -63,7 +65,10 @@ function fillPaneChoices() {
   panes.forEach((p) => p.setChoices(models, fileMarked(), standIn(p, models)));
 }
 
-/** For a file opened for the first time: the line-up, and the number of panes unless you chose one. */
+/**
+ * The project's starting layout, for the first file it opens: the line-up, and the number of panes that
+ * layout.json sets, or else enough for the line-up unless you chose a number.
+ */
 function applyLayout() {
   const line = lineUp();
   panes.forEach((p, i) => { p.wanted = line[i] || line[line.length - 1] || null; });
@@ -87,6 +92,7 @@ async function openProject(id) {
   }
   if (seq !== state.projectSeq) return;
   state.project = id;
+  state.lineUpFor = null; // the project's first file sets up the panes
   state.files = files;
   localStorage.setItem(REMEMBER.project, id);
   panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
@@ -177,7 +183,9 @@ function closeFile() {
 }
 
 /**
- * Open a file: as it was left when it was open before, otherwise with the project's line-up. The file
+ * Open a file in the panes as they are: the number of panes and each pane's choice stay while you move
+ * between files, and only a project's first file takes the project's starting layout. A file open before
+ * gets back its frame, its region and the results of the panes that still show the same model. The file
  * on screen stays until the new file's details arrive, and only the latest click counts.
  */
 async function openFile(id) {
@@ -197,14 +205,13 @@ async function openFile(id) {
   panel.markFile(id);
   const saved = state.cases.get(id);
   state.frame = saved ? saved.frame : 0;
-  if (saved) panes.forEach((p, i) => { p.wanted = saved.panes[i].wanted; });
-  else applyLayout();
+  if (state.lineUpFor !== state.project) {
+    applyLayout();
+    state.lineUpFor = state.project;
+  }
   fillPaneChoices();
   panes.forEach((p) => p.open(file, saved ? saved.view : carried, state.frame));
-  if (saved) {
-    setLayout(saved.layout, false);
-    restoreCase(saved);
-  }
+  if (saved) restoreCase(saved);
   showVideoBar();
   updateHint();
 }
@@ -228,14 +235,14 @@ function modelChosen(pane, id) {
 
 // ---- Each file keeps its view while the page is open ------------------------------------------
 
-/** The open file's view: layout, frame, region, each pane's model and results, zoom and centre. */
+/** The open file's view: frame, region, each pane's model and results, zoom and centre. */
 function caseView() {
   if (!state.file) return null;
   const lead = leadPane();
   const open = !!itemOf(lead.viewer) && lead.ready === state.file.id;
   const centre = open ? lead.viewer.viewport.getCenter() : null;
   return {
-    file: state.file.id, layout: state.layout, frame: state.frame, selection: state.selection, counted: state.counted,
+    file: state.file.id, frame: state.frame, selection: state.selection, counted: state.counted,
     stale: state.stale, view: open ? { zoom: lead.viewer.viewport.getZoom(), x: centre.x, y: centre.y } : null,
     panes: panes.map((p) => p.snapshot()),
   };
@@ -308,7 +315,7 @@ function follow(leader, immediately = true) {
 /** Connect a pane's viewer: it leads the others while the pointer is on it, and it shows and edits the region. */
 function wirePane(pane) {
   const viewer = pane.viewer;
-  ["pointerenter", "pointerdown", "wheel"].forEach((e) => pane.view.addEventListener(e, () => { state.leader = pane; }, { passive: true }));
+  ["pointerenter", "pointerdown", "wheel", "focusin"].forEach((e) => pane.view.addEventListener(e, () => { state.leader = pane; }, { passive: true }));
   const lead = (e) => { if (state.leader === pane) follow(pane, !!e.immediately); };
   viewer.addHandler("zoom", lead);
   viewer.addHandler("pan", lead);

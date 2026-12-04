@@ -11,6 +11,15 @@ const SEEN_TITLE = {
   "may have been seen": "This model may have trained on this file; its training data is not fully known.",
 };
 const SEEN_CLASS = { "seen": "seen-yes", "not seen": "seen-no", "may have been seen": "seen-maybe" };
+const ZOOM_STEP = 1.4; // one press of a zoom button, the same step as one turn of the scroll wheel
+// The pane's own buttons, in its top right corner: [name, tooltip, icon drawn on a 24 x 24 grid].
+const PANE_TOOLS = [
+  ["zoom-in", "Zoom in (or scroll up over the picture)", '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20M10.5 7.5v6M7.5 10.5h6"/>'],
+  ["zoom-out", "Zoom out (or scroll down over the picture)", '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20M7.5 10.5h6"/>'],
+  ["fit", "Fit the whole picture in the pane", '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'],
+  ["move", "Move: drag to pan the picture (this leaves Draw region)",
+    '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>'],
+];
 const frameUrl = (file, frame) => `/api/media/${encodeURIComponent(file.id)}/frames/${frame}.jpg?v=${encodeURIComponent(file.version || "")}`;
 const inside = (item, region) => !region
   || (item.x >= region.x && item.y >= region.y && item.x < region.x + region.w && item.y < region.y + region.h);
@@ -30,7 +39,7 @@ class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes}, onFrame(frame)}
+   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes}, onFrame(frame), onMove()}
    */
   constructor(index, host, hooks) {
     this.index = index;
@@ -71,14 +80,46 @@ class Pane {
     const canvas = make("canvas", "marks-layer");
     this.card = make("div", "card");
     this.card.hidden = true;
-    this.view.append(canvas, this.card);
+    this.view.append(canvas, this.card, this.buildTools());
     this.el.append(bar, this.view);
     host.append(this.el);
+    // A click never zooms: it is for drawing and editing the region. The scroll wheel zooms around the pointer.
     this.viewer = OpenSeadragon({
       element: this.view, showNavigationControl: false, showNavigator: this.index === 0,
-      navigatorPosition: "BOTTOM_LEFT", maxZoomPixelRatio: 2, zoomPerScroll: 1.4, imageLoaderLimit: 4,
+      navigatorPosition: "BOTTOM_LEFT", maxZoomPixelRatio: 2, zoomPerScroll: ZOOM_STEP, imageLoaderLimit: 4,
+      gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: false },
+      gestureSettingsPen: { clickToZoom: false, dblClickToZoom: false },
     });
     this.layer = new MarkLayer(this.viewer, canvas);
+  }
+
+  /** The pane's zoom in, zoom out, fit and move buttons. They sit beside the viewer, so it never sees their clicks. */
+  buildTools() {
+    const tools = make("div", "pane-tools");
+    tools.setAttribute("role", "toolbar");
+    tools.setAttribute("aria-label", `Pane ${this.index + 1}: zoom and move`);
+    tools.append(...PANE_TOOLS.map(([name, title, icon]) => {
+      const button = make("button", "pane-tool");
+      button.type = "button";
+      button.dataset.tool = name;
+      button.title = title;
+      button.setAttribute("aria-label", title.replace(/ \(.*\)$/, ""));
+      if (name === "move") button.setAttribute("aria-pressed", "true");
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+      button.addEventListener("click", () => this.useTool(name));
+      return button;
+    }));
+    return tools;
+  }
+
+  /** Zoom by one step around the centre, show the whole picture, or leave Draw region. */
+  useTool(name) {
+    if (name === "move") { this.hooks.onMove(); return; }
+    const viewport = this.viewer.viewport;
+    if (!viewport || !this.viewer.world.getItemCount()) return;
+    if (name === "fit") viewport.goHome();
+    else viewport.zoomBy(name === "zoom-in" ? ZOOM_STEP : 1 / ZOOM_STEP);
+    viewport.applyConstraints();
   }
 
   get model() { return this.models.find((m) => m.id === this.shown); }

@@ -1,4 +1,4 @@
-// The side panel: one tab per project, the project's files as thumbnails (one click opens a file),
+// The side panel: the project picker, the project's files as thumbnails (one click opens a file),
 // the display options and the class colours, which are kept in this browser.
 
 const KIND_TAG = { video: "Video", slide: "Slide" };
@@ -7,7 +7,8 @@ class Panel {
   /** @param hooks {onProject(id), onFile(id), onOptions(), onColors()} */
   constructor(hooks) {
     this.hooks = hooks;
-    this.tabs = $("projects");
+    this.picker = $("projects");
+    this.picker.addEventListener("change", () => hooks.onProject(this.picker.value));
     this.thumbs = $("files");
     this.colorRows = $("color-rows");
     this.marks = $("show-marks");
@@ -24,16 +25,17 @@ class Panel {
   /** The display options: whether the models' panes show the marks, and whether only mistakes. */
   options() { return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked }; }
 
+  /** The projects in the picker, the open one chosen. A picker holds any number of names of any length in one line. */
   showProjects(projects, active) {
-    this.tabs.replaceChildren(...projects.map((project) => {
-      const tab = make("button", "tab", project.name);
-      tab.type = "button";
-      tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-selected", String(project.id === active));
-      tab.title = `${number(project.files)} files, ${number(project.models)} models`;
-      tab.addEventListener("click", () => this.hooks.onProject(project.id));
-      return tab;
+    this.picker.replaceChildren(...projects.map((project) => {
+      const option = make("option", "", project.name);
+      option.value = project.id;
+      option.title = `${number(project.files)} files, ${number(project.models)} models`;
+      return option;
     }));
+    this.picker.value = active || "";
+    const open = projects.find((p) => p.id === active);
+    this.picker.title = open ? `${open.name}: ${number(open.files)} files, ${number(open.models)} models` : "";
   }
 
   /** The project's files as thumbnails, tagged when they are videos or slides, or carry marks. */

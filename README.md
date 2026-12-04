@@ -36,12 +36,14 @@ To stop Inferra, press Ctrl+C in the window where it runs.
 
 ## Use it
 
-- **Projects** are the tabs at the top of the side panel, such as Traffic or Microscopy. Each one is a
-  folder in `~/.inferra/data` and lists its own files and its own models. The folder button beside the
-  tabs makes a new project: give it a name, and it opens empty, ready for files.
+- **Projects** are chosen in the picker at the top of the side panel, such as Traffic or Microscopy.
+  Each one is a folder in `~/.inferra/data` and lists its own files and its own models. The folder
+  button beside the picker makes a new project: give it a name, and it opens empty, ready for files.
 - **Files** appear as thumbnails. One click opens a file in every pane.
 - **Panes**: choose 1, 2 or 4 at the top. Each pane has its own model, chosen in the list above it.
-  The panes pan and zoom together.
+  The panes pan and zoom together, and they keep their number and their models when you open another
+  file. The scroll wheel zooms around the pointer; a click never zooms. Each pane's corner has zoom in,
+  zoom out, fit the whole picture, and move, which leaves Draw region.
 - **Run** runs every pane's model on what is on screen. To run on a smaller area, press
   **Draw region** (or hold Shift) and drag. Drag a region to move it, or drag its edges to resize it;
   Delete removes it.
@@ -85,8 +87,9 @@ Files beside a picture, slide or video add to it. For a picture named `cells.png
 | `cells.case.json` | Whether each model saw this file in training, shown on its pane: `{"note": "...", "seen": {"my-model": "seen"}}`, with `seen`, `not seen` or `may have been seen`. Videos may have one too. |
 | `cells.png.json` | The picture's resolution in micrometres per pixel: `{"mpp": 0.25}`. It lets the card give an area and a density. Slides usually carry their own. |
 
-A project folder may hold a `layout.json`, which sets how many panes its files open with and what
-each pane shows first: `{"panes": 2, "line_up": ["marks", "my-model"]}`.
+A project folder may hold a `layout.json`, which sets how many panes the project opens with and what
+each pane shows first: `{"panes": 2, "line_up": ["marks", "my-model"]}`. It applies to the first file
+you open in the project; after that the panes stay as you set them.
 
 ## Your models
 
