@@ -17,7 +17,11 @@ an "onnx" block that tells the runner how to feed the network and how to read wh
                     "threshold": 0.5, "min_distance": 2}]
     }
 
-Each reason a setting is refused names the setting, so a person can correct model.json.
+A centre_map entry may size each object from an area map in another channel: "area_channel": 1, with
+"area_activation" (default: the entry's own activation) and "area_threshold" (default 0.5). A mask entry
+may give each piece the box of a circle with the piece's area instead of the box around its pixels:
+"box": "circle" (default "pixels"). Each reason a setting is refused names the setting, so a person can
+correct model.json.
 """
 
 from __future__ import annotations
@@ -31,10 +35,13 @@ INSTALL = ("this model runs on the built-in ONNX runner, which is not installed:
            "run `uv sync --extra onnx` in the Inferra folder")
 SETTINGS = ("file", "scale", "patch", "overlap", "pad_multiple", "pad_mode", "channels", "pixels", "mean", "std",
             "output", "decode")
-# The settings each decoding takes: min_distance applies to peaks only, min_area to pieces only
-DECODER_SETTINGS = {"centre_map": ("class", "channel", "decoding", "activation", "threshold", "min_distance"),
-                    "mask": ("class", "channel", "decoding", "activation", "threshold", "min_area")}
+# The settings each decoding takes: peaks may be sized from an area map, pieces may take a circle's box
+DECODER_SETTINGS = {"centre_map": ("class", "channel", "decoding", "activation", "threshold", "min_distance",
+                                   "area_channel", "area_activation", "area_threshold"),
+                    "mask": ("class", "channel", "decoding", "activation", "threshold", "min_area", "box")}
+AREA_SETTINGS = ("area_activation", "area_threshold")  # they need area_channel
 ACTIVATIONS = ("none", "sigmoid", "softmax")
+BOXES = ("pixels", "circle")  # a mask piece's box: around its pixels, or around a circle of its area
 PAD_MODES = ("reflect", "edge", "black", "white")
 CHANNEL_ORDERS = ("rgb", "bgr")
 PIXEL_RANGES = ("0-1", "0-255")
@@ -52,6 +59,10 @@ class Decoder:
     threshold: float = 0.5
     min_distance: int = 1  # centre_map: network pixels within which a larger peak hides a smaller one
     min_area: int = 1  # mask: the smallest piece kept, in network pixels
+    area_channel: int | None = None  # centre_map: the channel whose map gives each peak its area; None gives no box
+    area_activation: str = "none"
+    area_threshold: float = 0.5
+    box: str = "pixels"  # mask: "pixels" or "circle"
 
 
 @dataclass(frozen=True)
@@ -73,8 +84,8 @@ class OnnxSettings:
 
 
 def runtime_installed() -> bool:
-    """True when onnxruntime can be imported, without importing it."""
-    return find_spec("onnxruntime") is not None
+    """True when the runner's libraries (the `onnx` extra: onnxruntime and scipy) can be imported, without importing them."""
+    return find_spec("onnxruntime") is not None and find_spec("scipy") is not None
 
 
 def _known(block: dict, allowed, where: str) -> None:
@@ -127,6 +138,26 @@ def _file(block: dict, folder: Path) -> str:
     return name
 
 
+def _threshold(entry: dict, key: str, activation: str, where: str) -> float:
+    """A threshold, which must lie from 0 to below 1 when an activation turns the output into values between 0 and 1."""
+    threshold = _number(entry.get(key, 0.5), f"{where}.{key}")
+    if activation != "none" and not 0 <= threshold < 1:
+        raise ValueError(f"{where}.{key} must be from 0 to below 1, because {activation} gives values between 0 and 1")
+    return threshold
+
+
+def _area(entry: dict, activation: str, where: str) -> dict:
+    """A centre_map entry's area settings: which channel sizes each peak, its activation and its threshold."""
+    if "area_channel" not in entry:
+        for key in AREA_SETTINGS:
+            if key in entry:
+                raise ValueError(f"{where}.{key} needs {where}.area_channel, the output channel that holds each object's area")
+        return {}
+    area_activation = _choice({"area_activation": activation, **entry}, "area_activation", ACTIVATIONS, where)
+    return {"area_channel": _whole(entry, "area_channel", 0, 0, where), "area_activation": area_activation,
+            "area_threshold": _threshold(entry, "area_threshold", area_activation, where)}
+
+
 def _decoder(entry, index: int, classes: tuple[str, ...]) -> Decoder:
     """One entry of "decode", checked."""
     where = f"onnx.decode[{index}]"
@@ -140,13 +171,12 @@ def _decoder(entry, index: int, classes: tuple[str, ...]) -> Decoder:
     if cls not in classes:
         raise ValueError(f"{where}.class {cls!r} is not one of the model's classes: {', '.join(classes)}")
     activation = _choice(entry, "activation", ACTIVATIONS, where)
-    threshold = _number(entry.get("threshold", 0.5), f"{where}.threshold")
-    if activation != "none" and not 0 <= threshold < 1:
-        raise ValueError(f"{where}.threshold must be from 0 to below 1, because {activation} gives values between 0 and 1")
+    threshold = _threshold(entry, "threshold", activation, where)
     if "channel" not in entry:
         raise ValueError(f"{where}.channel must say which output channel to read, counting from 0")
     return Decoder(cls=cls, channel=_whole(entry, "channel", 0, 0, where), decoding=decoding, activation=activation, threshold=threshold,
-                   min_distance=_whole(entry, "min_distance", 1, 1, where), min_area=_whole(entry, "min_area", 1, 1, where))
+                   min_distance=_whole(entry, "min_distance", 1, 1, where), min_area=_whole(entry, "min_area", 1, 1, where),
+                   box=_choice(entry, "box", BOXES, where), **_area(entry, activation, where))
 
 
 def _patching(block: dict) -> tuple[int | None, int, int]:

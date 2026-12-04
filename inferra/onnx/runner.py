@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from inferra.onnx.decoding import decode_maps
+from inferra.onnx.decoding import check_channels, decode_maps
 from inferra.onnx.pixels import pad, resize_area, to_input
 from inferra.onnx.settings import INSTALL, OnnxSettings, read_settings
 from inferra.tiling import Cancelled
@@ -77,10 +77,8 @@ def _output_name(session, settings: OnnxSettings) -> str:
     if name not in outputs:
         raise ValueError(f"onnx.output is {name!r}, but the network's outputs are {', '.join(outputs)}.")
     channels = outputs[name].shape[1] if len(outputs[name].shape) == 4 else None
-    for index, decoder in enumerate(settings.decode):
-        if isinstance(channels, int) and decoder.channel >= channels:
-            raise ValueError(f"onnx.decode[{index}] reads channel {decoder.channel}, but the network gives only "
-                             f"{channels} output channels, numbered from 0")
+    if isinstance(channels, int):  # a network whose channel count is not fixed is checked when it runs
+        check_channels(settings.decode, channels)
     return name
 
 

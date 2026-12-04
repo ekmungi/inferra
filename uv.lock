@@ -312,6 +312,7 @@ models = [
 ]
 onnx = [
     { name = "onnxruntime" },
+    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -331,6 +332,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=10.4" },
     { name = "scikit-image", marker = "extra == 'models'", specifier = ">=0.24" },
     { name = "scipy", marker = "extra == 'models'", specifier = ">=1.11" },
+    { name = "scipy", marker = "extra == 'onnx'", specifier = ">=1.11" },
     { name = "timm", marker = "extra == 'models'", specifier = ">=1.0" },
     { name = "torch", marker = "(sys_platform == 'linux' and extra == 'models') or (sys_platform == 'win32' and extra == 'models')", specifier = ">=2.5", index = "https://download.pytorch.org/whl/cu126" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32' and extra == 'models'", specifier = ">=2.5" },
