@@ -17,11 +17,11 @@ function setRunning(change) {
     watcher.start();
     state.busyTimer = setTimeout(() => {
       if (!state.running) return;
-      $("run").textContent = "Cancel";
+      $("run-label").textContent = "Cancel";
       $("run").classList.add("cancel");
     }, BUSY_DELAY_MS);
   } else {
-    $("run").textContent = "Run";
+    $("run-label").textContent = "Run";
     $("run").classList.remove("cancel");
     if (state.cancelling) { state.cancelling = false; setNotice(""); }
   }

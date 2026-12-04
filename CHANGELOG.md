@@ -23,6 +23,11 @@
 - Each pane has **zoom in, zoom out, fit and move buttons** in its top right corner. Move leaves Draw
   region. The results card stays below them.
 - A **black and white look** replaces the purple accent, so the picture and the marks carry the colour.
+- The side panel's **sections have headings** with an icon, a title and a count, divided by thin lines.
+  Files, models, display and class colours each **fold away** from their heading, and the browser
+  remembers which are folded. A file with people's marks shows a small ring instead of the word Marked.
+- The toolbar's buttons have **icons**: the pane layouts, Draw region, and Run (a stop sign while it
+  can be cancelled).
 - An optional set of model libraries: `uv sync --extra models` installs PyTorch (on Windows and
   Linux its build for NVIDIA graphics cards), torchvision, scipy, scikit-image and timm.
 

@@ -1,5 +1,6 @@
 // The side panel: the project picker, the project's files as thumbnails (one click opens a file),
-// the display options and the class colours, which are kept in this browser.
+// the display options and the class colours, which are kept in this browser. Each section below the
+// picker folds away from its heading, and the browser remembers which ones are folded.
 
 const KIND_TAG = { video: "Video", slide: "Slide" };
 
@@ -20,6 +21,28 @@ class Panel {
       hooks.onColors();
     });
     this.colorNames = [];
+    this.wireSections();
+  }
+
+  /** Each section's heading folds it away or opens it again; the browser remembers which are folded. */
+  wireSections() {
+    let folded = readFolded(localStorage.getItem(FOLD_STORE));
+    document.querySelectorAll(".block-toggle").forEach((button) => {
+      const block = button.closest(".block");
+      const body = $(button.getAttribute("aria-controls"));
+      const show = (open) => {
+        button.setAttribute("aria-expanded", String(open));
+        block.classList.toggle("folded", !open);
+        body.hidden = !open;
+      };
+      show(!folded.includes(block.dataset.block));
+      button.addEventListener("click", () => {
+        const open = button.getAttribute("aria-expanded") !== "true";
+        show(open);
+        folded = withFold(folded, block.dataset.block, !open);
+        localStorage.setItem(FOLD_STORE, JSON.stringify(folded));
+      });
+    });
   }
 
   /** The display options: whether the models' panes show the marks, and whether only mistakes. */
@@ -38,9 +61,9 @@ class Panel {
     this.picker.title = open ? `${open.name}: ${number(open.files)} files, ${number(open.models)} models` : "";
   }
 
-  /** The project's files as thumbnails, tagged when they are videos or slides, or carry marks. */
+  /** The project's files as thumbnails: tagged when they are videos or slides, with a ring when they carry marks. */
   showFiles(files, active) {
-    $("file-count").textContent = files.length === 1 ? "1 file" : `${number(files.length)} files`;
+    $("file-count").textContent = number(files.length);
     if (!files.length) {
       this.thumbs.replaceChildren(make("p", "muted small", "No files here yet. Use the picture button above to add a folder, pictures, videos or slides."));
       return;
@@ -56,8 +79,11 @@ class Panel {
       picture.loading = "lazy";
       const name = make("span", "thumb-name", file.name.replace(/^.*\//, "").replace(/\.[^.]+$/, ""));
       button.append(picture, name);
-      const tag = [KIND_TAG[file.kind] || "", file.marked ? "marked" : ""].filter(Boolean).join(", ");
-      if (tag) button.append(make("span", "thumb-tag", classLabel(tag)));
+      if (KIND_TAG[file.kind]) button.append(make("span", "thumb-tag", KIND_TAG[file.kind]));
+      if (file.marked) {
+        button.append(make("span", "thumb-marked"));
+        button.title = `${file.name} (marked by a person)`;
+      }
       button.addEventListener("click", () => this.hooks.onFile(file.id));
       return button;
     }));
@@ -66,9 +92,10 @@ class Panel {
 
   /** The project's models by name; one that cannot run is greyed, with the reason on hover. */
   showModels(models) {
-    $("model-count").textContent = models.length === 1 ? "1 model" : `${number(models.length)} models`;
+    $("model-count").textContent = number(models.length);
     $("model-list").replaceChildren(...models.map((m) => {
-      const item = make("li", m.available ? "" : "off", m.available ? m.name : `${m.name} (cannot run)`);
+      const item = make("li", m.available ? "" : "off");
+      item.append(make("span", "model-name", m.available ? m.name : `${m.name} (cannot run)`));
       item.title = m.available ? m.description || m.name : m.error;
       return item;
     }));
