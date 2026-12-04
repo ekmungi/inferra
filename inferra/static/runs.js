@@ -45,6 +45,10 @@ function showProgress(status) {
 async function paneRun(pane, path, body, done) {
   const seq = state.runSeq, token = Symbol("run"), model = state.models[body.model];
   const current = () => seq === state.runSeq && pane.token === token;
+  let counted = true; // the run counts towards the Run button until it ends or its pane is hidden
+  const release = () => { if (counted && seq === state.runSeq) setRunning(-1); counted = false; };
+  pane.again = () => paneRun(pane, path, body, done); // the same run, sent again in the group current then
+  pane.drop = () => { pane.token = null; pane.pending = false; pane.setState(""); release(); }; // its answer is ignored
   pane.token = token;
   pane.pending = true;
   pane.setState("Queued", null, true);
@@ -60,7 +64,7 @@ async function paneRun(pane, path, body, done) {
     if (current()) pane.setState(error.message, null, false, true);
   } finally {
     if (current()) pane.pending = false;
-    if (seq === state.runSeq) setRunning(-1);
+    release();
   }
 }
 
@@ -180,9 +184,25 @@ function clearCounts() {
 // ---- Wiring and start-up ------------------------------------------------------------------------
 
 panes.forEach(wirePane);
+/**
+ * Panes that leave the view drop their runs at once, so Run comes back once the shown panes are done, and
+ * the server stops them at its next check. It stops every run at a cancel or a new group, so a shown pane
+ * still waiting is sent again in a new group.
+ */
+function stopHiddenRuns() {
+  const hidden = panes.slice(state.layout).filter((p) => p.pending && p.drop);
+  if (!hidden.length) return;
+  hidden.forEach((p) => p.drop());
+  const waiting = shownPanes().filter((p) => p.pending && p.again);
+  if (!waiting.length) { sendCancel(); return; }
+  state.group = newGroup();
+  waiting.forEach((p) => p.again());
+}
+
 document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("click", () => {
   const before = state.layout;
   setLayout(Number(b.dataset.count), true);
+  if (state.layout < before) { stopHiddenRuns(); return; }
   // Panes that come into view run on the region the others ran on, so all panes stay comparable; a
   // pane that already holds a result for that region and frame keeps it instead of running again.
   if (!state.counted || state.stale || state.running) return;

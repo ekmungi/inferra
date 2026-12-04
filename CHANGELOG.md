@@ -26,6 +26,8 @@
 - The side panel's **sections have headings** with an icon, a title and a count, divided by thin lines.
   Files, models, display and class colours each **fold away** from their heading, and the browser
   remembers which are folded. A file with people's marks shows a small ring instead of the word Marked.
+- Choosing **fewer panes stops the runs of the panes that leave the view**, so Run comes back as soon
+  as the shown panes are done, instead of staying on Cancel while hidden panes run unseen.
 - The toolbar's buttons have **icons**: the pane layouts, Draw region, and Run (a stop sign while it
   can be cancelled).
 - An optional set of model libraries: `uv sync --extra models` installs PyTorch (on Windows and
