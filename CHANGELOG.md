@@ -2,6 +2,10 @@
 
 ## 0.2.0 (2026-12-04)
 
+- **Models exported to ONNX** run on a built-in runner, from their `model.json` and `.onnx` file, with no
+  Python file and no PyTorch (install it with `uv sync --extra onnx`). It reads centre maps, sized from an
+  area map when the network has one, and masks, boxed as rectangles or as equal-area circles. A model folder
+  like this can be added in the project window like any other.
 - The **Display** section now explains every shape: a ring is a person's mark, and a dot or a box is a
   model's find, shown as its box once the box is large enough on screen. Its options about marks are
   greyed out, with the reason, when the open file has no marks.

@@ -212,6 +212,25 @@ def test_the_new_project_window_makes_a_project_from_chosen_files_and_models(dem
     assert expired.status_code == 400 and "Choose it again" in expired.json()["detail"]
 
 
+def test_the_window_adds_a_model_exported_to_onnx_which_has_no_python_file(client, tmp_path, monkeypatch):
+    from conftest import write_model
+    from inferra import sources
+    from inferra.onnx.settings import runtime_installed
+
+    decode = [{"class": "spot", "channel": 0, "decoding": "centre_map", "threshold": 0.5}]
+    net = write_model(tmp_path / "far" / "spot-net", {"name": "Spot net", "adapter": "builtin:onnx", "classes": ["spot"],
+                                                      "onnx": {"file": "net.onnx", "decode": decode}})
+    (net / "net.onnx").write_bytes(b"\x08\x07")  # the window only checks the file is there; running it is tested elsewhere
+    monkeypatch.setattr(sources, "choose_paths", lambda kind: [net])
+    model = client.post("/api/choose", json={"kind": "model"}).json()
+    assert model["items"] == [{"name": "Spot net", "id": "spot-net"}]
+    made = client.post("/api/projects", json={"name": "Spots", "model_folders": [model["choice"]]})
+    assert made.status_code == 200 and made.json()["refused"] == []
+    assert {p["id"]: p for p in client.get("/api/projects").json()}["Spots"]["models"] == ["spot-net"]
+    listed = {m["id"]: m for m in client.get("/api/models").json()}["spot-net"]
+    assert listed["available"] == runtime_installed()
+
+
 def test_the_window_cannot_name_a_model_folder_by_path(client, tmp_path):
     sneaky = client.post("/api/projects", json={"name": "Sneaky", "models": [str(tmp_path / "evil")]})
     assert sneaky.status_code == 400 and "Unknown model" in sneaky.json()["detail"]

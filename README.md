@@ -147,7 +147,8 @@ counts as wrong.
 
 ## Your models
 
-A model is a folder holding a `model.json` and a Python file. Put the folder in `~/.inferra/models`,
+A model is a folder holding a `model.json` and a Python file, or, for a model exported to ONNX, a
+`model.json` and the `.onnx` file (see [Models exported to ONNX](#models-exported-to-onnx)). Put the folder in `~/.inferra/models`,
 or press the chip button beside the model list to add a model folder from anywhere; the model then
 joins the open project. The quickest start
 is to copy [`inferra/examples/blob-finder`](inferra/examples/blob-finder) and change it.
@@ -210,6 +211,50 @@ Inferra gives your model the graphics card when there is one (or choose with `--
 that needs another library: add it with `uv add <library>`.
 
 **A model folder is code that runs with your rights.** Only add model folders you trust.
+
+### Models exported to ONNX
+
+A model exported to ONNX runs on Inferra's built-in runner and needs no Python file and no PyTorch. Install the runner once with `uv sync --extra onnx`.
+
+**Exporting a PyTorch model.** Load the trained network in evaluation mode and pass it to `torch.onnx.export` with an example input of the shape it takes, `(1, 3, height, width)`. Name the input and the output, and mark height and width as free (`dynamic_axes`) when the network accepts any size, as fully convolutional networks such as U-Nets do. Export only the network: the resizing, normalisation and decoding that your Python code does around it are described in `model.json` instead. Check the export by running the same input through PyTorch and onnxruntime; the outputs should agree to about 0.0001. PyTorch's exporter needs the `onnx` package (`pip install onnx`).
+
+**The model folder** holds the `.onnx` file and a `model.json` such as:
+
+```json
+{
+  "name": "Cell finder (ONNX)",
+  "adapter": "builtin:onnx",
+  "classes": ["cell", "debris"],
+  "onnx": {
+    "file": "model.onnx",
+    "scale": 0.5,
+    "pad_multiple": 32,
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225],
+    "decode": [
+      {"class": "cell", "channel": 0, "decoding": "centre_map", "activation": "sigmoid", "threshold": 0.5, "min_distance": 3,
+       "area_channel": 2},
+      {"class": "debris", "channel": 1, "decoding": "mask", "activation": "sigmoid", "threshold": 0.5, "min_area": 50}
+    ]
+  }
+}
+```
+
+`name`, `classes`, `colors`, `count_label`, `mpp` and `projects` mean what they mean for any model. The `onnx` block takes these settings:
+
+- `file`: the network, inside the model folder.
+- `scale` (default 1): the size at which the picture enters the network; 0.5 halves it by averaging pixels.
+- `patch` and `overlap` (default: the whole picture at once): run the network on square patches of `patch` pixels that overlap by `overlap` pixels. Use this for a network that takes a fixed size, or when whole pictures need too much memory.
+- `pad_multiple` (default 1) and `pad_mode` (default `reflect`; also `edge`, `black`, `white`): pad the picture's sides up to a multiple of this number, as most U-Nets need 32.
+- `channels` (`rgb` or `bgr`), `pixels` (`0-1` or `0-255`), `mean` and `std`: how the network expects its colours.
+- `output`: which output to read, when the network has more than one (default: the first).
+- `decode`: for each class, which output `channel` holds it and how to read it. `activation` is `sigmoid` when the network gives logits, `softmax` when its channels share each pixel among the classes, and `none` when it already gives values between 0 and 1.
+  - `centre_map` makes one object at each peak above `threshold`, at least `min_distance` pixels from a stronger one. On its own it gives no size, and Inferra draws each object as a dot. When the network also outputs a map of the pixels that objects cover, name that channel in `area_channel`: each covered pixel goes to its nearest peak within the same connected patch, and each object gets the box of a circle with the area of its pixels. `area_threshold` (default 0.5) and `area_activation` (default: the entry's own `activation`) say how that map is read.
+  - `mask` makes one object from each connected piece above `threshold` of at least `min_area` pixels. Its box is the rectangle around the piece, or with `"box": "circle"` the square around a circle with the piece's area.
+
+When a setting is wrong, the model is listed as not usable, with a reason that names the setting.
+
+**What the runner cannot do.** It feeds one picture shaped `(1, 3, height, width)` and reads one output shaped `(1, channels, height, width)` at the input's own size. Networks that give boxes directly (detectors such as YOLO), outputs at a lower resolution, several inputs and channels-last layouts therefore need a Python adapter. Decodings beyond the two above, such as splitting touching objects with a watershed or drawing an object's outline, also need a Python adapter. Shrinking uses pixel averaging, so a network trained on another resize method may see slightly different pixels.
 
 ## Options
 
