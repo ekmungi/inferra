@@ -1,0 +1,80 @@
+"""What the annotation readers share: the error they raise, what one entry holds, and reading text safely."""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+DEFAULT_CLASS = "object"  # the class read_marks gives a mark that names none
+MAX_CLASS = 80  # characters; read_marks cuts longer names
+
+
+class AnnotationError(ValueError):
+    """An annotation file that cannot be imported; the message names the file and says why."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    """The marks one annotation entry holds for one picture."""
+
+    picture: str  # the name the entry gives its picture, as written
+    marks: tuple[dict, ...]
+    source: Path
+    note: str = ""  # empty: the importer writes its own
+    distance: float | None = None  # None: the caller's distance applies
+    size: tuple[int, int] | None = None  # the (width, height) the annotation says its picture has
+    strict_size: bool = False  # True when another size than the picture's means the entry is wrong
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What one annotation file holds."""
+
+    entries: tuple[Entry, ...]
+    warnings: tuple[str, ...] = ()
+
+
+def mark(x: object, y: object, cls: str) -> dict | None:
+    """A mark at (x, y), or None when x or y is not a finite number."""
+    try:
+        at_x, at_y = float(x), float(y)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not (math.isfinite(at_x) and math.isfinite(at_y)):
+        return None
+    return {"x": at_x, "y": at_y, "cls": cls[:MAX_CLASS]}
+
+
+def class_name(value: object) -> str | None:
+    """A class name from a file's value; None when it names nothing."""
+    if value is None or isinstance(value, (dict, list)):
+        return None
+    return str(value).strip() or None
+
+
+def counted(number: int, noun: str) -> str:
+    """"1 object" or "3 objects"."""
+    if number == 1:
+        return f"1 {noun}"
+    return f"{number} {noun[:-1]}ies" if noun.endswith("y") else f"{number} {noun}s"
+
+
+def load_text(path: Path) -> str:
+    """A text file's content, with or without the byte-order mark Excel writes."""
+    try:
+        return Path(path).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise AnnotationError(f"{path.name}: not UTF-8 text; save it as UTF-8 and import it again") from None
+    except OSError as error:
+        raise AnnotationError(f"{path.name}: cannot be read: {error.strerror or error}") from None
+
+
+def load_json(path: Path) -> object:
+    """A JSON file's content."""
+    text = load_text(path)
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError) as error:
+        raise AnnotationError(f"{path.name}: not readable JSON: {error}") from None
