@@ -35,7 +35,7 @@ class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, setId}, onFrame(frame), onMove()}
+   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, setId}, onFrame(frame), onMove()}
    */
   constructor(index, host, hooks) {
     this.index = index;

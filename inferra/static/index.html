@@ -110,6 +110,7 @@
           <span class="needs-marks"><i class="glyph ring" aria-hidden="true"></i>Human annotation: a ring as wide as the matching distance</span>
           <span><i class="glyph dot" aria-hidden="true"></i>Found by a model</span>
           <span><i class="glyph box" aria-hidden="true"></i>Found by a model, drawn as its box when the box is large enough on screen</span>
+          <span><i class="glyph outline" aria-hidden="true"></i>An object's outline, for a human annotation or a model's find, drawn when it is large enough on screen</span>
         </div>
         <label class="needs-marks"><input id="show-marks" type="checkbox" checked> Show the human annotations on the models' panes</label>
         <div id="marks-set-row" class="set-row needs-marks" hidden>
@@ -117,6 +118,7 @@
           <select id="marks-set" title="The set of human annotations the models' panes show and are scored against"></select>
         </div>
         <label class="needs-marks"><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
+        <label class="needs-marks" title="A model's find and a human annotation that match are drawn faint, so the missed and extra ones stand out"><input id="dim-correct" type="checkbox"> Dim the correct ones</label>
         <p id="no-marks-note" class="small muted" hidden>This file has no human annotations, so there is nothing to show or to score the models against. Add annotations made with another tool in Project settings, part 2.</p>
       </div>
       </section>
@@ -216,6 +218,7 @@
   <script src="/static/frames.js"></script>
   <script src="/static/shapes.js"></script>
   <script src="/static/sets.js"></script>
+  <script src="/static/display.js"></script>
   <script src="/static/layer.js"></script>
   <script src="/static/progress.js"></script>
   <script src="/static/tables.js"></script>

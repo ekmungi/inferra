@@ -43,3 +43,13 @@ test("an item's bounds are its outline's, else its box, else none", () => {
   assert.deepEqual(shapes.boundsOf({ x: 0, y: 0, box: [0, 0, 9, 9] }), [0, 0, 9, 9]);
   assert.equal(shapes.boundsOf({ x: 0, y: 0 }), null);
 });
+
+test("paired ones dim, unpaired stay at full strength, and only mistakes hides the paired", () => {
+  assert.equal(shapes.strength({ paired: true }, { dim: true, onlyMistakes: false }), shapes.DIM);
+  assert.equal(shapes.strength({ paired: false }, { dim: true, onlyMistakes: false }), 1);
+  assert.equal(shapes.strength({ paired: true }, { dim: true, onlyMistakes: true }), 0);
+  assert.equal(shapes.strength({ paired: true }, { dim: false, onlyMistakes: true }), 0);
+  assert.equal(shapes.strength({ paired: true }, { dim: false, onlyMistakes: false }), 1);
+  assert.equal(shapes.strength({}, { dim: true, onlyMistakes: true }), 1);
+  assert.ok(shapes.DIM > 0.25 && shapes.DIM < 0.4);
+});

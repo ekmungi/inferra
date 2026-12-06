@@ -47,7 +47,19 @@ const shapes = (() => {
     return "point";
   }
 
-  return { MIN_SHAPE_PX, outlineBox, boundsOf, shapeFor };
+  const DIM = 0.33; // a correct match drawn at about a third of its strength still shows where it is
+
+  /**
+   * How strongly an item is drawn: 1 at full strength, DIM for a correct match (paired) when dim is on, and 0,
+   * hidden, for a correct match when onlyMistakes is on, whatever dim says. Missed and extra ones stay at 1.
+   */
+  function strength(item, { dim, onlyMistakes }) {
+    if (!item.paired) return 1;
+    if (onlyMistakes) return 0;
+    return dim ? DIM : 1;
+  }
+
+  return { MIN_SHAPE_PX, DIM, outlineBox, boundsOf, shapeFor, strength };
 })();
 
 if (typeof module !== "undefined") module.exports = shapes; // for the tests, which run in Node

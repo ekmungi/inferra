@@ -15,7 +15,16 @@ class Panel {
     this.colorRows = $("color-rows");
     this.marks = $("show-marks");
     this.mistakes = $("only-mistakes");
-    [this.marks, this.mistakes].forEach((box) => box.addEventListener("change", () => hooks.onOptions()));
+    this.dim = $("dim-correct");
+    // The boxes start as they were left at the last visit, and each change is kept for the next
+    const kept = display.read(localStorage.getItem(display.STORE));
+    [[this.marks, kept.marks], [this.mistakes, kept.onlyMistakes], [this.dim, kept.dim]].forEach(([box, checked]) => {
+      box.checked = checked;
+      box.addEventListener("change", () => {
+        localStorage.setItem(display.STORE, display.write(this.options()));
+        hooks.onOptions();
+      });
+    });
     this.setPicker = $("marks-set");
     this.setPicker.addEventListener("change", () => this.chooseSet(this.setPicker.value));
     this.project = null; // the open project's id, for which the chosen set is kept
@@ -54,13 +63,18 @@ class Panel {
    * file: the open file's details, or null when no file is open. */
   showMarksState(file) {
     const hasMarks = !!(file && file.sets && file.sets.length);
-    [this.marks, this.mistakes, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
+    [this.marks, this.mistakes, this.dim, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
     $("display-body").classList.toggle("no-marks", !hasMarks);
     $("no-marks-note").hidden = hasMarks || !file;
   }
 
-  /** The display options: whether the models' panes show the marks, whether only mistakes, and the set they use. */
-  options() { return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, setId: this.setId }; }
+  /**
+   * The display options: whether the models' panes show the marks, whether only mistakes, whether the correct
+   * matches are dimmed, and the set the models' panes use.
+   */
+  options() {
+    return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, dim: this.dim.checked, setId: this.setId };
+  }
 
   /**
    * The project's human annotation sets: the list, with each set's count on the open file, and the picker

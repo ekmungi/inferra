@@ -48,7 +48,7 @@ function resultCard(pane, result, scored, set) {
   const markColors = Object.fromEntries(marked.map((n) => [n, classColor("marked", n)]));
   const visible = new Set([...names, ...marked].filter((n) => !pane.hidden.has(n)));
   pane.layer.show(scored.objects, colors, visible, {
-    marks: options.marks ? scored.marks : [], ringRadius: score.distance, onlyMistakes: options.onlyMistakes, markColors,
+    marks: options.marks ? scored.marks : [], ringRadius: score.distance, onlyMistakes: options.onlyMistakes, dim: options.dim, markColors,
   });
   const all = score.rows.find((row) => row.name === ALL_ROW);
   const extra = all.found - all.paired;
