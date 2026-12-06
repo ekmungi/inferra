@@ -6,7 +6,7 @@ import pytest
 
 from conftest import format1_project, small_picture, snapshot
 from inferra.project_file import Entries, Problem, fallback_id, file_name, read_project
-from inferra.project_list import (LIST_FILE, adopt_folder, data_folders, has_list, is_inside, known_codes,
+from inferra.project_list import (LIST_FILE, PREPARED_AT_NEXT_START, adopt_folder, data_folders, has_list, is_inside, known_codes,
                                   list_projects, new_project_folder, read_folder, read_outside, write_outside)
 
 
@@ -137,12 +137,20 @@ def test_a_failure_shows_the_folder_with_its_reason(tmp_path):
     assert listed.problems == (Problem("project", "problem", str(folder), "The file b.png is in use."),)
 
 
-def test_folders_without_a_project_file_are_left_out_or_shown_with_a_reason(tmp_path):
+def test_folders_without_a_project_file_are_shown_with_a_reason_and_nothing_is_written(tmp_path):
     data = tmp_path / "data"
-    (data / "made-just-now").mkdir(parents=True)  # adopted at the next start
+    small_picture(data / "made-just-now" / "a.png")  # copied in while Inferra runs: adopted at the next start
     format1_project(data / "copied-in")  # moved at the next start
     emptied = tmp_path / "far" / "emptied"
     emptied.mkdir(parents=True)
     unplugged = tmp_path / "E-drive" / "plates"
-    (listed,) = list_projects(data, [emptied, unplugged], {}, {})
-    assert listed.project.folder == emptied and "no project file" in listed.project.error
+    before = snapshot(data)
+    listed = list_projects(data, [emptied, unplugged], {}, {})
+    assert snapshot(data) == before  # a listing never writes
+    assert [x.project.folder for x in listed] == [data / "copied-in", data / "made-just-now", emptied]
+    for waiting in listed[:2]:
+        assert waiting.inside_data and waiting.media == () and waiting.project.error == PREPARED_AT_NEXT_START
+        assert waiting.project.id == fallback_id(waiting.project.folder)
+        assert [p.message for p in waiting.problems] == [PREPARED_AT_NEXT_START]
+    assert PREPARED_AT_NEXT_START == "Inferra will prepare this folder the next time it starts."
+    assert not listed[2].inside_data and "no project file" in listed[2].project.error

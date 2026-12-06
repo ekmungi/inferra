@@ -80,3 +80,15 @@ test("the bar is filled for the project in view, and the warning shows only when
   statusBar.showStatus(null, doc);
   assert.equal(doc.parts["status-text"].textContent, "No project is open.");
 });
+
+test("a data-folder folder waiting for the next start shows its one problem, as a project shown with an error does", () => {
+  const doc = fakeDocument();
+  const message = "Inferra will prepare this folder the next time it starts.";
+  const waiting = { id: "folder-0123456789ab", name: "Copied in", files: 0, kinds: {}, sets: [], models: [],
+    error: message, inside_data: true, problems: [{ section: "project", kind: "problem", path: "C:/data/copied-in", message }] };
+  statusBar.showStatus(waiting, doc);
+  assert.equal(doc.parts["status-text"].textContent, "Copied in: no files, no annotation sets, no models");
+  assert.equal(doc.parts["status-count"].textContent, "There is 1 problem.");
+  assert.equal(doc.parts["status-detail"].textContent, message);
+  assert.equal(doc.parts["status-warning"].hidden, false);
+});

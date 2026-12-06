@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 LIST_FILE = ".projects.json"  # hidden, so the data folder's scan skips it
 IMAGES_FOLDER = "images"  # the project subfolder for pictures, slides and videos kept inside the project
 NO_PROJECT_FILE = "This folder holds no project file. Close it, or put its project file back."
+PREPARED_AT_NEXT_START = "Inferra will prepare this folder the next time it starts."
 
 
 @dataclass(frozen=True)
@@ -200,8 +201,9 @@ def list_projects(data_dir: Path, outside: Sequence[Path], failures: Mapping[Pat
 
     The first folder that holds a code keeps it, and a later folder with the same code, a copy, is shown with
     an error naming the first. An outside folder that cannot be reached is left out but stays on the list; an
-    outside folder without a project file is shown with that reason. A data folder without a format 2 file is
-    left out until the next start prepares it. failures maps folders to the reason their move failed.
+    outside folder without a project file is shown with that reason. A data-folder folder without a format 2
+    file, such as one copied in while Inferra runs, is shown with PREPARED_AT_NEXT_START and nothing is written
+    to it. failures maps folders to the reason their move failed.
     """
     failed = {folder_key(folder): reason for folder, reason in failures.items()}
     candidates = [(folder, True) for folder in data_folders(data_dir)] + [(Path(f), False) for f in outside]
@@ -212,10 +214,8 @@ def list_projects(data_dir: Path, outside: Sequence[Path], failures: Mapping[Pat
         seen.add(folder_key(folder))
         try:
             listed = read_folder(folder, inside, failed.get(folder_key(folder)), cache)
-        except FileNotFoundError:
-            if inside:
-                continue
-            listed = _shown(shown_with_error(folder, NO_PROJECT_FILE), inside)
+        except FileNotFoundError:  # a listing writes nothing: a data-folder folder waits for the next start
+            listed = _shown(shown_with_error(folder, PREPARED_AT_NEXT_START if inside else NO_PROJECT_FILE), inside)
         code = listed.project.id
         if code in holders:
             listed = _shown(shown_with_error(folder, _copy_error(holders[code], code)), inside)
