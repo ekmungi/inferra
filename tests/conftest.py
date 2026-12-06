@@ -35,6 +35,24 @@ def client(demo_data, tmp_path) -> TestClient:
     return TestClient(create_app(demo_data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
 
 
+def small_picture(path: Path, size: tuple[int, int] = (20, 10)) -> Path:
+    """Write a small white picture at path, making its folders, and return the path."""
+    from PIL import Image
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, "white").save(path)
+    return path
+
+
+def snapshot(folder: Path) -> dict[str, bytes]:
+    """Everything under a folder: each file's relative POSIX path with its bytes, and each folder as "<dir>/": b""."""
+    found = {}
+    for path in sorted(Path(folder).rglob("*")):
+        relative = path.relative_to(folder).as_posix()
+        found[relative + "/" if path.is_dir() else relative] = b"" if path.is_dir() else path.read_bytes()
+    return found
+
+
 def write_model(folder: Path, card: dict, code: str | None = None) -> Path:
     """Make a model folder holding model.json and, unless code is None, detector.py."""
     import json
