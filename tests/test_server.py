@@ -190,6 +190,12 @@ def test_a_project_is_opened_from_the_dialog_and_closed(demo_data, tmp_path, mon
     assert client.post("/api/projects/open", json={}).json() == {"id": None, "cancelled": True}
 
 
+def test_closing_a_data_folder_project_is_refused(client):
+    refused = client.post("/api/projects/close", json={"project": demo_id(client)})
+    assert refused.status_code == 400 and "data folder" in refused.json()["detail"]
+    assert list(project_ids(client)) == ["Demo"]
+
+
 def test_the_new_project_window_makes_a_project_from_chosen_files_and_models(demo_data, tmp_path, monkeypatch):
     import json
     import shutil

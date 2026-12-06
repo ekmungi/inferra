@@ -7,21 +7,24 @@ project files and the list of outside folders through it, and tell it to scan ag
 
 from __future__ import annotations
 
-import os
+import logging
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
 from inferra.annotation_sets import SetIndex
-from inferra.move_v1 import move_project
+from inferra.move_v1 import MoveFailed, move_project
 from inferra.plugins import ModelSpec
 from inferra.project_checks import model_problems
-from inferra.project_file import Project, as_entry, internal_path, new_code, project_files, with_entries, write_project
-from inferra.project_list import (Listed, adopt_folder, data_folders, is_inside, known_codes, new_project_folder,
-                                  read_outside, write_outside)
+from inferra.project_file import (Project, as_entry, code_of, fallback_id, internal_path, new_code, project_files,
+                                  with_entries, write_project)
+from inferra.project_list import (Listed, adopt_folder, data_folders, folder_key, is_inside, known_codes,
+                                  new_project_folder, read_outside, write_outside)
 from inferra.project_media import list_media
 from inferra.projects import ENTRIES_MAX, PROJECT_FILE, is_path
 from inferra.sources import Added, refusal
+
+log = logging.getLogger(__name__)
 
 
 def offered(project: Project, specs: list[ModelSpec]) -> list[str]:
@@ -67,7 +70,7 @@ def describe(listed: Listed, specs: list[ModelSpec], models_dir: Path | None) ->
 
 def _same(a: Path, b: Path) -> bool:
     """Whether two paths name the same folder, as the system compares names."""
-    return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))
+    return folder_key(a) == folder_key(b)
 
 
 def _taken(library) -> frozenset[str]:
@@ -104,40 +107,77 @@ def _listed_at(library, folder: Path) -> Listed | None:
     return next((x for x in library.listed() if _same(x.project.folder, folder)), None)
 
 
+def _refuse_copy(library, folder: Path) -> None:
+    """Raise FileExistsError, naming both folders, when the folder's one project file has the code of a project
+    listed from another folder: one folder is then a copy of the other, and a code names one project only."""
+    files = project_files(folder)
+    code = code_of(files[0]) if len(files) == 1 else None
+    holder = next((x for x in library.listed() if code and x.project.id == code
+                   and not _same(x.project.folder, folder)), None)
+    if holder is not None:
+        raise FileExistsError(f"The project in {folder} has the same code as the project in {holder.project.folder}, "
+                              "so one folder is a copy of the other. Inferra lists only one of them, so that each "
+                              "project keeps one id.")
+
+
+def _make_project(library, folder: Path) -> str | None:
+    """Move a format 1 folder to format 2, or give a plain folder a project file covering all of it; returns why
+    that failed, or None. A move that fails puts every file back."""
+    try:
+        code = new_code(library.clock(), _taken(library))
+        if (folder / PROJECT_FILE).exists():
+            move_project(folder, code)
+        else:
+            adopt_folder(folder, code)
+    except (MoveFailed, OSError, ValueError) as error:  # MoveRefused is a ValueError
+        log.error("could not open %s as a project: %s", folder, error)
+        return str(error)
+    return None
+
+
 def open_folder(library, folder: Path) -> str:
     """List a project folder from anywhere and return its id.
 
     A folder with a format 2 project file is listed as it is, a format 1 folder is moved to format 2, and a
     folder with neither gets a format 2 file covering the whole folder, moving nothing. A folder listed already
-    is only chosen again. Raises ValueError for a path that is not a folder or is a whole drive.
+    is only chosen again, unless it is listed because its move failed, which is then tried again. A folder whose
+    move fails, or that holds two project files, is listed with the reason and its fallback id is returned.
+    Raises ValueError for a path that is not a folder, a whole drive, the data folder or a folder deeper inside
+    it, and FileExistsError for a copy of a project that is listed from another folder.
     """
     folder = Path(folder).resolve()
     if not folder.is_dir():
         raise ValueError(f"{folder}: not a folder")
     if folder.parent == folder:
         raise ValueError("A whole drive cannot be a project. Choose a folder on it.")
+    # Only the folders right inside the data folder are listed from it, so a project file anywhere else in it
+    # would never be shown
+    if is_inside(library.data_dir, folder) and not _same(folder.parent, library.data_dir):
+        raise ValueError("This folder is the data folder or lies inside one of its projects. "
+                         "Choose a project folder of the data folder, or a folder elsewhere.")
     same = _listed_at(library, folder)
-    if same is not None:
+    if same is not None and not (same.project.error and not project_files(folder)):
         return same.project.id
-    if not project_files(folder):
-        code = new_code(library.clock(), _taken(library))
-        if (folder / PROJECT_FILE).exists():
-            move_project(folder, code)
-        else:
-            adopt_folder(folder, code)
+    if project_files(folder):
+        _refuse_copy(library, folder)
+    else:
+        library.record_failure(folder, _make_project(library, folder))
     _remember(library, folder)
     library.forget_scan()
     listed = _listed_at(library, folder)
-    return listed.project.id if listed else ""
+    return listed.project.id if listed else fallback_id(folder)
 
 
 def close(library, project_id: str) -> None:
     """Take an outside project off the list, close its files and unload the models no other project offers.
-    Nothing on disk changes. Raises HTTPException 404 for an unknown project."""
+    Nothing on disk changes. Raises ValueError for a project in the data folder, which is always listed, and
+    HTTPException 404 for an unknown project."""
     listed = library.listing(project_id)
+    if listed.inside_data:
+        raise ValueError("The projects in the data folder are always listed, so this one cannot be closed.")
     rest = [f for f in read_outside(library.data_dir) if not _same(f, listed.project.folder)]
     write_outside(library.data_dir, rest)
-    library.forget_scan()
+    library.record_failure(listed.project.folder, None)
     library.release({m.id for m in listed.media})
 
 

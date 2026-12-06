@@ -230,10 +230,13 @@ def project_routes(library, runs) -> APIRouter:
 
     @router.post("/api/projects/close")
     def close_project(request: ProjectRef) -> dict:
-        """Close an open project; its folder and project file stay as they are."""
-        library.project(request.project)  # 404 for a project that is not open
+        """Take an outside project off the list; its folder and project file stay as they are. A project in the
+        data folder is always listed, so closing it is refused."""
+        try:
+            library.close_project(request.project)  # 404 for a project that is not listed
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
         runs.cancel()  # a run on one of its files would have nowhere to show its result
-        library.close_project(request.project)
         return {"closed": request.project}
 
     return router

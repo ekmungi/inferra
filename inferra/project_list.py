@@ -142,7 +142,7 @@ def adopt_folder(folder: Path, code: str) -> Project:
     return project
 
 
-def _key(folder: Path) -> str:
+def folder_key(folder: Path) -> str:
     """A folder as the system compares folder names: full, and in one case on Windows."""
     return os.path.normcase(str(_full(folder)))
 
@@ -203,15 +203,15 @@ def list_projects(data_dir: Path, outside: Sequence[Path], failures: Mapping[Pat
     outside folder without a project file is shown with that reason. A data folder without a format 2 file is
     left out until the next start prepares it. failures maps folders to the reason their move failed.
     """
-    failed = {_key(folder): reason for folder, reason in failures.items()}
+    failed = {folder_key(folder): reason for folder, reason in failures.items()}
     candidates = [(folder, True) for folder in data_folders(data_dir)] + [(Path(f), False) for f in outside]
     found, holders, seen = [], {}, set()
     for folder, inside in candidates:
-        if _key(folder) in seen or not _reachable(folder):
+        if folder_key(folder) in seen or not _reachable(folder):
             continue
-        seen.add(_key(folder))
+        seen.add(folder_key(folder))
         try:
-            listed = read_folder(folder, inside, failed.get(_key(folder)), cache)
+            listed = read_folder(folder, inside, failed.get(folder_key(folder)), cache)
         except FileNotFoundError:
             if inside:
                 continue

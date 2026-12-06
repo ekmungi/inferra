@@ -30,7 +30,7 @@ from inferra.migration import prepare_projects
 from inferra.plugins import MODEL_FILE, ModelSpec, list_models, load_detector
 from inferra.project_actions import offered
 from inferra.project_file import Project, SetEntry, with_set, write_project
-from inferra.project_list import Listed, list_projects, read_outside
+from inferra.project_list import Listed, folder_key, list_projects, read_outside
 from inferra.projects import is_path
 from inferra.sources import Added, MediaInfo, added_models
 
@@ -121,6 +121,12 @@ class Library:
         """Scan again on the next listing, as after files are added or a project file is written."""
         with self._scan_lock:
             self._scanned = -SCAN_SECONDS - 1.0
+
+    def record_failure(self, folder: Path, reason: str | None) -> None:
+        """Remember why a folder could not be opened, so the list shows it with the reason; None forgets it."""
+        rest = {k: v for k, v in self._failures.items() if folder_key(k) != folder_key(folder)}
+        self._failures = {**rest, Path(folder): reason} if reason else rest
+        self.forget_scan()
 
     def projects(self) -> list[dict]:
         """The projects for the page, in name order whatever the capitals ("Bees" between "apples" and "Demo")."""
