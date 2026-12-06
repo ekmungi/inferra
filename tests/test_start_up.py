@@ -8,7 +8,7 @@ import pytest
 
 import inferra.move_v1 as move_v1
 from conftest import format1_project, small_picture, snapshot
-from inferra.migration import prepare_projects
+from inferra.migration import OLD_PROJECT_FILE, prepare_projects
 from inferra.library import Library
 from inferra.move_v1 import JOURNAL, MoveFailed, move_project
 from inferra.project_file import project_files, read_project
@@ -73,6 +73,9 @@ def test_a_0_2_data_folder_moves_to_format_2_and_keeps_every_annotation(tmp_path
                  "images/w.png": read_marks(outside / "w.marks.json")}
     far_before = snapshot(plates)
     lib = library(tmp_path)
+    shown = {p["name"]: p for p in lib.projects()}
+    assert shown["Wells"]["error"] == OLD_PROJECT_FILE  # start-up leaves outside folders as they are
+    lib.open_project(outside)  # opening it again moves it
     listed = {p["name"]: p for p in lib.projects()}
     assert sorted(listed) == ["Demo", "Inflammation", "Viral plaques", "Wells"]
     assert sorted(p["id"] for p in listed.values()) == ["20261206a", "20261206b", "20261206c", "20261206d"]
@@ -111,7 +114,7 @@ def test_a_failed_move_is_put_back_and_the_other_projects_still_move(tmp_path, m
     held = listed[str(data / "inflammation")]
     assert "in use" in held["error"] and held["problems"][0]["section"] == "project"
     assert snapshot(data / "inflammation") == before and not (data / "inflammation" / JOURNAL).exists()
-    assert sum(not p["error"] for p in listed.values()) == 3  # the others moved
+    assert sum(not p["error"] for p in listed.values()) == 2  # the others in the data folder moved
     monkeypatch.undo()
     again = {p["folder"]: p for p in library(tmp_path).projects()}
     assert again[str(data / "inflammation")]["error"] == "" and (data / "inflammation" / "images" / "tile.png").is_file()
@@ -179,3 +182,21 @@ def test_a_folder_that_cannot_get_a_code_today_is_shown_with_the_reason(tmp_path
     (data / LIST_FILE).write_text(json.dumps({"outside": []}))
     failures = prepare_projects(data, [], DAY)
     assert "26 projects" in failures[late] and (late / PROJECT_FILE).is_file()
+
+
+def test_an_outside_format_1_folder_is_left_as_it_is_at_start_and_moved_when_opened_again(tmp_path):
+    data = tmp_path / "data"  # a copy of a data folder
+    original = format1_project(tmp_path / "original" / "wells")
+    small_picture(original / "w.png")
+    marks_file(original / "w.marks.json", [(7, 8, "well")])
+    (data / LIST_FILE).parent.mkdir(parents=True)
+    (data / LIST_FILE).write_text(json.dumps({"outside": [str(original)]}))  # a copy pointing back at the original
+    before = snapshot(original)
+    lib = library(tmp_path)
+    assert snapshot(original) == before
+    (listed,) = lib.projects()
+    assert listed["error"] == OLD_PROJECT_FILE and listed["problems"][0]["message"] == OLD_PROJECT_FILE
+    assert "old project file" in OLD_PROJECT_FILE and "Open a project folder" in OLD_PROJECT_FILE
+    code = lib.open_project(original)
+    assert (original / "images" / "w.png").is_file() and len(project_files(original)) == 1
+    assert [p["id"] for p in lib.projects()] == [code] and lib.projects()[0]["error"] == ""

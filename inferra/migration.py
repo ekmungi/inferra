@@ -1,5 +1,6 @@
-"""Preparing the projects at start: finishing interrupted moves, gathering Inferra 0.1's projects, moving format 1
-projects to format 2, and giving plain folders in the data folder a project file. Nothing is deleted.
+"""Preparing the data folder's projects at start: finishing interrupted moves, gathering Inferra 0.1's projects,
+moving format 1 projects to format 2, and giving plain folders a project file. Nothing is deleted, and nothing
+outside the data folder is changed.
 
 Inferra 0.1 kept a project's pieces in four places: its folder in the data folder, the files added from
 elsewhere in the data folder's .sources.json, the models' own model.json ("projects": [...]), and the
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from inferra.move_files import MoveFailed
 from inferra.move_journal import undo_journal
+from inferra.move_plan import JOURNAL
 from inferra.move_v1 import move_project
 from inferra.plugins import ModelSpec
 from inferra.project_file import new_code, project_files
@@ -28,6 +30,8 @@ from inferra.sources import read_sources
 log = logging.getLogger(__name__)
 
 DEMO = "demo"  # the project of the demonstration files, which alone keeps the example models
+OLD_PROJECT_FILE = ('This folder still uses the old project file. Opening it again with "Open a project folder" '
+                    "brings it up to date.")
 
 
 def gather_v01(data_dir: Path, specs: list[ModelSpec]) -> list[str]:
@@ -164,25 +168,37 @@ def _list_needs_writing(data_dir: Path) -> bool:
     return isinstance(raw, dict) and "outside" not in raw and isinstance(raw.get("open"), list)
 
 
+def _left_outside(outside: list[Path], failures: dict[Path, str]) -> dict[Path, str]:
+    """The failures with each outside folder that is still format 1, or holds a journal, added with the reason
+    that opening it again brings it up to date. Start-up never changes a folder outside the data folder: a copy
+    of a data folder may list the original's folders."""
+    left = dict(failures)
+    for folder in outside:
+        if is_format_1(folder) or (folder / JOURNAL).exists():
+            left.setdefault(folder, OLD_PROJECT_FILE)
+    return left
+
+
 def prepare_projects(data_dir: Path, specs: list[ModelSpec], day: date) -> dict[Path, str]:
-    """Prepare every known project folder at start and return the folders that could not be prepared, with the
-    reason, so the list shows them with it.
+    """Prepare the data folder's project folders at start and return the folders that could not be prepared, with
+    the reason, so the list shows them with it.
 
     In order: put back moves a journal says were interrupted; on a first start over Inferra 0.1 data (no list
-    yet) gather its projects into project.json; move every format 1 folder in the data folder and the outside
-    list to format 2, each with a new code of day; give plain folders in the data folder a project file; and
-    write the list when it is missing or in its old form. A second start finds nothing to do.
+    yet) gather its projects into project.json; move every format 1 folder to format 2, each with a new code of
+    day; give plain folders a project file; and write the list when it is missing or in its old form. Folders
+    on the outside list are not changed: one still in format 1 is returned with OLD_PROJECT_FILE, and opening
+    it again moves it (inferra.project_actions.open_folder). A second start finds nothing to do.
     """
     data_dir = Path(data_dir)
     outside = [folder for folder in read_outside(data_dir) if _here(folder)]
-    failures = _put_back([*data_folders(data_dir), *outside])
+    failures = _put_back(data_folders(data_dir))
     if not has_list(data_dir):
         gathered = gather_v01(data_dir, specs)
         if gathered:
             log.info("gathered Inferra 0.1's projects into project.json: %s", ", ".join(gathered))
-    known = [*data_folders(data_dir), *outside]
-    failures, taken = _move_all(known, day, frozenset(known_codes(known)), failures)
+    own = data_folders(data_dir)
+    failures, taken = _move_all(own, day, frozenset(known_codes([*own, *outside])), failures)
     failures = _adopt_plain(data_dir, day, taken, failures)
     if _list_needs_writing(data_dir):
         write_outside(data_dir, read_outside(data_dir))
-    return failures
+    return _left_outside(outside, failures)

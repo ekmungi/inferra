@@ -10,6 +10,7 @@ import pytest
 import inferra.project_actions as project_actions
 from conftest import format1_project, small_picture, snapshot
 from inferra.library import Library
+from inferra.migration import OLD_PROJECT_FILE
 from inferra.move_v1 import MoveFailed
 from inferra.project_file import fallback_id, file_name, with_entries, write_project
 from inferra.project_list import new_project_folder, read_outside
@@ -160,14 +161,18 @@ def test_a_failed_move_when_opening_lists_the_folder_with_its_reason(tmp_path, m
     assert moved == "20261206a" and ids(lib)[moved]["error"] == "" and (far / "images" / "b.png").is_file()
 
 
-def test_a_failed_move_when_opening_is_tried_again_at_the_next_start(tmp_path, monkeypatch):
+def test_a_failed_move_when_opening_is_tried_again_when_opened_again_after_a_start(tmp_path, monkeypatch):
     far = format1_project(tmp_path / "far" / "old")
     small_picture(far / "b.png")
     lib = library(tmp_path)
     monkeypatch.setattr(project_actions, "move_project", raising(MoveFailed("The file b.png is in use.", ())))
     lib.open_project(far)
     monkeypatch.undo()
-    (listed,) = library(tmp_path).projects()
+    restarted = library(tmp_path)
+    (listed,) = restarted.projects()
+    assert listed["error"] == OLD_PROJECT_FILE and (far / "b.png").is_file()  # a start leaves it as it is
+    restarted.open_project(far)
+    (listed,) = restarted.projects()
     assert listed["error"] == "" and (far / "images" / "b.png").is_file()
 
 

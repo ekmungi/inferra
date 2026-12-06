@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from inferra.annotation_sets import SetIndex
-from inferra.move_v1 import MoveFailed, move_project
+from inferra.move_v1 import MoveFailed, move_project, undo_journal
 from inferra.plugins import ModelSpec, model_id
 from inferra.project_checks import model_problems
 from inferra.project_file import (Project, as_entry, code_of, fallback_id, internal_path, new_code, project_files,
@@ -122,8 +122,10 @@ def _refuse_copy(library, folder: Path) -> None:
 
 def _make_project(library, folder: Path) -> str | None:
     """Move a format 1 folder to format 2, or give a plain folder a project file covering all of it; returns why
-    that failed, or None. A move that fails puts every file back."""
+    that failed, or None. A move that fails puts every file back, and so does one a journal says was interrupted
+    before it is tried again."""
     try:
+        undo_journal(folder)
         code = new_code(library.clock(), _taken(library))
         if (folder / PROJECT_FILE).exists():
             move_project(folder, code)
