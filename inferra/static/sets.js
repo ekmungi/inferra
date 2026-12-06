@@ -5,6 +5,7 @@
 const humanSets = (() => {
   const PLAIN = "marks"; // the choice a project's layout.json names for the human annotations: the file's first set
   const PREFIX = "marks:"; // a set's choice is "marks:<set id>"; a model id never holds ":", so the two never meet
+  const DEFAULT_LABEL = "Human annotations"; // the label of the set an import makes when no label is given
   const STORE = "inferra.sets"; // {project id: set id}: the set chosen for each project's models' panes
   const SHAPE_TEXT = { points: "Points", boxes: "Boxes", outlines: "Outlines", mixed: "A mix of points, boxes and outlines" };
   const FORMAT_TEXT = { csv: "made from CSV", coco: "made from COCO", geojson: "made from GeoJSON", masks: "made from instance masks" };
@@ -26,11 +27,16 @@ const humanSets = (() => {
     return fileSets.find((s) => s.id === id) || null;
   }
 
-  /** A pane list's entries for the file's sets: today's wording for one set, the label added for more. */
+  /** Whether a set carries the default label, in any capitals, so naming it twice would say nothing more. */
+  const isDefault = (set) => String(set.label).toLowerCase() === DEFAULT_LABEL.toLowerCase();
+
+  /** A pane list's entries for the file's sets: today's wording for one set, the label added for more, except
+   * for the set with the default label, which keeps the plain wording. */
   function paneOptions(fileSets) {
     if (!fileSets.length) return [{ value: PLAIN, text: "Human annotations (none for this file)", disabled: true }];
     return fileSets.map((s) => ({
-      value: choiceOf(s.id), text: fileSets.length === 1 ? "Human annotations" : `Human annotations: ${s.label}`,
+      value: choiceOf(s.id),
+      text: fileSets.length === 1 || isDefault(s) ? DEFAULT_LABEL : `${DEFAULT_LABEL}: ${s.label}`,
       title: `The human annotations of this file in the set "${s.label}"`,
     }));
   }

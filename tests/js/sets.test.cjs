@@ -36,6 +36,15 @@ test("one set keeps today's wording, more add the label", () => {
   assert.equal(none[0].disabled, true);
 });
 
+test("the default set is named plainly beside other sets, whatever its capitals", () => {
+  const human = { ...a, id: "cccc55556666", label: "Human annotations" };
+  const shouted = { ...a, id: "dddd77778888", label: "HUMAN ANNOTATIONS" };
+  assert.deepEqual(humanSets.paneOptions([human, b]).map((o) => o.text), ["Human annotations", "Human annotations: Recount"]);
+  assert.deepEqual(humanSets.paneOptions([b, shouted]).map((o) => o.text), ["Human annotations: Recount", "Human annotations"]);
+  assert.deepEqual(humanSets.paneOptions([{ ...b, label: "Human annotations 2" }, human]).map((o) => o.text),
+    ["Human annotations: Human annotations 2", "Human annotations"]);
+});
+
 test("a pane keeps its set, else takes the file's first", () => {
   assert.equal(humanSets.usableChoice("marks:bbbb33334444", [a, b]), "marks:bbbb33334444");
   assert.equal(humanSets.usableChoice("marks:bbbb33334444", [a]), "marks:aaaa11112222");
