@@ -6,7 +6,10 @@ model.json describes the model; its "adapter" names a class in a .py file inside
 
 The class has load(folder, device, options) and detect(image). The image is an RGB array; detect
 returns one dictionary per object found, {"x", "y", "cls", "score"}, with the centre in pixels from
-the image's top-left corner, and optionally "box": [left, top, right, bottom] in the same pixels.
+the image's top-left corner, and optionally "box": [left, top, right, bottom] and "outline": [[x, y], ...]
+(at least 3 points, the first not written again at the end) in the same pixels. The centre is what is
+counted and compared with human annotations; the box and the outline are only drawn. An outline of more
+than 200 points is simplified, and one that cannot be read is left out with a warning, its object kept.
 
 A model exported to ONNX needs no Python file: "adapter": "builtin:onnx" runs it on Inferra's built-in
 runner, and model.json's "onnx" block says how to feed the network and decode its output (see

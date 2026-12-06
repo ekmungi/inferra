@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from collections.abc import Callable
 
+import numpy as np
+
+from inferra.outlines import clean_outline
 from inferra.plugins import ModelSpec, accepts_cancel
 from inferra.tiling import Cancelled
+
+log = logging.getLogger(__name__)
 
 # About 4,096 x 4,096 pixels at the model's scale. A larger region makes a run slow and its
 # results heavy for the page, so the page is asked for a smaller one.
@@ -57,23 +63,55 @@ def count(objects: list[dict], classes) -> dict:
     return counts
 
 
-def _clean(item: dict, left: float, top: float, sx: float, sy: float) -> dict:
-    """One object in image pixels, with only the fields the page uses."""
+def _outline(raw: object, left: float, top: float, sx: float, sy: float) -> list[list[float]] | None:
+    """A model's outline mapped into image pixels as its centre is, or None when it is not an outline (see
+    inferra.outlines.clean_outline, which also cuts one of more than 200 points)."""
+    checked = clean_outline(raw)
+    if checked is None:
+        return None
+    return clean_outline(np.asarray(checked) * (sx, sy) + (left, top))
+
+
+def _given(raw: object) -> bool:
+    """Whether a model gave an outline at all: null and an empty list or array are none."""
+    if raw is None:
+        return False
+    try:
+        return len(raw) > 0
+    except TypeError:  # a number or another single value: given, but not an outline
+        return True
+
+
+def _clean(item: dict, left: float, top: float, sx: float, sy: float) -> tuple[dict, bool]:
+    """One object in image pixels, with only the fields the page uses, and whether it gave an outline that could
+    not be read, which is then left out."""
     out = {"x": round(left + float(item["x"]) * sx, 2), "y": round(top + float(item["y"]) * sy, 2),
            "cls": str(item.get("cls", "object")), "score": round(float(item.get("score", 1.0)), 3)}
     box = item.get("box")
     if box is not None and len(box) == 4:
         x0, y0, x1, y1 = (float(v) for v in box)
         out["box"] = [round(left + x0 * sx, 2), round(top + y0 * sy, 2), round(left + x1 * sx, 2), round(top + y1 * sy, 2)]
-    return out
+    raw = item.get("outline")
+    if not _given(raw):
+        return out, False
+    outline = _outline(raw, left, top, sx, sy)
+    return ({**out, "outline": outline}, False) if outline is not None else (out, True)
+
+
+def _unread_warning(count: int) -> str:
+    """What a run says when the model gave outlines that could not be read."""
+    if count == 1:
+        return "1 outline from the model could not be read, so its object is kept without it."
+    return f"{count:,} outlines from the model could not be read, so their objects are kept without them."
 
 
 def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: float, h: float, frame: int = 0,
                   cancel: Callable[[], bool] | None = None, max_pixels: int = MAX_PIXELS, report: bool = True) -> dict:
     """Run a model on the rectangle (x, y, w, h), in full-resolution image pixels, of one frame.
 
-    Returns {"objects", "counts", "area_mm2", "seconds", "region", "frame"}. Each object is
-    {"x", "y", "cls", "score"} and maybe "box", in image pixels. area_mm2 is None when the image
+    Returns {"objects", "counts", "area_mm2", "seconds", "region", "frame", "warnings"}. Each object is
+    {"x", "y", "cls", "score"} and maybe "box" and "outline", in image pixels. An outline the model gave that
+    cannot be read is left out, its object kept, and a warning says so. area_mm2 is None when the image
     has no known resolution. Raises ValueError when the rectangle misses the image, RegionTooLarge
     when it is too large, and Cancelled when a newer run cancels this one.
     """
@@ -94,10 +132,16 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
     found = detector.detect(image, cancel=cancel) if accepts_cancel(detector) else detector.detect(image)
     if cancel is not None and cancel():
         raise Cancelled()
-    objects = [o for o in (_clean(item, left, top, sx, sy) for item in found) if x0 <= o["x"] < x1 and y0 <= o["y"] < y1]
+    kept = [(o, bad) for o, bad in (_clean(item, left, top, sx, sy) for item in found) if x0 <= o["x"] < x1 and y0 <= o["y"] < y1]
+    objects = [o for o, _ in kept]
+    unread = sum(bad for _, bad in kept)
+    warnings = [_unread_warning(unread)] if unread else []
+    if unread:
+        log.warning("model %s: %s", spec.id, warnings[0])
     area = (x1 - x0) * source.mpp / 1000 * (y1 - y0) * source.mpp / 1000 if source.mpp else None
     return {"objects": objects, "counts": count(objects, spec.classes), "area_mm2": area,
-            "seconds": round(time.perf_counter() - started, 3), "region": [x0, y0, x1 - x0, y1 - y0], "frame": frame}
+            "seconds": round(time.perf_counter() - started, 3), "region": [x0, y0, x1 - x0, y1 - y0], "frame": frame,
+            "warnings": warnings}
 
 
 def frame_numbers(source, start: int, end: int, step: int) -> list[int]:
