@@ -12,7 +12,9 @@
   --on-accent: #0b0b0c;
   --pane: #050505;
   --error: #ff8f80;
+  --warn: #f5d38a;
   --focus: #ffffff;
+  --status: 30px; /* the status bar's height, which the main area leaves free */
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
@@ -60,7 +62,7 @@ button.primary:hover:not(:disabled) { background: #ffffff; border-color: #ffffff
 button.primary.cancel { background: transparent; color: var(--text); }
 
 /* The work area: the panes above, the video bar under them when a video is open. */
-main { display: flex; height: calc(100% - 55px); }
+main { display: flex; height: calc(100% - 55px - var(--status)); }
 .work { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .panes { flex: 1; min-height: 0; position: relative; display: grid; gap: 2px; background: var(--line); }
 .panes[data-count="1"] { grid-template: 1fr / 1fr; }
@@ -240,6 +242,26 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .seen-yes { color: #ffb4a8; border-color: #7a3d35; background: #2e1e1c; }
 .seen-maybe { color: #f5d38a; border-color: #6b5628; background: #2a2418; }
 .seen-no { color: #a8e0bd; border-color: #2f5c43; background: #1a2a21; }
+
+/* The status bar: what the project holds and, when something is missing, a warning whose list opens upward
+   over the page only while it is open. */
+.status-bar { position: relative; z-index: 30; display: flex; align-items: center; gap: 22px; height: var(--status);
+  padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 12.5px; white-space: nowrap; }
+.status-text { color: var(--muted); overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 45%; }
+.status-text:not(:empty)::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px;
+  border-radius: 50%; background: #a8e0bd; vertical-align: 1px; }
+.status-warning { min-width: 0; flex: 1; color: var(--warn); }
+.status-warning summary { list-style: none; display: flex; align-items: center; gap: 7px; cursor: pointer; min-width: 0; }
+.status-warning summary::-webkit-details-marker { display: none; }
+.status-warning summary:hover .status-detail { text-decoration: underline; }
+.status-mark { display: inline-grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--warn); color: var(--on-accent); font-weight: 700; font-size: 11.5px; line-height: 1; }
+.status-detail { overflow: hidden; text-overflow: ellipsis; }
+.status-list { position: absolute; left: 0; bottom: calc(100% + 6px); width: min(720px, 90vw); max-height: 40vh; overflow-y: auto;
+  margin: 0; padding: 8px 12px; list-style: none; display: grid; gap: 8px; white-space: normal; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45); }
+.status-item { overflow-wrap: anywhere; user-select: text; }
+.status-message { color: var(--muted); }
 
 @media (max-width: 1100px) {
   .bar { flex-direction: column; align-items: stretch; }

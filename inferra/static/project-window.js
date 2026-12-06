@@ -175,6 +175,7 @@ async function refreshProject() {
   const files = await api(`/api/media?project=${encodeURIComponent(project)}`);
   if (project !== state.project) return;
   state.files = files;
+  showStatus(currentProject());
   panel.showProjects(state.projects, project);
   panel.showFiles(files, state.file ? state.file.id : null);
   panel.showModels(projectModels());

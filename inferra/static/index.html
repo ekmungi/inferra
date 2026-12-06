@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Inferra's single page: toolbar, one to four linked panes, the video bar, and the side panel. -->
+<!-- Inferra's single page: toolbar, one to four linked panes, the video bar, the side panel, and the status bar. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -123,6 +123,17 @@
       <footer class="small muted">Inferra runs on this computer only. A model's results are for testing, not for decisions about people.</footer>
     </aside>
   </main>
+  <footer id="status" class="status-bar">
+    <span id="status-text" class="status-text"></span>
+    <details id="status-warning" class="pop status-warning" hidden>
+      <summary title="Show each missing item and problem, with the full path where Inferra looked">
+        <span class="status-mark" aria-hidden="true">!</span>
+        <b id="status-count"></b>
+        <span id="status-detail" class="status-detail"></span>
+      </summary>
+      <ul id="status-list" class="status-list" aria-label="Missing items and other problems of this project"></ul>
+    </details>
+  </footer>
   <dialog id="project-window" class="project-window" aria-labelledby="pw-title">
     <form id="pw-form" method="dialog">
       <h2 id="pw-title">New project</h2>
@@ -197,6 +208,7 @@
   <script src="/static/pane.js"></script>
   <script src="/static/folds.js"></script>
   <script src="/static/panel.js"></script>
+  <script src="/static/status.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/region.js"></script>
   <script src="/static/video.js"></script>

@@ -1,6 +1,6 @@
 // The page's layout and choices: projects and files, and one, two or four panes that move together.
-// region.js draws and edits the region, video.js plays and steps a video, and runs.js runs the models
-// and starts the page.
+// status.js fills the status bar, region.js draws and edits the region, video.js plays and steps a video,
+// and runs.js runs the models and starts the page.
 
 const REMEMBER = { project: "inferra.project", file: "inferra.file", layout: "inferra.layout" }; // kept between visits
 const LAYOUTS = [1, 2, 4];
@@ -93,6 +93,7 @@ async function openProject(id) {
   if (seq !== state.projectSeq) return;
   state.project = id;
   state.lineUpFor = null; // the project's first file sets up the panes
+  showStatus(currentProject());
   state.files = files;
   localStorage.setItem(REMEMBER.project, id);
   panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
@@ -125,6 +126,7 @@ async function add(kind) {
     const [models, projects] = await Promise.all([api("/api/models"), api("/api/projects")]);
     setModels(models);
     state.projects = projects;
+    showStatus(currentProject());
     panel.showProjects(projects, state.project);
     panel.showModels(projectModels());
     panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
@@ -135,6 +137,7 @@ async function add(kind) {
   }
   const [files, projects] = await Promise.all([api(`/api/media?project=${encodeURIComponent(project)}`), api("/api/projects")]);
   state.projects = projects;
+  showStatus(currentProject());
   if (project !== state.project) return; // another project was opened meanwhile
   state.files = files;
   panel.showFiles(files, state.file ? state.file.id : null);
@@ -159,7 +162,8 @@ async function openFolder() {
   setNotice(`Project "${projectName(result.id)}" is open.`);
 }
 
-/** Close the open project: it leaves the picker, and the next project opens. Nothing on disk changes. */
+/** Close the open project, which is outside the data folder: it leaves the picker, and the next project opens.
+ * Nothing on disk changes. A project in the data folder is always listed, so the menu does not offer this. */
 async function closeProject() {
   $("new-project").open = false;
   const id = state.project;
@@ -167,9 +171,10 @@ async function closeProject() {
   const name = projectName(id);
   await api("/api/projects/close", { project: id });
   state.projects = await api("/api/projects");
-  setNotice(`Project "${name}" is closed. Open it again with the folder button.`);
   if (state.projects.length) await openProject(state.projects[0].id);
   else showNoProject();
+  // Said after the next project opens, because opening its file clears the notice
+  setNotice(`Project "${name}" is no longer listed. Its folder is unchanged; open the folder again to list it.`);
 }
 
 /** Show that no project is open, with how to open or make one. */
@@ -182,6 +187,7 @@ function showNoProject() {
   panel.showFiles([], null);
   panel.showModels([]);
   panel.showColors([]);
+  showStatus(null);
   closeFile();
   setNotice("No project is open. Use the folder button to make a new project or open a project folder.");
 }

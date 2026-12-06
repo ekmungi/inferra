@@ -264,3 +264,10 @@ def test_the_window_cannot_name_a_model_folder_by_path(client, tmp_path):
     saved = client.post("/api/projects/settings", json={"project": demo_id(client), "name": "Demo", "models": ["C:/evil"]})
     assert saved.status_code == 400
 
+
+
+def test_the_page_has_a_status_bar(client):
+    page = client.get("/").text
+    assert 'id="status"' in page and 'id="status-list"' in page and "/static/status.js" in page
+    assert page.index("/static/status.js") < page.index("/static/app.js")
+    assert client.get("/static/status.js").status_code == 200

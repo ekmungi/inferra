@@ -223,7 +223,8 @@ $("open-project").addEventListener("click", () => openFolder().catch(fail));
 $("close-project").addEventListener("click", () => closeProject().catch(fail));
 $("new-project").addEventListener("toggle", () => {
   $("settings-button").disabled = !state.project;
-  $("close-project").disabled = !state.project;
+  // A project in the data folder is always listed, so only an outside project can be closed
+  $("close-project").hidden = !state.project || !!currentProject().inside_data;
 });
 // A pop-up menu closes on a click anywhere else, or on Esc, as a menu does.
 const openMenus = () => [...document.querySelectorAll("details.pop[open]")];
