@@ -53,6 +53,18 @@ def snapshot(folder: Path) -> dict[str, bytes]:
     return found
 
 
+def format1_project(folder: Path, files=(), models=(), layout: dict | None = None, name: str = "", note: str = "",
+                    mpp: float | None = None) -> Path:
+    """Make a folder holding a format 1 project.json, written by Inferra's format 1 code, and return the folder."""
+    from inferra.projects import Project, project_name, write_project
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    write_project(Project(folder, name or project_name(folder.name), note=note, mpp=mpp, files=tuple(files),
+                          models=tuple(models), layout=dict(layout or {})))
+    return folder
+
+
 def write_model(folder: Path, card: dict, code: str | None = None) -> Path:
     """Make a model folder holding model.json and, unless code is None, detector.py."""
     import json
