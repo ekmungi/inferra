@@ -1,0 +1,206 @@
+"""What the page does to projects: create, open, close, change settings, add files and models, and each project's
+description for the project list.
+
+The Library holds the shared state (the listing, the open media and the loaded models); these functions change
+project files and the list of outside folders through it, and tell it to scan again afterwards.
+"""
+
+from __future__ import annotations
+
+import os
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+
+from inferra.annotation_sets import SetIndex
+from inferra.move_v1 import move_project
+from inferra.plugins import ModelSpec
+from inferra.project_checks import model_problems
+from inferra.project_file import Project, as_entry, internal_path, new_code, project_files, with_entries, write_project
+from inferra.project_list import (Listed, adopt_folder, data_folders, is_inside, known_codes, new_project_folder,
+                                  read_outside, write_outside)
+from inferra.project_media import list_media
+from inferra.projects import ENTRIES_MAX, PROJECT_FILE, is_path
+from inferra.sources import Added, refusal
+
+
+def offered(project: Project, specs: list[ModelSpec]) -> list[str]:
+    """The ids of the models a project offers, in its order. A model folder named by its full path takes the id
+    Inferra gave that folder, which is its name unless another model's folder has the same name."""
+    by_folder = {str(spec.folder.resolve()).lower(): spec.id for spec in specs}
+    ids = [by_folder.get(str(Path(m).resolve()).lower(), Path(m).name.lower()) if is_path(m) else m for m in project.models]
+    return list(dict.fromkeys(ids))
+
+
+def _ids(models) -> tuple[str, ...]:
+    """Model ids as a project file stores them: lower case, each once, in order."""
+    return tuple(dict.fromkeys(str(m).strip().lower() for m in models if str(m).strip()))
+
+
+def known_models(models, known: set[str]) -> tuple[str, ...]:
+    """Model ids from the page, each once. Raises ValueError for a path or an unknown id: a model folder joins a
+    project only through the server's own dialog, never through a path the page sends."""
+    ids = _ids(models)
+    unknown = [m for m in ids if is_path(m) or m not in known]
+    if unknown:
+        raise ValueError(f"Unknown model: {', '.join(unknown[:3])}. Add a model folder with its button instead.")
+    return ids
+
+
+def _set_json(index: SetIndex) -> dict:
+    """An annotation set as the project list names it."""
+    entry = index.entry
+    return {"id": index.id, "label": entry.label, "shape": entry.shape, "format": entry.format,
+            "section": index.section, "classes": list(entry.classes)}
+
+
+def describe(listed: Listed, specs: list[ModelSpec], models_dir: Path | None) -> dict:
+    """A project as the page's project list shows it, with its problems and the models it names that are missing."""
+    project = listed.project
+    problems = [*listed.problems, *model_problems(project, {spec.id for spec in specs}, models_dir)]
+    return {"id": project.id, "name": project.name, "note": project.note, "folder": str(project.folder),
+            "mpp": project.mpp, "files": len(listed.media), "kinds": dict(Counter(m.kind for m in listed.media)),
+            "models": offered(project, specs), "layout": project.layout, "error": project.error,
+            "sets": [_set_json(index) for index in listed.sets], "problems": [p.to_json() for p in problems],
+            "inside_data": listed.inside_data}
+
+
+def _same(a: Path, b: Path) -> bool:
+    """Whether two paths name the same folder, as the system compares names."""
+    return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))
+
+
+def _taken(library) -> frozenset[str]:
+    """Every code a known project uses: those listed, and those in the names of project files that cannot be read."""
+    folders = [*data_folders(library.data_dir), *read_outside(library.data_dir)]
+    return frozenset({x.project.id for x in library.listed()} | known_codes(folders))
+
+
+def _remember(library, folder: Path) -> None:
+    """Put a folder outside the data folder on the list of outside folders, so it is listed from now on."""
+    if not is_inside(library.data_dir, folder):
+        write_outside(library.data_dir, [*read_outside(library.data_dir), folder])
+
+
+def create(library, name: str, parent: Path | None = None, note: str = "", mpp: float | None = None,
+           models=()) -> str:
+    """Make a new project's folder, images/, annotations/ and project file, and return its code.
+
+    The folder is made in the data folder unless another parent folder is given, which then goes on the list
+    of outside folders. Raises ValueError for a name that cannot be a folder name or an unknown model, and
+    FileExistsError when a folder of that name, in any mix of capitals, exists already.
+    """
+    ids = known_models(models, {spec.id for spec in library.models()})  # checked before anything is made
+    code = new_code(library.clock(), _taken(library))
+    project = new_project_folder(Path(parent) if parent else library.data_dir, name, code, note=note, mpp=mpp,
+                                 models=ids)
+    _remember(library, project.folder)
+    library.forget_scan()
+    return project.id
+
+
+def _listed_at(library, folder: Path) -> Listed | None:
+    """The listed project whose folder is folder, or None."""
+    return next((x for x in library.listed() if _same(x.project.folder, folder)), None)
+
+
+def open_folder(library, folder: Path) -> str:
+    """List a project folder from anywhere and return its id.
+
+    A folder with a format 2 project file is listed as it is, a format 1 folder is moved to format 2, and a
+    folder with neither gets a format 2 file covering the whole folder, moving nothing. A folder listed already
+    is only chosen again. Raises ValueError for a path that is not a folder or is a whole drive.
+    """
+    folder = Path(folder).resolve()
+    if not folder.is_dir():
+        raise ValueError(f"{folder}: not a folder")
+    if folder.parent == folder:
+        raise ValueError("A whole drive cannot be a project. Choose a folder on it.")
+    same = _listed_at(library, folder)
+    if same is not None:
+        return same.project.id
+    if not project_files(folder):
+        code = new_code(library.clock(), _taken(library))
+        if (folder / PROJECT_FILE).exists():
+            move_project(folder, code)
+        else:
+            adopt_folder(folder, code)
+    _remember(library, folder)
+    library.forget_scan()
+    listed = _listed_at(library, folder)
+    return listed.project.id if listed else ""
+
+
+def close(library, project_id: str) -> None:
+    """Take an outside project off the list, close its files and unload the models no other project offers.
+    Nothing on disk changes. Raises HTTPException 404 for an unknown project."""
+    listed = library.listing(project_id)
+    rest = [f for f in read_outside(library.data_dir) if not _same(f, listed.project.folder)]
+    write_outside(library.data_dir, rest)
+    library.forget_scan()
+    library.release({m.id for m in listed.media})
+
+
+def save_settings(library, project_id: str, name: str, note: str, mpp: float | None, models: list[str]) -> None:
+    """Store a project's name, note, resolution and models, as Project settings shows them.
+
+    Model folders the project names by full path are kept unless their model was unticked. Raises
+    HTTPException 404 for an unknown project and ValueError for an empty name or a damaged file.
+    """
+    project = library.project(project_id)
+    name = name.strip()
+    if not name:
+        raise ValueError("Give the project a name.")
+    specs = library.models()
+    # A ticked model that the project names by a folder's path keeps that path, so the folder stays found
+    by_id = {offered(replace(project, models=(m,)), specs)[0]: m for m in project.models if is_path(m)}
+    entries = tuple(by_id.get(m, m) for m in known_models(models, {spec.id for spec in specs} | set(by_id)))
+    write_project(replace(project, name=name, note=note.strip(), mpp=mpp, models=entries))
+    library.forget_scan()
+
+
+def _covered(project: Project, path: Path) -> bool:
+    """Whether an internal images entry of the project covers a path in its folder already."""
+    target = path.resolve()
+    for entry in project.internal.images:
+        try:
+            covers = internal_path(project.folder, entry).resolve()
+        except ValueError:
+            continue  # a refused entry covers nothing
+        if target == covers or (covers.is_dir() and target.is_relative_to(covers)):
+            return True
+    return False
+
+
+def add_files(library, project_id: str, paths: list[Path]) -> Added:
+    """Add files and folders to a project's images entries; returns how many files are new, and each refused
+    path with the reason. A path inside the project folder becomes an internal entry, any other an external one."""
+    listed = library.listing(project_id)
+    project, home = listed.project, listed.project.folder.resolve()
+    refused, internal, external = [], [], []
+    for path in (Path(p) for p in paths):
+        reason = refusal(path)
+        if reason is None and path.resolve().is_relative_to(home) and _covered(project, path):
+            reason = f"{path.name}: already in the project"
+        if reason:
+            refused.append(reason)
+        elif path.resolve().is_relative_to(home):
+            internal.append(as_entry(path.resolve().relative_to(home).as_posix(), path.is_dir()))
+        else:
+            external.append(as_entry(str(path.resolve()), path.is_dir()))
+    updated = with_entries(with_entries(project, "internal", internal), "external", external)
+    if updated == project:
+        return Added(0, refused)
+    write_project(updated)
+    library.forget_scan()
+    return Added(len({m.id for m in list_media(updated)} - {m.id for m in listed.media}), refused)
+
+
+def add_model(library, project_id: str, folder: Path) -> None:
+    """Offer a model folder in a project: by id when it sits in the models folder, otherwise by its full path."""
+    project, folder = library.project(project_id), Path(folder).resolve()
+    inside = library.models_dir is not None and folder.parent == Path(library.models_dir).resolve()
+    entry = folder.name.lower() if inside else str(folder)
+    if entry not in project.models:
+        write_project(replace(project, models=(*project.models, entry)[:ENTRIES_MAX]))
+        library.forget_scan()

@@ -1,15 +1,14 @@
-"""Project files: each project is a folder that holds project.json, which names everything the project uses.
+"""Format 1 project files, kept so that Inferra can move them to format 2, and the name rules both formats share.
 
-project.json holds the project's name, a note, the resolution its pictures share, the pictures, videos,
-slides and folders it uses from elsewhere on the computer (by full path), the models it offers (by id, or
-by the full path of a model folder kept elsewhere) and the pane layout its first file opens with:
+Inferra 0.2 wrote project.json into each project folder: the project's name, a note, the resolution its
+pictures share, the pictures, videos, slides and folders it used from elsewhere (by full path), the models it
+offered (by id, or by the full path of a model folder kept elsewhere) and the pane layout:
 
     {"format": 1, "name": "Viral plaques", "note": "", "mpp": null, "files": ["D:/plates"],
      "models": ["plaque-counter"], "layout": {"panes": 1, "line_up": ["plaque-counter"]}}
 
-The files inside the project folder belong to the project without being listed. A project folder may sit
-anywhere on the computer. The open projects are listed in the data folder's hidden file .projects.json,
-so a restart opens the same ones; closing a project only takes it off that list.
+Inferra now reads project.json only to move the project to format 2 (inferra.move_v1), which keeps it as
+project.json.v1. The format 2 file is inferra.project_file.
 """
 
 from __future__ import annotations
@@ -17,17 +16,14 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from inferra.media import kind_of
 from inferra.safe_write import write_text_safely
-from inferra.sources import MediaInfo, media_id, media_in
 
 log = logging.getLogger(__name__)
 
 PROJECT_FILE = "project.json"
-OPEN_FILE = ".projects.json"  # hidden, so the data folder's scan skips it
 MARKS_FOLDER = "marks"  # inside a project folder: the marks of pictures kept elsewhere, by name and media id
 LAYOUT_FILE = "layout.json"  # where Inferra 0.1 kept a project's layout; read once, when the project moves over
 FORMAT = 1  # the version of project.json; a later Inferra that changes its fields raises it
@@ -138,64 +134,9 @@ def write_project(project: Project) -> None:
     write_text_safely(target, json.dumps(project.to_json(), indent=2))
 
 
-def project_media(project: Project) -> list[MediaInfo]:
-    """Every file a project uses: those in its folder, named from it, then those it lists, each once."""
-    found = media_in(project.folder, project.id)
-    seen = {m.id for m in found}
-    for entry in project.files:
-        path = Path(entry)
-        if path.is_file():
-            items = [MediaInfo(media_id(path), path.name, path, project.id, kind_of(path))] if kind_of(path) else []
-        elif path.is_dir():
-            items = media_in(path, project.id, prefix=f"{path.name}/")
-        else:
-            items = []  # moved or deleted since it was added
-        for item in items:
-            if item.id not in seen:
-                seen.add(item.id)
-                found.append(item)
-    return found
-
-
-def model_folders(project: Project) -> list[Path]:
-    """The model folders a project names by full path, which may sit anywhere on the computer."""
-    return [Path(m) for m in project.models if is_path(m)]
-
-
-def read_open(data_dir: Path) -> list[Path] | None:
-    """The open projects' folders, or None before Inferra first wrote the list."""
-    path = Path(data_dir) / OPEN_FILE
-    if not path.is_file():
-        return None
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        return [Path(p) for p in _strings(raw.get("open"))]
-    except (OSError, ValueError, AttributeError) as error:
-        log.warning("cannot read %s, so the projects in the data folder are opened: %s", path, error)
-        return None
-
-
-def write_open(data_dir: Path, folders: list[Path]) -> None:
-    """Store the open projects' folders, each once, in order."""
-    target = Path(data_dir) / OPEN_FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    paths = list(dict.fromkeys(str(Path(f).resolve()) for f in folders))
-    write_text_safely(target, json.dumps({"open": paths}, indent=2))
-
-
 def folders_in(data_dir: Path) -> list[Path]:
     """The project folders inside the data folder: every folder not hidden, in name order."""
     data_dir = Path(data_dir)
     if not data_dir.is_dir():
         return []
     return sorted((p for p in data_dir.iterdir() if p.is_dir() and not p.name.startswith(".")), key=lambda p: p.name.lower())
-
-
-def with_files(project: Project, paths: list[str]) -> Project:
-    """The project with more files and folders listed, each once."""
-    return replace(project, files=tuple(dict.fromkeys([*project.files, *paths]))[:ENTRIES_MAX])
-
-
-def with_models(project: Project, entries: list[str]) -> Project:
-    """The project with more models listed, each once."""
-    return replace(project, models=tuple(dict.fromkeys([*project.models, *entries]))[:ENTRIES_MAX])

@@ -1,8 +1,9 @@
 """Marks made by people, and how a model's objects compare with them.
 
-A picture's marks live in a file beside it, "<picture>.marks.json":
+A picture's marks are in a project's annotation set (inferra.annotation_sets), one "<picture stem>.marks.json"
+per picture, which names the picture it belongs to:
 
-    {"note": "Marked by A. on 3 May.", "distance": 10,
+    {"picture": "images/spots.png", "note": "Marked by A. on 3 May.", "distance": 10,
      "marks": [{"x": 120.5, "y": 88.0, "cls": "spot"}, ...]}
 
 x and y are in picture pixels. An object pairs with a mark when its centre lies within distance

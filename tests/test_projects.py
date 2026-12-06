@@ -1,29 +1,52 @@
-"""Project files: what project.json holds, how Inferra 0.1's projects move over, and adding files to a project."""
+"""Projects in the library: format 1 project.json (kept for the move), the projects listed from format 2 files,
+format 1 projects moved at start, their annotation sets, and adding files and models to a project."""
 
 import json
+from dataclasses import replace
 
 import pytest
-from PIL import Image
 
-from conftest import write_model
+import inferra.migration as migration
+from conftest import format1_project, small_picture, snapshot, write_model
+from inferra.annotation_sets import write_document
 from inferra.library import Library
-from inferra.projects import (OPEN_FILE, PROJECT_FILE, Project, project_name, read_open, read_project, with_files,
-                              write_open, write_project)
+from inferra.move_v1 import MoveFailed
+from inferra.project_file import is_code, read_project as read_v2, write_project as write_v2
+from inferra.project_list import new_project_folder
+from inferra.projects import PROJECT_FILE, Project, project_name, read_project, write_project
+from inferra.scoring import read_marks
 
 DETECTOR = "class Detector:\n    def detect(self, image):\n        return []\n"
 
 
 def picture(path, size=(20, 10)):
+    """A small white picture at path."""
+    return small_picture(path, size)
+
+
+def library(tmp_path, **options):
+    """A Library on tmp_path/data, prepared as the server prepares it at start."""
+    lib = Library(tmp_path / "data", tmp_path / "models", device="cpu", **options)
+    lib.prepare()
+    return lib
+
+
+def marks_file(path, marks, distance=10):
+    """A marks file as Inferra 0.2 wrote one beside a picture."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", size, "white").save(path)
+    body = {"note": "", "distance": distance, "marks": [{"x": x, "y": y, "cls": cls} for x, y, cls in marks]}
+    path.write_text(json.dumps(body, indent=1), encoding="utf-8")
     return path
 
 
-def library(tmp_path):
-    lib = Library(tmp_path / "data", tmp_path / "models", device="cpu")
-    lib.migrate()
-    return lib
+def raising(error):
+    """A stand-in that raises error whatever it is given."""
+    def fail(*args, **kwargs):
+        raise error
+    return fail
 
+
+# ---- Format 1 project.json, read only to move it ------------------------------------------------------
 
 def test_a_project_file_keeps_what_it_was_given(tmp_path):
     project = Project(tmp_path, "Viral plaques", note="plates", mpp=4.5, files=("D:/plates",), models=("counter",),
@@ -44,7 +67,7 @@ def test_a_damaged_project_file_is_shown_with_its_reason_and_never_overwritten(t
     project = read_project(tmp_path)
     assert "cannot be read" in project.error
     with pytest.raises(ValueError, match="Repair or delete"):
-        write_project(with_files(project, ["D:/x.png"]))
+        write_project(replace(project, files=("D:/x.png",)))
     assert (tmp_path / PROJECT_FILE).read_text() == "{not json"
 
 
@@ -57,7 +80,35 @@ def test_unusable_fields_are_dropped_when_read(tmp_path):
     assert project.models == ("counter", "C:/models/x")
 
 
-def test_inferra_0_1_projects_move_over_without_losing_anything(tmp_path):
+# ---- The library on format 2 ----------------------------------------------------------------------------
+
+def test_every_project_in_the_data_folder_is_listed_by_its_code_and_name(tmp_path):
+    data = tmp_path / "data"
+    new_project_folder(data, "Demo", "20261201a")
+    picture(data / "apples" / "a.png")  # a plain folder: adopted at start
+    lib = library(tmp_path)
+    assert [(p["name"], p["inside_data"]) for p in lib.projects()] == [("Apples", True), ("Demo", True)]
+    assert all(is_code(p["id"]) for p in lib.projects())
+    assert set(lib.projects()[0]) == {"id", "name", "note", "folder", "mpp", "files", "kinds", "models", "layout",
+                                      "error", "sets", "problems", "inside_data"}
+
+
+def test_format_1_projects_move_on_start_and_keep_their_annotations(tmp_path):
+    data = tmp_path / "data"
+    folder = format1_project(data / "inflammation", name="Inflammation")
+    picture(folder / "tile.png")
+    original = read_marks(marks_file(folder / "tile.marks.json", [(1, 2, "cell"), (5, 6, "cell")], distance=9))
+    (data / ".projects.json").write_text(json.dumps({"open": [str(folder)]}))  # a 0.2 data folder has its list
+    lib = library(tmp_path)
+    (item,) = lib.media().values()
+    assert item.name == "images/tile.png" and lib.marks(item.id) == original  # counts and scores cannot change
+    assert (folder / "project.json.v1").is_file() and not (folder / PROJECT_FILE).exists()
+    before = snapshot(data)
+    assert library(tmp_path).projects() == lib.projects()  # a second start moves nothing and writes nothing
+    assert snapshot(data) == before
+
+
+def test_inferra_0_1_projects_are_gathered_then_moved(tmp_path):
     data, models = tmp_path / "data", tmp_path / "models"
     picture(data / "inflammation" / "tile.png")
     (data / "inflammation" / "layout.json").write_text(json.dumps({"panes": 4, "line_up": ["marks", "nuclei"]}))
@@ -68,128 +119,133 @@ def test_inferra_0_1_projects_move_over_without_losing_anything(tmp_path):
     write_model(models / "nuclei", {"adapter": "detector.py:Detector", "projects": ["Inflammation"]}, DETECTOR)
     write_model(models / "anything", {"adapter": "detector.py:Detector"}, DETECTOR)
     lib = library(tmp_path)
-    listed = {p["id"]: p for p in lib.projects()}
-    assert sorted(listed) == ["demo", "inflammation", "traffic"]
-    assert listed["inflammation"]["models"] == ["nuclei", "anything"]
-    assert listed["inflammation"]["layout"] == {"panes": 4, "line_up": ["marks", "nuclei"]}
-    assert listed["inflammation"]["name"] == "Inflammation" and listed["inflammation"]["files"] == 1
-    assert listed["demo"]["models"] == ["anything", "blob-finder"]  # the example model stays in the demonstration
-    assert listed["traffic"]["files"] == 1 and read_project(data / "traffic").files == (str(elsewhere),)
+    listed = {p["name"]: p for p in lib.projects()}
+    assert sorted(listed) == ["Demo", "Inflammation", "Traffic"]
+    assert listed["Inflammation"]["models"] == ["nuclei", "anything"]
+    assert listed["Inflammation"]["layout"] == {"panes": 4, "line_up": ["marks", "nuclei"]}
+    assert listed["Inflammation"]["files"] == 1 and (data / "inflammation" / "images" / "tile.png").is_file()
+    assert listed["Demo"]["models"] == ["anything", "blob-finder"]  # the example model stays in the demonstration
+    assert listed["Traffic"]["files"] == 1 and read_v2(data / "traffic").external.images == (str(elsewhere),)
     assert (data / "inflammation" / "layout.json").is_file() and (data / ".sources.json").is_file()  # nothing deleted
-    before = (data / "inflammation" / PROJECT_FILE).read_text()
-    assert library(tmp_path).projects() == lib.projects()  # a second start writes nothing new
-    assert (data / "inflammation" / PROJECT_FILE).read_text() == before
+    assert (data / "inflammation" / "project.json.v1").is_file()
+    before = snapshot(data)
+    assert library(tmp_path).projects() == lib.projects()  # a second start gathers and moves nothing
+    assert snapshot(data) == before
 
 
-def test_only_open_projects_are_listed(tmp_path):
+def test_a_failed_move_on_start_leaves_the_project_as_it_was_and_says_why(tmp_path, monkeypatch, caplog):
     data = tmp_path / "data"
-    picture(data / "kept" / "a.png")
-    picture(data / "closed" / "b.png")
-    write_open(data, [data / "kept"])
-    lib = library(tmp_path)
-    assert [p["id"] for p in lib.projects()] == ["kept"]
-    assert [m.name for m in lib.media().values()] == ["a.png"]
+    folder = format1_project(data / "plates")
+    picture(folder / "b.png")
+    (data / ".projects.json").write_text(json.dumps({"open": [str(folder)]}))
+    before = snapshot(folder)
+    monkeypatch.setattr(migration, "move_project", raising(MoveFailed("The file b.png is in use by another program.", ())))
+    (listed,) = library(tmp_path).projects()
+    assert "in use" in listed["error"] and any("in use" in p.get("message", "") for p in listed["problems"])
+    assert snapshot(folder) == before and (folder / PROJECT_FILE).is_file() and "in use" in caplog.text
 
 
-def test_a_new_project_may_live_outside_the_data_folder(tmp_path):
+def test_missing_items_and_problems_reach_the_project_list(tmp_path):
+    data = tmp_path / "data"
+    plates = new_project_folder(data, "Plates", "20261206a", models=("plaque-counter",))
+    write_v2(replace(plates, internal=replace(plates.internal, images=("images/", "gone.png"))))
+    broken = data / "Broken"
+    broken.mkdir()
+    (broken / "project_inferra_20261206b.json").write_text("{not json", encoding="utf-8")
+    listed = {p["folder"]: p for p in library(tmp_path).projects()}
+    assert listed[str(data / "Plates")]["problems"] == [
+        {"section": "internal", "kind": "images", "path": str(data / "Plates" / "gone.png")},
+        {"section": "models", "kind": "model", "path": str(tmp_path / "models" / "plaque-counter")}]
+    (problem,) = listed[str(broken)]["problems"]
+    assert problem["section"] == "project" and "cannot be read" in problem["message"] and listed[str(broken)]["error"]
+
+
+def test_a_picture_without_its_own_resolution_takes_the_projects(tmp_path):
+    data = tmp_path / "data"
+    project = new_project_folder(data, "Cells", "20261206a", mpp=0.5)
+    picture(data / "Cells" / "images" / "tile.png")
     lib = library(tmp_path)
-    elsewhere = tmp_path / "D-drive"
-    assert lib.create_project("Plates", parent=elsewhere) == "Plates"
-    picture(elsewhere / "Plates" / "well.png")
+    (media_id,) = lib.media(project.id)
+    assert lib.source(media_id).mpp == 0.5
+
+
+def test_a_picture_shows_the_annotations_of_every_set_that_holds_it(tmp_path):
+    data = tmp_path / "data"
+    project = new_project_folder(data, "Plates", "20261206a")
+    picture(data / "Plates" / "images" / "a.png")
+    picture(data / "Plates" / "images" / "b.png")
+    lib = library(tmp_path)
+    first = lib.add_set(project.id, "Human annotations", "marks", None)
+    write_document(first, "images/a.png", {"note": "By A.", "distance": 7, "marks": [{"x": 1, "y": 2, "cls": "plaque"}]})
+    second = lib.add_set(project.id, "Second look", "csv", "D:/points.csv")
+    write_document(second, "images/a.png", {"note": "", "distance": 10, "marks": []})
     lib.forget_scan()
-    listed = {p["id"]: p for p in lib.projects()}
-    assert listed["Plates"]["folder"] == str(elsewhere / "Plates") and listed["Plates"]["files"] == 1
-    assert str((elsewhere / "Plates").resolve()) in {str(f) for f in read_open(tmp_path / "data")}
-    with pytest.raises(FileExistsError):
-        lib.create_project("plates")  # an open project has that name already
+    ids = {m.name: m.id for m in lib.media().values()}
+    shown = lib.annotations(ids["images/a.png"])
+    assert [(s["id"], s["label"], s["shape"], s["note"], len(s["marks"])) for s in shown] == [
+        (first.id, "Human annotations", "points", "By A.", 1), (second.id, "Second look", "points", "", 0)]
+    assert lib.marks(ids["images/a.png"])["distance"] == 7 and lib.marks(ids["images/a.png"], second.id)["marks"] == []
+    assert lib.is_marked(ids["images/a.png"]) and not lib.is_marked(ids["images/b.png"])
+    assert lib.annotations(ids["images/b.png"]) == [] and lib.marks(ids["images/b.png"]) is None
+    assert lib.set_for(project.id, "second LOOK").id == second.id and lib.set_for(project.id, "Nothing") is None
+    lib.update_set(project.id, replace(second.entry, classes=("plaque",)))
+    assert read_v2(data / "Plates").internal.annotations[1].classes == ("plaque",)
+    (listed,) = lib.projects()
+    assert listed["sets"][1] == {"id": second.id, "label": "Second look", "shape": "points", "format": "csv",
+                                 "section": "internal", "classes": ["plaque"]}
 
 
-def test_files_and_folders_are_added_to_a_project_once_each(tmp_path):
-    lib = library(tmp_path)
-    lib.create_project("traffic")
+def test_files_inside_the_folder_become_internal_entries_and_others_external_ones(tmp_path):
+    data = tmp_path / "data"
+    project = new_project_folder(data, "Traffic", "20261206a")
     folder = tmp_path / "shots"
     picture(folder / "a.png")
     picture(folder / "sub" / "b.jpg")
     picture(folder / ".hidden" / "c.png")
     (folder / "notes.txt").write_text("not a picture")
     single = picture(tmp_path / "single.png")
-    done = lib.add_files("traffic", [folder, single])
-    assert done.added == 3 and done.refused == []
-    assert sorted(m.name for m in lib.media("traffic").values()) == ["shots/a.png", "shots/sub/b.jpg", "single.png"]
-    assert lib.add_files("traffic", [folder]).added == 0  # added before
+    picture(data / "Traffic" / "more" / "d.png")
+    lib = library(tmp_path)
+    done = lib.add_files(project.id, [folder, single, data / "Traffic" / "more"])
+    assert done.added == 4 and done.refused == []
+    assert sorted(m.name for m in lib.media(project.id).values()) == ["more/d.png", "shots/a.png", "shots/sub/b.jpg",
+                                                                        "single.png"]
+    stored = read_v2(data / "Traffic")
+    assert stored.internal.images == ("images/", "more/")
+    assert stored.external.images == (folder.resolve().as_posix() + "/", single.resolve().as_posix())
+    assert lib.add_files(project.id, [folder]).added == 0  # added before
 
 
 def test_paths_that_cannot_be_added_are_refused_with_a_reason(tmp_path):
-    lib = library(tmp_path)
-    lib.create_project("demo")
-    inside = picture(tmp_path / "data" / "demo" / "x.png")
+    data = tmp_path / "data"
+    project = new_project_folder(data, "Demo", "20261206a")
+    covered = picture(data / "Demo" / "images" / "x.png")
     text = tmp_path / "notes.txt"
     text.write_text("no")
-    done = lib.add_files("demo", [tmp_path / "missing", text, inside])
+    lib = library(tmp_path)
+    done = lib.add_files(project.id, [tmp_path / "missing", text, covered])
     assert done.added == 0 and len(done.refused) == 3
     assert "not found" in done.refused[0] and "not a picture" in done.refused[1] and "already" in done.refused[2]
-    assert read_project(tmp_path / "data" / "demo").files == ()
+    assert read_v2(data / "Demo") == project
 
 
 def test_a_model_folder_kept_elsewhere_is_offered_by_its_project(tmp_path):
-    lib = library(tmp_path)
-    lib.create_project("plates")
-    folder = write_model(tmp_path / "far" / "Counter", {"adapter": "detector.py:Detector"}, DETECTOR)
-    lib.add_model_to("plates", folder)
-    assert read_project(tmp_path / "data" / "plates").models == (str(folder.resolve()),)
-    assert "counter" in {spec.id for spec in lib.models()}
-    assert {p["id"]: p for p in lib.projects()}["plates"]["models"] == ["counter"]
-
-
-def test_a_picture_without_its_own_resolution_takes_the_projects(tmp_path):
-    lib = library(tmp_path)
-    lib.create_project("cells")
-    folder = tmp_path / "data" / "cells"
-    write_project(Project(folder, "cells", mpp=0.5))
-    picture(folder / "tile.png")
-    lib.forget_scan()
-    (media_id,) = lib.media("cells")
-    assert lib.source(media_id).mpp == 0.5
-
-
-def test_an_unreadable_open_list_opens_the_data_folders_projects(tmp_path):
     data = tmp_path / "data"
-    picture(data / "kept" / "a.png")
-    data.joinpath(OPEN_FILE).write_text("broken")
-    assert [p["id"] for p in library(tmp_path).projects()] == ["kept"]
-
-
-def test_a_folder_from_anywhere_opens_as_a_project_and_gets_a_project_file(tmp_path):
+    project = new_project_folder(data, "plates", "20261206a")
+    folder = write_model(tmp_path / "far" / "Counter", {"adapter": "detector.py:Detector"}, DETECTOR)
     lib = library(tmp_path)
-    folder = tmp_path / "far" / "plates"
-    picture(folder / "well.png")
-    assert lib.open_project(folder) == "plates"
-    assert (folder / PROJECT_FILE).is_file() and read_project(folder).name == "Plates"
-    assert lib.open_project(folder) == "plates"  # opening it again only chooses it
-    assert [m.name for m in lib.media("plates").values()] == ["well.png"]
+    lib.add_model_to(project.id, folder)
+    assert read_v2(data / "plates").models == (str(folder.resolve()),)
+    assert "counter" in {spec.id for spec in lib.models()}
+    assert {p["id"]: p for p in lib.projects()}[project.id]["models"] == ["counter"]
 
 
-def test_a_second_open_project_of_the_same_name_or_a_drive_is_refused(tmp_path):
+def test_a_project_is_named_by_its_id_and_an_unknown_id_is_not_found(tmp_path):
+    from fastapi import HTTPException
+
+    data = tmp_path / "data"
+    project = new_project_folder(data, "Plates", "20261206a")
     lib = library(tmp_path)
-    picture(tmp_path / "one" / "plates" / "a.png")
-    picture(tmp_path / "two" / "plates" / "b.png")
-    lib.open_project(tmp_path / "one" / "plates")
-    with pytest.raises(FileExistsError, match="open already"):
-        lib.open_project(tmp_path / "two" / "plates")
-    with pytest.raises(ValueError, match="whole drive"):
-        lib.open_project(tmp_path.anchor)
-    with pytest.raises(ValueError, match="not a folder"):
-        lib.open_project(tmp_path / "missing")
-
-
-def test_closing_a_project_keeps_its_files_and_forgets_its_media(tmp_path):
-    lib = library(tmp_path)
-    folder = tmp_path / "far" / "plates"
-    picture(folder / "well.png")
-    lib.open_project(folder)
-    (media_id,) = lib.media("plates")
-    lib.source(media_id)
-    lib.close_project("plates")
-    assert [p["id"] for p in lib.projects()] == [] and lib.media() == {}
-    assert (folder / PROJECT_FILE).is_file() and (folder / "well.png").is_file()
-    assert lib.open_project(folder) == "plates"  # and it opens again as it was
+    assert lib.project(project.id).name == "Plates" and [x.project.id for x in lib.listed()] == [project.id]
+    with pytest.raises(HTTPException):
+        lib.project("20261206z")

@@ -191,7 +191,7 @@ def project_routes(library, runs) -> APIRouter:
         listed = {m.id: m for m in media}
         with_marks = {name for name, path in pending.paths.items()
                       if (item := library.media().get(media_id(path))) is not None and item.id in listed
-                      and library.marks_path(item).is_file()}
+                      and library.is_marked(item.id)}
         return {"import": pendings.keep(pending), **summary(pending.imported, with_marks)}
 
     @router.post("/api/projects")

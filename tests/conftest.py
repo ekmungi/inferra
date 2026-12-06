@@ -13,7 +13,7 @@ BASE_URL = "http://127.0.0.1:8800"  # a host the app accepts
 
 @pytest.fixture(scope="session")
 def demo_data(tmp_path_factory) -> Path:
-    """A data folder whose "demo" project holds the generated picture, its marks and the video."""
+    """A data folder whose "demo" project holds the generated picture, its annotation set and the video."""
     data = tmp_path_factory.mktemp("data")
     make_demo(data / "demo")
     return data
@@ -21,12 +21,20 @@ def demo_data(tmp_path_factory) -> Path:
 
 @pytest.fixture(scope="session")
 def demo_picture(demo_data) -> Path:
-    return demo_data / "demo" / "spots.png"
+    """The demonstration picture, in the demo project's images folder."""
+    return demo_data / "demo" / "images" / "spots.png"
 
 
 @pytest.fixture(scope="session")
 def demo_video(demo_data) -> Path:
-    return demo_data / "demo" / "moving-spots.mp4"
+    """The demonstration video, in the demo project's images folder."""
+    return demo_data / "demo" / "images" / "moving-spots.mp4"
+
+
+@pytest.fixture(scope="session")
+def demo_marks(demo_data) -> Path:
+    """The demonstration picture's file in the demo project's human annotation set."""
+    return demo_data / "demo" / "annotations" / "human" / "spots.marks.json"
 
 
 @pytest.fixture()

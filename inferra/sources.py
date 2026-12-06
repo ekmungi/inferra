@@ -95,7 +95,7 @@ def added_models(data_dir: Path) -> list[Path]:
     return [Path(p) for p in read_sources(data_dir)["models"] if (Path(p) / MODEL_FILE).is_file()]
 
 
-def refusal(path: Path, project_folder: Path) -> str | None:
+def refusal(path: Path) -> str | None:
     """Why a media path cannot be added to a project, or None when it can."""
     if not path.is_absolute():
         return f"{path}: not a full path"
@@ -103,8 +103,6 @@ def refusal(path: Path, project_folder: Path) -> str | None:
         return f"{path}: not found"
     if path.is_file() and kind_of(path) is None:
         return f"{path.name}: not a picture, slide or video Inferra can open"
-    if path.resolve().is_relative_to(Path(project_folder).resolve()):
-        return f"{path.name}: already in the project's folder"
     return None
 
 

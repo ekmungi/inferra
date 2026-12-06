@@ -2,7 +2,8 @@
 
 The window first asks for a preview: the chosen annotation files are read against the project's pictures and
 the pictures chosen beside them (inferra.annotations), and the result waits on the server under an id. When
-the project is created or saved, the window sends that id and the marks are written, one file per picture.
+the project is created or saved, the window sends that id and the marks are written into the project's
+annotation set "Human annotations" (made when it is missing), one file per picture.
 """
 
 from __future__ import annotations
@@ -10,8 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from inferra.annotations import AnnotationError, Imported, combine, read_annotations, write_marks
+from inferra.annotation_sets import DEFAULT_LABEL, write_document
+from inferra.annotations import AnnotationError, Imported, combine, read_annotations
 from inferra.media import kind_of
+from inferra.project_file import SET_FORMATS
 from inferra.sources import MediaInfo, media_id, media_in
 
 SAMPLE = 5  # names of unmatched annotations shown in the summary
@@ -63,22 +66,33 @@ def summary(imported: Imported, with_marks: set[str]) -> dict:
             "warnings": imported.warnings, "have_marks": len(with_marks & set(marked))}
 
 
+def _human_set(library, project_id: str, imported: Imported):
+    """The project's set of human annotations as it is on disk now, made when it is missing."""
+    found = library.set_for(project_id, DEFAULT_LABEL)
+    if found is not None:
+        return found
+    form = imported.format if imported.format in SET_FORMATS else "marks"
+    return library.add_set(project_id, DEFAULT_LABEL, form, None)
+
+
 def write_all(library, pending: Pending, distance: float, replace_marks: bool) -> dict:
-    """Write each picture's marks where the library keeps them; a picture that has marks there already is left
-    alone unless replace_marks. Returns how many pictures were written and skipped."""
+    """Write each picture's marks into its project's set of human annotations; a picture that has a file there
+    already is left alone unless replace_marks. Returns how many pictures were written and skipped."""
     written = skipped = 0
+    sets: dict = {}
     for name, marks in pending.imported.marked.items():
         item = library.media().get(media_id(pending.paths[name]))
         if item is None:  # a picture chosen but refused when the files were added
             skipped += 1
             continue
-        target = library.marks_path(item)
-        if target.is_file() and not replace_marks:
+        if item.project not in sets:
+            sets[item.project] = _human_set(library, item.project, pending.imported)
+        index = sets[item.project]
+        if index.file_for(item.name) is not None and not replace_marks:
             skipped += 1
             continue
         if pending.imported.format != "marks":  # a marks file keeps its own matching distance
             marks = {**marks, "distance": distance}
-        target.parent.mkdir(parents=True, exist_ok=True)
-        write_marks(marks, target)
+        write_document(index, item.name, marks)
         written += 1
     return {"written": written, "skipped": skipped}

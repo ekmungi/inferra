@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from conftest import small_picture, snapshot
-from inferra.project_file import Entries, file_name, read_project
+from conftest import format1_project, small_picture, snapshot
+from inferra.project_file import Entries, Problem, fallback_id, file_name, read_project
 from inferra.project_list import (LIST_FILE, adopt_folder, data_folders, has_list, is_inside, known_codes,
-                                  new_project_folder, read_outside, write_outside)
+                                  list_projects, new_project_folder, read_folder, read_outside, write_outside)
 
 
 def test_the_list_holds_outside_folders_and_reads_the_old_open_list(tmp_path):
@@ -106,3 +106,43 @@ def test_known_codes_come_from_the_file_names(tmp_path):
     (tmp_path / "Plain").mkdir()
     assert known_codes(data_folders(tmp_path)) == {"20261206a", "20261206b", "20261207c"}
     assert known_codes([tmp_path / "missing"]) == set()
+
+
+def test_a_folder_is_read_with_its_media_sets_and_problems(tmp_path):
+    data = tmp_path / "data"
+    project = new_project_folder(data, "Plates", "20261206a")
+    small_picture(data / "Plates" / "images" / "a.png")
+    (listed,) = list_projects(data, [], {}, {})
+    assert listed.project == project and listed.inside_data and [m.name for m in listed.media] == ["images/a.png"]
+    assert listed.sets == () and listed.problems == ()
+    assert read_folder(data / "Plates", True, None, {}) == listed
+
+
+def test_a_copied_project_keeps_its_code_in_the_first_folder_and_the_copy_is_shown_with_an_error(tmp_path):
+    import shutil
+
+    data = tmp_path / "data"
+    new_project_folder(data, "Plates", "20261206a")
+    small_picture(data / "Plates" / "images" / "a.png")
+    shutil.copytree(data / "Plates", data / "Plates copy")
+    first, copy = list_projects(data, [], {}, {})
+    assert first.project.id == "20261206a" and copy.project.id == fallback_id(data / "Plates copy")
+    assert str(data / "Plates") in copy.project.error and copy.media == () and copy.problems[0].section == "project"
+
+
+def test_a_failure_shows_the_folder_with_its_reason(tmp_path):
+    folder = format1_project(tmp_path / "far" / "plates")
+    (listed,) = list_projects(tmp_path / "data", [folder], {folder: "The file b.png is in use."}, {})
+    assert listed.project.error == "The file b.png is in use." and not listed.inside_data
+    assert listed.problems == (Problem("project", "problem", str(folder), "The file b.png is in use."),)
+
+
+def test_folders_without_a_project_file_are_left_out_or_shown_with_a_reason(tmp_path):
+    data = tmp_path / "data"
+    (data / "made-just-now").mkdir(parents=True)  # adopted at the next start
+    format1_project(data / "copied-in")  # moved at the next start
+    emptied = tmp_path / "far" / "emptied"
+    emptied.mkdir(parents=True)
+    unplugged = tmp_path / "E-drive" / "plates"
+    (listed,) = list_projects(data, [emptied, unplugged], {}, {})
+    assert listed.project.folder == emptied and "no project file" in listed.project.error

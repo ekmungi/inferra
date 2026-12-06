@@ -11,18 +11,36 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from inferra.annotation_sets import SETS_FOLDER
-from inferra.project_file import Entries, Project, code_of, project_files, write_project
+from inferra.annotation_sets import SETS_FOLDER, SetIndex, index_set, shown_sets
+from inferra.project_checks import file_problems
+from inferra.project_file import (Entries, Problem, Project, code_of, project_files, read_project, shown_with_error,
+                                  write_project)
+from inferra.project_media import list_media
 from inferra.projects import NOTE_MAX, PROJECT_FILE, check_project_name, folders_in, project_name
 from inferra.safe_write import write_text_safely
+from inferra.sources import MediaInfo
 
 log = logging.getLogger(__name__)
 
 LIST_FILE = ".projects.json"  # hidden, so the data folder's scan skips it
 IMAGES_FOLDER = "images"  # the project subfolder for pictures, slides and videos kept inside the project
+NO_PROJECT_FILE = "This folder holds no project file. Close it, or put its project file back."
+
+
+@dataclass(frozen=True)
+class Listed:
+    """A project as the list shows it: the project, whether its folder is in the data folder, its media, its
+    annotation sets as found on disk and the problems of its files."""
+
+    project: Project
+    inside_data: bool
+    media: tuple[MediaInfo, ...] = ()
+    sets: tuple[SetIndex, ...] = ()
+    problems: tuple[Problem, ...] = ()
 
 
 def _full(folder: Path) -> Path:
@@ -122,3 +140,86 @@ def adopt_folder(folder: Path, code: str) -> Project:
     project = Project(folder, code, project_name(folder.name), internal=Entries(images=("./",)))
     write_project(project)
     return project
+
+
+def _key(folder: Path) -> str:
+    """A folder as the system compares folder names: full, and in one case on Windows."""
+    return os.path.normcase(str(_full(folder)))
+
+
+def _shown(project: Project, inside_data: bool) -> Listed:
+    """A project shown with its error: nothing of it is listed but that error."""
+    return Listed(project, inside_data, problems=tuple(file_problems(project, (), ())))
+
+
+def _sets(project: Project, cache: dict) -> tuple[SetIndex, ...]:
+    """The sets the project shows, as found on disk; a set folder the disk refuses to list is left out."""
+    found = []
+    for section, entry in shown_sets(project):
+        try:
+            found.append(index_set(project, section, entry, cache))
+        except OSError as error:
+            log.warning("cannot list the annotation set %s of %s: %s", entry.path, project.folder, error)
+    return tuple(found)
+
+
+def read_folder(folder: Path, inside_data: bool, failure: str | None, cache: dict) -> Listed:
+    """A project folder as the list shows it: its media, its sets and the problems of its files.
+
+    A failure, such as a move to format 2 that did not work, shows the folder with that reason. cache is the
+    caller's {set file: (mtime_ns, size, picture)}, kept between listings. Raises FileNotFoundError when the
+    folder holds no format 2 project file.
+    """
+    folder = Path(folder)
+    if failure:
+        return _shown(shown_with_error(folder, failure), inside_data)
+    project = read_project(folder)
+    if project.error:
+        return _shown(project, inside_data)
+    media = tuple(list_media(project))
+    sets = _sets(project, cache)
+    return Listed(project, inside_data, media, sets, tuple(file_problems(project, media, sets)))
+
+
+def _reachable(folder: Path) -> bool:
+    """Whether a folder is there now; one on a drive that is not plugged in is not."""
+    try:
+        return Path(folder).is_dir()
+    except OSError:
+        return False
+
+
+def _copy_error(first: Path, code: str) -> str:
+    """Why a folder whose code another folder holds already is shown with an error."""
+    return (f"This folder holds a copy of the project in {first}, with the same code {code}. Inferra shows only "
+            "the first, so that each project keeps one id.")
+
+
+def list_projects(data_dir: Path, outside: Sequence[Path], failures: Mapping[Path, str], cache: dict) -> list[Listed]:
+    """Every project: the data folder's folders in name order, then the outside folders in the list's order.
+
+    The first folder that holds a code keeps it, and a later folder with the same code, a copy, is shown with
+    an error naming the first. An outside folder that cannot be reached is left out but stays on the list; an
+    outside folder without a project file is shown with that reason. A data folder without a format 2 file is
+    left out until the next start prepares it. failures maps folders to the reason their move failed.
+    """
+    failed = {_key(folder): reason for folder, reason in failures.items()}
+    candidates = [(folder, True) for folder in data_folders(data_dir)] + [(Path(f), False) for f in outside]
+    found, holders, seen = [], {}, set()
+    for folder, inside in candidates:
+        if _key(folder) in seen or not _reachable(folder):
+            continue
+        seen.add(_key(folder))
+        try:
+            listed = read_folder(folder, inside, failed.get(_key(folder)), cache)
+        except FileNotFoundError:
+            if inside:
+                continue
+            listed = _shown(shown_with_error(folder, NO_PROJECT_FILE), inside)
+        code = listed.project.id
+        if code in holders:
+            listed = _shown(shown_with_error(folder, _copy_error(holders[code], code)), inside)
+        elif not listed.project.error:
+            holders[code] = folder
+        found.append(listed)
+    return found

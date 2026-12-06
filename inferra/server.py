@@ -73,7 +73,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     app = FastAPI(title="Inferra", version=__version__)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     library = Library(data_dir, models_dir, device)
-    library.migrate()  # the first start of Inferra 0.2 gives each project folder its project.json
+    library.prepare()  # finish interrupted moves, move format 1 projects to format 2, adopt plain folders
     runs = RunManager()
 
     @app.middleware("http")
@@ -101,7 +101,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     @app.get("/api/media")
     def media(project: str | None = None) -> list[dict]:
         return [{"id": m.id, "name": m.name, "kind": m.kind, "project": m.project,
-                 "marked": library.marks(m.id) is not None, "case": library.case(m.id)}
+                 "marked": library.is_marked(m.id), "case": library.case(m.id)}
                 for m in library.media(project).values()]
 
     @app.get("/api/media/{media_id}")
