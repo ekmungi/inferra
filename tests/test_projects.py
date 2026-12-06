@@ -249,3 +249,28 @@ def test_a_project_is_named_by_its_id_and_an_unknown_id_is_not_found(tmp_path):
     assert lib.project(project.id).name == "Plates" and [x.project.id for x in lib.listed()] == [project.id]
     with pytest.raises(HTTPException):
         lib.project("20261206z")
+
+
+def test_two_sets_added_to_one_project_at_once_both_stay(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    import inferra.library as library_module
+
+    data = tmp_path / "data"
+    project = new_project_folder(data, "Plates", "20261206a")
+    lib = library(tmp_path)
+    real = library_module.write_project
+
+    def slow(changed):  # both requests have read the project before either writes, unless a lock keeps them apart
+        time.sleep(0.2)
+        return real(changed)
+
+    monkeypatch.setattr(library_module, "write_project", slow)
+    threads = [threading.Thread(target=lib.add_set, args=(project.id, label, "marks", None))
+               for label in ("First look", "Second look")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(s.label for s in read_v2(data / "Plates").internal.annotations) == ["First look", "Second look"]

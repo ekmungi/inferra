@@ -80,6 +80,8 @@ class Library:
         self._lock = threading.Lock()
         self._model_lock = threading.Lock()
         self._scan_lock = threading.Lock()
+        # Held from reading a project file to writing it back, so two requests at once cannot lose a change
+        self._write_lock = threading.Lock()
         self._failures: dict[Path, str] = {}  # folders that could not be prepared or opened, with the reason
         self._pictures: dict = {}  # the picture each set file names, read again only when the file changes
         self._listed: list[Listed] = []
@@ -149,15 +151,18 @@ class Library:
 
     def save_settings(self, project_id: str, name: str, note: str, mpp: float | None, models: list[str]) -> None:
         """Store a project's settings (inferra.project_actions.save_settings)."""
-        project_actions.save_settings(self, project_id, name, note, mpp, models)
+        with self._write_lock:
+            project_actions.save_settings(self, project_id, name, note, mpp, models)
 
     def add_files(self, project_id: str, paths: list[Path]) -> Added:
         """Add files and folders to a project (inferra.project_actions.add_files)."""
-        return project_actions.add_files(self, project_id, paths)
+        with self._write_lock:
+            return project_actions.add_files(self, project_id, paths)
 
     def add_model_to(self, project_id: str, folder: Path) -> None:
         """Offer a model folder in a project (inferra.project_actions.add_model)."""
-        project_actions.add_model(self, project_id, folder)
+        with self._write_lock:
+            project_actions.add_model(self, project_id, folder)
 
     def release(self, media_ids: set[str]) -> None:
         """Close these media and unload the models no listed project offers; a run using them keeps its own."""
@@ -282,17 +287,19 @@ class Library:
     def add_set(self, project_id: str, label: str, format: str, made_from) -> SetIndex:
         """Make a new internal set: its folder, and its entry in the project file. Raises ValueError for a label
         or format that cannot be one, or a project file that cannot be written."""
-        project = self.project(project_id)
-        entry = new_set(project, label, format, made_from)
-        updated = with_set(project, entry)
-        write_project(updated)
-        self.forget_scan()
+        with self._write_lock:  # the listing is scanned again after each write, so the project read here is current
+            project = self.project(project_id)
+            entry = new_set(project, label, format, made_from)
+            updated = with_set(project, entry)
+            write_project(updated)
+            self.forget_scan()
         return index_set(updated, "internal", entry, self._pictures)
 
     def update_set(self, project_id: str, entry: SetEntry) -> None:
         """Store a changed internal set entry, such as its classes, in the project file."""
-        write_project(with_set(self.project(project_id), entry))
-        self.forget_scan()
+        with self._write_lock:
+            write_project(with_set(self.project(project_id), entry))
+            self.forget_scan()
 
     # ---- Models ----------------------------------------------------------------------------------
 
