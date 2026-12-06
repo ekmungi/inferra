@@ -17,6 +17,10 @@ MAX_SIDE = 1_000_000  # pixels: a mask side beyond any picture
 MAX_WINDOW = 100_000_000  # pixels decoded for one object (100 MB); a mask spread wider is refused, not decoded
 
 
+class OverBudget(ValueError):
+    """A mask that could be decoded, but would decode more pixels than the caller has left to spend."""
+
+
 def counts_from_string(text: str) -> list[int]:
     """Run lengths from a compressed COCO string: 5 bits per character, offset by 48, with a continuation bit.
 
@@ -80,13 +84,14 @@ def _runs(segmentation: object) -> tuple[int, int, np.ndarray]:
     return height, width, np.asarray(runs, dtype=np.int64)
 
 
-def decode_rle(segmentation: object) -> tuple[np.ndarray, int, int]:
+def decode_rle(segmentation: object, allowance: int = MAX_WINDOW) -> tuple[np.ndarray, int, int]:
     """The smallest part of a run-length mask that holds every object pixel, as a boolean (rows, columns) array,
     with the column and row of its top-left pixel in the whole mask.
 
-    Only the columns the object spans are decoded, so a small object on a large picture stays quick. Raises
-    ValueError for a mask that cannot be read, one with no object pixel, and one whose object spans more than
-    MAX_WINDOW pixels of columns.
+    Only the columns the object spans are decoded, so a small object on a large picture stays quick; those
+    columns' pixels, height times columns spanned, are what decoding costs. Raises ValueError for a mask that
+    cannot be read, one with no object pixel, and one whose object spans more than MAX_WINDOW pixels of columns,
+    and OverBudget, a ValueError, for one that spans more than allowance pixels.
     """
     height, _, runs = _runs(segmentation)
     ends = np.cumsum(runs)
@@ -99,6 +104,8 @@ def decode_rle(segmentation: object) -> tuple[np.ndarray, int, int]:
     low, high = left * height, (right + 1) * height
     if high - low > MAX_WINDOW:
         raise ValueError("the mask's object is spread over too many pixels to decode")
+    if high - low > allowance:
+        raise OverBudget("the file's masks together are too large to decode")
     lengths = np.clip(ends, low, high) - np.clip(starts, low, high)  # each run's part inside those columns
     columns = np.repeat(filled, lengths).reshape((height, right - left + 1), order="F")
     rows = np.flatnonzero(columns.any(axis=1))

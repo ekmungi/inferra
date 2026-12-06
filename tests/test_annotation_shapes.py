@@ -148,6 +148,22 @@ def test_broken_rle_leaves_a_box_and_a_warning(tmp_path):
     assert any("1 object" in w and "no box or outline" in w for w in imported.warnings)
 
 
+def test_rle_masks_past_the_files_budget_keep_their_boxes_without_outlines(tmp_path):
+    side = 2048  # a picture of the budget's smallest size: 8 masks spanning all its columns fit, a 9th does not
+    corner = [0, 3, side - 3, 3, side - 3, 3, side * side - 2 * side - 4, 1]  # a 3 x 3 block and the last pixel
+    wide = {"bbox": [0, 0, side, side], "segmentation": {"size": [side, side], "counts": corner}}
+    unboxed = {"segmentation": {"size": [side, side], "counts": corner}}
+    path = coco_file(tmp_path, [wide] * 11 + [unboxed], size=(side, side))
+    imported = read_annotations(path, pictures(tmp_path, "a.png"))
+    found = marks_of(imported, "a.png")
+    assert len(found) == 11 and all((m["x"], m["y"]) == (1024.0, 1024.0) for m in found)
+    assert all("outline" in m for m in found[:8]) and not any("outline" in m for m in found[8:])
+    assert all(m["box"] == [0.0, 0.0, 2048.0, 2048.0] for m in found)
+    assert ("instances.json: 3 masks were not traced, because the file's masks together are too large to trace, "
+            "so their objects keep only their boxes") in imported.warnings
+    assert any("skipped 1 object with no box" in w for w in imported.warnings)
+
+
 @pytest.mark.parametrize("segmentation", [
     {"size": [40, 60], "counts": [1, 2]},                 # the runs do not fill the mask
     {"size": [40, 60], "counts": "abc"},                  # cut off in the middle of a number
