@@ -98,7 +98,7 @@ function runAfterStep() {
   clearTimeout(video.stepTimer);
   video.stepTimer = setTimeout(() => {
     if (!isVideo() || video.playing || state.running || !state.counted || state.stale) return;
-    const missing = shownPanes().filter((p) => p.shown !== MARKS && p.region && !p.results.has(state.frame));
+    const missing = shownPanes().filter((p) => !humanSets.isSetChoice(p.shown) && p.region && !p.results.has(state.frame));
     if (!missing.length) return;
     state.group = newGroup();
     missing.forEach((p) => runPane(p, state.counted));

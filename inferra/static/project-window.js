@@ -183,6 +183,7 @@ async function refreshProject() {
   showStatus(currentProject());
   panel.showProjects(state.projects, project);
   panel.showFiles(files, state.file ? state.file.id : null);
+  panel.showSets(currentProject(), state.file);
   panel.showModels(projectModels());
   panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
   fillPaneChoices();

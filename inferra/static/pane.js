@@ -1,7 +1,7 @@
 // One pane: its own viewer, its own choice of model, what the model found, and a results card. All panes
 // show the same file and the same video frame, move together and run on the same region. cards.js fills its card.
 
-const MARKS = "marks"; // the pane choice that shows people's marks instead of a model (inferra.plugins.RESERVED_ID)
+const MARKS = "marks"; // the choice a layout.json names for the human annotations (inferra.plugins.RESERVED_ID); sets.js names each set
 const SMALL_PICTURE = 2048; // a picture no larger than this may be enlarged further than a slide
 const SEEN_TEXT = { "seen": "Seen in training", "not seen": "Not seen in training", "may have been seen": "May have been seen" };
 const SEEN_TITLE = {
@@ -35,13 +35,13 @@ class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes}, onFrame(frame), onMove()}
+   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, setId}, onFrame(frame), onMove()}
    */
   constructor(index, host, hooks) {
     this.index = index;
     this.hooks = hooks;
-    this.wanted = null; // the choice made in this pane's list: a model id or MARKS
-    this.shown = null; // what the pane shows: the choice, or a stand-in model when the file has no marks
+    this.wanted = null; // the choice made in this pane's list: a model id or a set's choice (sets.js)
+    this.shown = null; // what the pane shows: the choice, the file's first set, or a stand-in model
     this.models = [];
     this.file = null; // the open file's details
     this.opened = null; // the id of the file open in this pane's viewer
@@ -120,16 +120,20 @@ class Pane {
 
   get model() { return this.models.find((m) => m.id === this.shown); }
 
-  /** Fill the pane's list with the marks (usable when the file has some) and the project's models. */
-  setChoices(models, marked, standIn) {
+  /**
+   * Fill the pane's list with the file's human annotation sets and the project's models. A pane that wants a
+   * set the file lacks shows the file's first set; one whose choice cannot be shown at all shows standIn.
+   */
+  setChoices(models, fileSets, standIn) {
     this.models = models;
     fillSelect(this.select, [
-      { value: MARKS, text: marked ? "Human annotations" : "Human annotations (none for this file)", disabled: !marked },
+      ...humanSets.paneOptions(fileSets),
       ...models.map((m) => ({ value: m.id, text: m.available ? m.name : `${m.name} (cannot run)`, disabled: !m.available,
         title: m.available ? m.description : m.error })),
     ]);
-    const usable = this.wanted === MARKS ? marked : models.some((m) => m.id === this.wanted && m.available);
-    this.shown = usable ? this.wanted : standIn;
+    const usable = humanSets.isSetChoice(this.wanted) ? humanSets.usableChoice(this.wanted, fileSets)
+      : models.some((m) => m.id === this.wanted && m.available) ? this.wanted : null;
+    this.shown = usable || standIn;
     this.select.value = this.shown;
   }
 
@@ -254,21 +258,19 @@ class Pane {
     const model = this.model;
     this.select.title = model ? model.description || model.name : "The human annotations of this file";
     this.showSeen();
-    if (this.shown === MARKS) marksCard(this, this.file.sets[0]);
-    else if (this.result) resultCard(this, this.result, this.scored(), { note: this.file.marks_note });
-    else if (this.range) notRunCard(this);
+    const marks = humanSets.setOfChoice(this.shown, this.file.sets);
+    if (marks) marksCard(this, marks);
+    else if (this.result) {
+      // Every set was scored, so the set chosen in the panel can change without running again
+      const set = humanSets.shownSet(this.hooks.options().setId, this.file.sets);
+      resultCard(this, this.result, humanSets.scoreFor(this.result, set), set);
+    } else if (this.range) notRunCard(this);
     else { this.layer.clear(); this.card.hidden = true; }
-  }
-
-  /** The result's comparison with the file's human annotations, as cards.js resultCard takes it, or null. */
-  scored() {
-    const r = this.result;
-    return r.score ? { score: r.score, objects: r.objects, marks: r.score.marks } : null;
   }
 
   /** The mark saying whether the pane's model saw this file in training, from its case file. */
   showSeen() {
-    const said = this.shown === MARKS ? "" : ((this.file.case.seen || {})[this.shown] || "");
+    const said = humanSets.isSetChoice(this.shown) ? "" : ((this.file.case.seen || {})[this.shown] || "");
     this.seen.hidden = !said;
     this.seen.textContent = SEEN_TEXT[said] || "";
     this.seen.className = `seen ${SEEN_CLASS[said] || ""}`;

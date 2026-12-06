@@ -24,7 +24,7 @@ function marksCard(pane, set) {
 /**
  * Draw a model's result and fill the card. scored: its comparison with a set of human annotations,
  * {score: {rows, by_class, distance}, objects, marks} with "paired" on each object and mark, or null when the
- * file has no set; set: that set, whose note the card shows.
+ * file has no set; set: that set {id, label, note}, whose note the card shows.
  */
 function resultCard(pane, result, scored, set) {
   const model = result.modelInfo;
@@ -52,8 +52,10 @@ function resultCard(pane, result, scored, set) {
   });
   const all = score.rows.find((row) => row.name === ALL_ROW);
   const extra = all.found - all.paired;
+  // Which set the counts come from, when there is a choice or the chosen set does not hold this file
+  const named = pane.file.sets.length > 1 || set.id !== options.setId ? ` The counts come from the set "${set.label}".` : "";
   const rule = `A find pairs with a human annotation within ${number(score.distance)} pixels`
-    + (score.by_class ? ", when both are the same class." : ", whatever its class.");
+    + (score.by_class ? ", when both are the same class." : ", whatever its class.") + named;
   fillCard(pane, all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
     extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
     [scoreTable(score.rows, colors, pane.hidden, toggle), make("p", "muted small", rule),

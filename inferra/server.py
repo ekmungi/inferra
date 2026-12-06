@@ -26,7 +26,7 @@ from inferra.library import Library
 from inferra.plugins import ModelSpec
 from inferra.project_routes import choose, project_routes
 from inferra.runs import RunManager
-from inferra.scoring import as_points, scored, with_old_score
+from inferra.scoring import scored
 from inferra.tiling import Cancelled
 
 log = logging.getLogger(__name__)
@@ -108,14 +108,10 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     def media_info(media_id: str) -> dict:
         source, item = library.source(media_id), library.info(media_id)
         sets = library.annotations(media_id)  # every set that holds the picture, in one answer
-        first = sets[0] if sets else None
         stat = item.path.stat()
         return {"id": media_id, "name": item.name, "kind": item.kind, "width": source.width, "height": source.height,
                 "version": f"{stat.st_size}-{int(stat.st_mtime)}",  # in frame addresses, so a replaced video is not shown from the cache
-                "frames": source.frames, "fps": source.fps, "mpp": source.mpp, "case": library.case(media_id), "sets": sets,
-                # What the page read before it knew of sets: the first set, its marks as points
-                "marks": as_points(first["marks"]) if first else [], "marks_note": first["note"] if first else "",
-                "marks_distance": first["distance"] if first else None}
+                "frames": source.frames, "fps": source.fps, "mpp": source.mpp, "case": library.case(media_id), "sets": sets}
 
     @app.get("/api/media/{media_id}/thumbnail")
     def thumbnail(media_id: str) -> Response:
@@ -188,7 +184,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         if result.get("cancelled"):
             return result
         # Scored against every set, so the page can switch sets without running again
-        compared = with_old_score(scored(result, sets, spec.classes), sets)
+        compared = scored(result, sets, spec.classes)
         return {**compared, "cancelled": False, "model": spec.id, "media": request.media}
 
     @app.post("/api/detect-range")

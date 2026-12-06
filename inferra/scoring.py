@@ -30,7 +30,6 @@ MARKS_SUFFIX = ".marks.json"
 DEFAULT_DISTANCE = 10.0  # pixels
 MAX_MARKS = 200_000
 ALL = "all"  # the row that ignores class
-SHAPE_FIELDS = ("box", "outline")  # only drawn, so the fields the page read before it knew of sets leave them out
 
 
 def read_marks_counted(path: Path) -> tuple[dict | None, int]:
@@ -142,22 +141,3 @@ def scored(result: dict, documents: Sequence[Mapping], model_classes) -> dict:
     scores = {document["id"]: _set_score(document, result["objects"], result["region"], model_classes)
               for document in documents}
     return {**result, "scores": scores}
-
-
-def as_points(marks: Sequence[Mapping]) -> list[dict]:
-    """Marks without their boxes and outlines."""
-    return [{key: value for key, value in mark.items() if key not in SHAPE_FIELDS} for mark in marks]
-
-
-def with_old_score(result: dict, documents: Sequence[Mapping]) -> dict:
-    """A scored result with the fields the page read before it knew of sets, for the first set: "score" with its
-    rows and its marks inside the region as points with "paired", and "paired" on each object. Unchanged when the
-    picture has no set."""
-    if not documents:
-        return result
-    first, marks = result["scores"][documents[0]["id"]], documents[0]["marks"]
-    in_region = as_points([marks[i] for i in first["in_region"]])
-    old = {"rows": first["rows"], "by_class": first["by_class"], "distance": first["distance"],
-           "marks": [{**mark, "paired": ok} for mark, ok in zip(in_region, first["mark_paired"])]}
-    objects = [{**item, "paired": ok} for item, ok in zip(result["objects"], first["paired"])]
-    return {**result, "objects": objects, "score": old}

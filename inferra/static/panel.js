@@ -1,6 +1,7 @@
-// The side panel: the project picker, the project's files as thumbnails (one click opens a file),
-// the display options and the class colours, which are kept in this browser. Each section below the
-// picker folds away from its heading, and the browser remembers which ones are folded.
+// The side panel: the project picker, the project's files as thumbnails (one click opens a file), its
+// human annotation sets, the display options with the set the models' panes use, and the class colours,
+// which are kept in this browser. Each section below the picker folds away from its heading, and the
+// browser remembers which ones are folded.
 
 const KIND_TAG = { video: "Video", slide: "Slide" };
 
@@ -15,6 +16,10 @@ class Panel {
     this.marks = $("show-marks");
     this.mistakes = $("only-mistakes");
     [this.marks, this.mistakes].forEach((box) => box.addEventListener("change", () => hooks.onOptions()));
+    this.setPicker = $("marks-set");
+    this.setPicker.addEventListener("change", () => this.chooseSet(this.setPicker.value));
+    this.project = null; // the open project's id, for which the chosen set is kept
+    this.setId = null; // the set the models' panes show and score against
     $("reset-colors").addEventListener("click", () => {
       resetColors();
       this.showColors(this.colorNames);
@@ -48,14 +53,52 @@ class Panel {
   /** Grey out the options about marks when the open file has none, and say why when a file is open.
    * file: the open file's details, or null when no file is open. */
   showMarksState(file) {
-    const hasMarks = !!(file && file.marks && file.marks.length);
-    [this.marks, this.mistakes].forEach((box) => { box.disabled = !hasMarks; });
+    const hasMarks = !!(file && file.sets && file.sets.length);
+    [this.marks, this.mistakes, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
     $("display-body").classList.toggle("no-marks", !hasMarks);
     $("no-marks-note").hidden = hasMarks || !file;
   }
 
-  /** The display options: whether the models' panes show the marks, and whether only mistakes. */
-  options() { return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked }; }
+  /** The display options: whether the models' panes show the marks, whether only mistakes, and the set they use. */
+  options() { return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, setId: this.setId }; }
+
+  /**
+   * The project's human annotation sets: the list, with each set's count on the open file, and the picker
+   * for the models' panes, shown when there is more than one set. The set chosen before for the project is
+   * taken again. project: the open project from /api/projects, or null; file: the open file's details, or null.
+   */
+  showSets(project, file) {
+    const sets = (project && project.sets) || [];
+    this.project = project && project.id ? project.id : null;
+    this.setId = humanSets.chosenSet(this.project, sets, humanSets.readStore(localStorage.getItem(humanSets.STORE)));
+    this.setPicker.replaceChildren(...sets.map((s) => {
+      const option = make("option", "", s.label);
+      option.value = s.id;
+      return option;
+    }));
+    this.setPicker.value = this.setId || "";
+    $("marks-set-row").hidden = sets.length < 2;
+    $("set-count").textContent = number(sets.length);
+    const counted = file && file.kind !== "video"; // a video has no annotation sets
+    const items = sets.map((s) => {
+      const held = counted ? file.sets.find((f) => f.id === s.id) : null;
+      const item = make("li", "set");
+      item.append(make("span", "set-name", s.label), make("span", "set-line small muted", humanSets.setLine(s, counted ? (held ? held.marks.length : 0) : null)));
+      return item;
+    });
+    $("set-list").replaceChildren(...(items.length ? items
+      : [make("li", "small muted", "This project has no human annotations yet. Add them in Project settings, part 2.")]));
+  }
+
+  /** Use another set on the models' panes, keep the choice for the project, and redraw. */
+  chooseSet(id) {
+    this.setId = id;
+    if (this.project) {
+      const kept = humanSets.remember(humanSets.readStore(localStorage.getItem(humanSets.STORE)), this.project, id);
+      localStorage.setItem(humanSets.STORE, JSON.stringify(kept));
+    }
+    this.hooks.onOptions();
+  }
 
   /** The projects in the picker, the open one chosen. A picker holds any number of names of any length in one line. */
   showProjects(projects, active) {

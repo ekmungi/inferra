@@ -70,7 +70,7 @@ def test_a_picture_has_tiles_and_a_video_has_frames(client):
     assert client.get(f"/api/media/{video}/frames/999.jpg").status_code == 404
     assert client.get(f"/api/media/{picture}/frames/0.jpg").status_code == 404
     info = client.get(f"/api/media/{video}").json()
-    assert (info["frames"], info["width"], info["marks"]) == (150, 640, [])
+    assert (info["frames"], info["width"], info["sets"]) == (150, 640, [])
     assert client.get(f"/api/media/{picture}/thumbnail").headers["content-type"] == "image/jpeg"
     assert client.get("/api/media/nosuchfile").status_code == 404
 

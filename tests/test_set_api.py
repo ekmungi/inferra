@@ -58,9 +58,8 @@ def test_a_picture_with_two_sets_returns_both_with_their_shapes(two_sets):
     assert len(first["marks"]) == 160 and len(second["marks"]) == 80
     assert second["marks"][0]["outline"] == two_sets["second"][0]["outline"]
     assert (second["note"], second["distance"]) == ("Counted again.", 12)
-    # The fields the page read before it knew of sets: the first set's, as points
-    assert (info["marks_note"], info["marks_distance"]) == (first["note"], first["distance"])
-    assert info["marks"] == [{k: v for k, v in m.items() if k not in ("box", "outline")} for m in first["marks"]]
+    # The fields the page read before it knew of sets are gone: every set comes in "sets"
+    assert not {"marks", "marks_note", "marks_distance"} & set(info)
 
 
 def test_a_run_is_scored_against_every_set_of_the_picture(two_sets):
@@ -76,15 +75,14 @@ def test_a_run_is_scored_against_every_set_of_the_picture(two_sets):
         assert len(compared["paired"]) == len(result["objects"]) and len(compared["mark_paired"]) == len(compared["in_region"])
     assert first["in_region"] == list(range(160)) and second["distance"] == 12
     assert sum(second["paired"]) == sum(second["mark_paired"]) <= 80
-    # The fields the page read before it knew of sets: the first set's
-    assert result["score"]["rows"] == first["rows"] and [o["paired"] for o in result["objects"]] == first["paired"]
-    assert not any("outline" in m for m in result["score"]["marks"])
+    # The fields the page read before it knew of sets are gone: every comparison comes in "scores"
+    assert "score" not in result and not any("paired" in o for o in result["objects"])
 
 
 def test_a_video_has_no_sets(client):
     video = next(m["id"] for m in client.get("/api/media").json() if m["kind"] == "video")
     info = client.get(f"/api/media/{video}").json()
-    assert info["sets"] == [] and info["marks"] == []
+    assert info["sets"] == [] and "marks" not in info
     result = client.post("/api/detect", json={"media": video, "model": "blob-finder", "x": 0, "y": 0, "w": 640, "h": 480}).json()
     assert result["scores"] == {} and "score" not in result
 

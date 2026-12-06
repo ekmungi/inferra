@@ -202,8 +202,16 @@ label.block-title { display: flex; align-items: center; gap: 8px; padding: 4px 2
 /* A file with people's marks carries a small white ring, the same sign as in the legend. */
 .thumb-marked { position: absolute; top: 5px; left: 5px; width: 11px; height: 11px; border-radius: 50%;
   border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(0, 0, 0, 0.5); }
+/* One row per human annotation set: its name, then its shape, origin and count on the open picture. */
+.set-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.set-list li.set { display: flex; flex-direction: column; gap: 1px; padding-left: 4px; }
+.set-name { font-size: 13px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .display { gap: 8px; }
 .display label { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+/* The set the models' panes use sits under the box that shows the human annotations on them. */
+.display .set-row { display: flex; align-items: center; gap: 9px; margin-left: 24px; }
+.display .set-row label { cursor: default; }
+.display .set-row select { flex: 1; min-width: 0; }
 .colors td { padding: 3px 4px; }
 th.pick, td.pick { width: 46px; text-align: center; }
 input[type="color"] { width: 32px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
