@@ -19,6 +19,7 @@ from pathlib import Path
 
 from inferra.media import SUFFIXES, kind_of
 from inferra.plugins import MODEL_FILE, read_spec
+from inferra.safe_write import write_text_safely
 
 log = logging.getLogger(__name__)
 
@@ -75,9 +76,7 @@ def read_sources(data_dir: Path) -> dict:
 
 def _write_sources(data_dir: Path, sources: dict) -> None:
     target = Path(data_dir) / SOURCES_FILE
-    partial = target.with_name(SOURCES_FILE + ".part")
-    partial.write_text(json.dumps(sources, indent=2), encoding="utf-8")
-    partial.replace(target)  # a reader never sees half a file
+    write_text_safely(target, json.dumps(sources, indent=2))  # a reader never sees half a file
 
 
 def media_in(folder: Path, project: str, prefix: str = "") -> list[MediaInfo]:
@@ -96,7 +95,7 @@ def added_models(data_dir: Path) -> list[Path]:
     return [Path(p) for p in read_sources(data_dir)["models"] if (Path(p) / MODEL_FILE).is_file()]
 
 
-def refusal(path: Path, project_folder: Path) -> str | None:
+def refusal(path: Path) -> str | None:
     """Why a media path cannot be added to a project, or None when it can."""
     if not path.is_absolute():
         return f"{path}: not a full path"
@@ -104,8 +103,6 @@ def refusal(path: Path, project_folder: Path) -> str | None:
         return f"{path}: not found"
     if path.is_file() and kind_of(path) is None:
         return f"{path.name}: not a picture, slide or video Inferra can open"
-    if path.resolve().is_relative_to(Path(project_folder).resolve()):
-        return f"{path.name}: already in the project's folder"
     return None
 
 

@@ -2,12 +2,14 @@
 
 import dataclasses
 import json
+from datetime import date
 
 import numpy as np
 
 from inferra.detection import detect_region
 from inferra.media import open_media
 from inferra.plugins import list_models, load_detector
+from inferra.project_file import is_code, project_files, read_project
 from inferra.samples import make_demo
 from inferra.scoring import score
 
@@ -17,18 +19,34 @@ def example():
     return spec, load_detector(spec, "cpu")
 
 
-def test_the_demonstration_files_are_the_same_every_time(tmp_path, demo_data):
+def test_the_demonstration_files_are_the_same_every_time(tmp_path, demo_marks):
     made = make_demo(tmp_path / "again")
     assert [p.name for p in made] == ["spots.png", "moving-spots.mp4"]
-    first = json.loads((demo_data / "demo" / "spots.marks.json").read_text())
-    again = json.loads((tmp_path / "again" / "spots.marks.json").read_text())
+    first = json.loads(demo_marks.read_text())
+    again = json.loads((tmp_path / "again" / "annotations" / "human" / "spots.marks.json").read_text())
     assert first == again and len(first["marks"]) == 160
+    assert first["picture"] == "images/spots.png"
 
 
-def test_the_spot_finder_finds_almost_every_marked_spot_and_nothing_else(demo_picture):
+def test_the_demo_is_a_format_2_project_with_one_human_set(demo_data):
+    project = read_project(demo_data / "demo")
+    assert project.name == "Demo" and is_code(project.id) and project.models == ("blob-finder",)
+    assert project.internal.images == ("images/",)
+    (human,) = project.internal.annotations
+    assert (human.path, human.label, human.classes) == ("annotations/human/", "Human annotations", ("dark spot", "light spot"))
+
+
+def test_the_demo_made_again_in_its_folder_keeps_its_code(tmp_path):
+    make_demo(tmp_path / "demo", day=date(2026, 12, 6))
+    assert read_project(tmp_path / "demo").id == "20261206a"
+    make_demo(tmp_path / "demo", day=date(2026, 12, 7))
+    assert [p.name for p in project_files(tmp_path / "demo")] == ["project_inferra_20261206a.json"]
+
+
+def test_the_spot_finder_finds_almost_every_marked_spot_and_nothing_else(demo_picture, demo_marks):
     spec, detector = example()
     source = open_media(demo_picture)
-    marks = json.loads(demo_picture.with_name("spots.marks.json").read_text())
+    marks = json.loads(demo_marks.read_text())
     found = detect_region(source, detector, spec, 0, 0, source.width, source.height)
     result = score(marks["marks"], found["objects"], spec.classes, marks["distance"])
     every = result["rows"][-1]

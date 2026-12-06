@@ -51,3 +51,12 @@ def test_a_marks_file_drops_bad_entries_and_keeps_a_sane_distance(tmp_path):
     assert marks["marks"] == [{"x": 1.0, "y": 2.0, "cls": "a"}, {"x": 5.0, "y": 6.0, "cls": "object"}]
     path.write_text("[1, 2]")
     assert read_marks(path) is None
+
+
+def test_a_mark_whose_centre_is_not_a_finite_number_is_dropped(tmp_path):
+    # such a mark used to be kept, and then pairing failed on it, so dropping it changes no score that worked
+    path = tmp_path / "a.marks.json"
+    path.write_text('{"marks": [{"x": NaN, "y": 1}, {"x": Infinity, "y": 2}, {"x": 3, "y": 4}]}')
+    marks = read_marks(path)["marks"]
+    assert marks == [{"x": 3.0, "y": 4.0, "cls": "object"}]
+    assert score(marks, [mark(3, 4, "object")], ["object"], 5)["rows"][0]["paired"] == 1

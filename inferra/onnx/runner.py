@@ -104,7 +104,8 @@ class OnnxModel:
         log.info("ONNX model %s runs on %s", folder.name, self.session.get_providers()[0])
 
     def detect(self, image: np.ndarray, cancel: Callable[[], bool] | None = None) -> list[dict]:
-        """The objects in an RGB picture, {"x", "y", "cls", "score"} and for pieces "box", in the picture's pixels.
+        """The objects in an RGB picture, {"x", "y", "cls", "score"} and for pieces "box" and "outline", in the
+        picture's pixels.
 
         cancel is called before each patch and raises Cancelled when it returns True; when it also has
         progress(done, total), that is called after each patch.

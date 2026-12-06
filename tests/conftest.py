@@ -13,7 +13,7 @@ BASE_URL = "http://127.0.0.1:8800"  # a host the app accepts
 
 @pytest.fixture(scope="session")
 def demo_data(tmp_path_factory) -> Path:
-    """A data folder whose "demo" project holds the generated picture, its marks and the video."""
+    """A data folder whose "demo" project holds the generated picture, its annotation set and the video."""
     data = tmp_path_factory.mktemp("data")
     make_demo(data / "demo")
     return data
@@ -21,18 +21,56 @@ def demo_data(tmp_path_factory) -> Path:
 
 @pytest.fixture(scope="session")
 def demo_picture(demo_data) -> Path:
-    return demo_data / "demo" / "spots.png"
+    """The demonstration picture, in the demo project's images folder."""
+    return demo_data / "demo" / "images" / "spots.png"
 
 
 @pytest.fixture(scope="session")
 def demo_video(demo_data) -> Path:
-    return demo_data / "demo" / "moving-spots.mp4"
+    """The demonstration video, in the demo project's images folder."""
+    return demo_data / "demo" / "images" / "moving-spots.mp4"
+
+
+@pytest.fixture(scope="session")
+def demo_marks(demo_data) -> Path:
+    """The demonstration picture's file in the demo project's human annotation set."""
+    return demo_data / "demo" / "annotations" / "human" / "spots.marks.json"
 
 
 @pytest.fixture()
 def client(demo_data, tmp_path) -> TestClient:
     """The app on the demonstration files, with an empty models folder: only the example model is listed."""
     return TestClient(create_app(demo_data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+
+
+def small_picture(path: Path, size: tuple[int, int] = (20, 10)) -> Path:
+    """Write a small white picture at path, making its folders, and return the path."""
+    from PIL import Image
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, "white").save(path)
+    return path
+
+
+def snapshot(folder: Path) -> dict[str, bytes]:
+    """Everything under a folder: each file's relative POSIX path with its bytes, and each folder as "<dir>/": b""."""
+    found = {}
+    for path in sorted(Path(folder).rglob("*")):
+        relative = path.relative_to(folder).as_posix()
+        found[relative + "/" if path.is_dir() else relative] = b"" if path.is_dir() else path.read_bytes()
+    return found
+
+
+def format1_project(folder: Path, files=(), models=(), layout: dict | None = None, name: str = "", note: str = "",
+                    mpp: float | None = None) -> Path:
+    """Make a folder holding a format 1 project.json, written by Inferra's format 1 code, and return the folder."""
+    from inferra.projects import Project, project_name, write_project
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    write_project(Project(folder, name or project_name(folder.name), note=note, mpp=mpp, files=tuple(files),
+                          models=tuple(models), layout=dict(layout or {})))
+    return folder
 
 
 def write_model(folder: Path, card: dict, code: str | None = None) -> Path:

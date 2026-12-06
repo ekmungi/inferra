@@ -1,6 +1,6 @@
 // The page's layout and choices: projects and files, and one, two or four panes that move together.
-// region.js draws and edits the region, video.js plays and steps a video, and runs.js runs the models
-// and starts the page.
+// status.js fills the status bar, split.js shows and links the panes, region.js draws and edits the region,
+// video.js plays and steps a video, and runs.js runs the models and starts the page.
 
 const REMEMBER = { project: "inferra.project", file: "inferra.file", layout: "inferra.layout" }; // kept between visits
 const LAYOUTS = [1, 2, 4];
@@ -43,7 +43,8 @@ function setModels(models) {
 const currentProject = () => state.projects.find((u) => u.id === state.project) || {};
 /** The models the open project offers, in the order its project file lists them. */
 const projectModels = () => [].concat(currentProject().models || []).map((id) => state.models[id]).filter(Boolean);
-const fileMarked = () => !!(state.file && state.file.marks.length);
+/** The open file's human annotation sets, in the project's order: none for a video or when no file is open. */
+const fileSets = () => (state.file ? state.file.sets : []);
 const projectLayout = () => currentProject().layout || {};
 
 /** A model for a pane whose choice cannot be shown: the first runnable model no other pane shows. */
@@ -52,17 +53,23 @@ function standIn(pane, models) {
   return (models.find((m) => m.available && !taken.has(m.id)) || models.find((m) => m.available) || { id: "" }).id;
 }
 
-/** The line-up a file opens with: the project's layout.json, then the marks, then the runnable models. */
+/**
+ * The line-up a file opens with: the project's layout.json, then the file's first human annotation set, then
+ * the runnable models. The human annotations a layout.json names are the file's first set.
+ */
 function lineUp() {
   const models = projectModels();
-  const named = (projectLayout().line_up || []).filter((id) => id === MARKS || models.some((m) => m.id === id));
-  return unique([...named, ...(fileMarked() ? [MARKS] : []), ...models.filter((m) => m.available).map((m) => m.id)]);
+  const first = fileSets()[0];
+  const marks = first ? humanSets.choiceOf(first.id) : MARKS;
+  const named = (projectLayout().line_up || []).filter((id) => id === MARKS || models.some((m) => m.id === id))
+    .map((id) => (id === MARKS ? marks : id));
+  return unique([...named, ...(first ? [marks] : []), ...models.filter((m) => m.available).map((m) => m.id)]);
 }
 
 /** Give every pane its list and its shown choice for the open file. */
 function fillPaneChoices() {
   const models = projectModels();
-  panes.forEach((p) => p.setChoices(models, fileMarked(), standIn(p, models)));
+  panes.forEach((p) => p.setChoices(models, fileSets(), standIn(p, models)));
 }
 
 /**
@@ -93,8 +100,10 @@ async function openProject(id) {
   if (seq !== state.projectSeq) return;
   state.project = id;
   state.lineUpFor = null; // the project's first file sets up the panes
+  showStatus(currentProject());
   state.files = files;
   localStorage.setItem(REMEMBER.project, id);
+  panel.showSets(currentProject(), null);
   panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
   panel.showModels(projectModels());
   panel.showFiles(files, null);
@@ -125,7 +134,9 @@ async function add(kind) {
     const [models, projects] = await Promise.all([api("/api/models"), api("/api/projects")]);
     setModels(models);
     state.projects = projects;
+    showStatus(currentProject());
     panel.showProjects(projects, state.project);
+    panel.showSets(currentProject(), state.file);
     panel.showModels(projectModels());
     panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
     fillPaneChoices();
@@ -135,6 +146,7 @@ async function add(kind) {
   }
   const [files, projects] = await Promise.all([api(`/api/media?project=${encodeURIComponent(project)}`), api("/api/projects")]);
   state.projects = projects;
+  showStatus(currentProject());
   if (project !== state.project) return; // another project was opened meanwhile
   state.files = files;
   panel.showFiles(files, state.file ? state.file.id : null);
@@ -159,7 +171,8 @@ async function openFolder() {
   setNotice(`Project "${projectName(result.id)}" is open.`);
 }
 
-/** Close the open project: it leaves the picker, and the next project opens. Nothing on disk changes. */
+/** Close the open project, which is outside the data folder: it leaves the picker, and the next project opens.
+ * Nothing on disk changes. A project in the data folder is always listed, so the menu does not offer this. */
 async function closeProject() {
   $("new-project").open = false;
   const id = state.project;
@@ -167,9 +180,10 @@ async function closeProject() {
   const name = projectName(id);
   await api("/api/projects/close", { project: id });
   state.projects = await api("/api/projects");
-  setNotice(`Project "${name}" is closed. Open it again with the folder button.`);
   if (state.projects.length) await openProject(state.projects[0].id);
   else showNoProject();
+  // Said after the next project opens, because opening its file clears the notice
+  setNotice(`Project "${name}" is no longer listed. Its folder is unchanged; open the folder again to list it.`);
 }
 
 /** Show that no project is open, with how to open or make one. */
@@ -180,8 +194,10 @@ function showNoProject() {
   localStorage.removeItem(REMEMBER.project);
   panel.showProjects([], null);
   panel.showFiles([], null);
+  panel.showSets(null, null);
   panel.showModels([]);
   panel.showColors([]);
+  showStatus(null);
   closeFile();
   setNotice("No project is open. Use the folder button to make a new project or open a project folder.");
 }
@@ -201,6 +217,7 @@ function closeFile() {
   state.counted = null;
   state.file = null;
   panel.showMarksState(null);
+  panel.showSets(currentProject(), null);
   state.frame = 0;
   panes.forEach((p) => p.close());
   applyLayout();
@@ -229,6 +246,7 @@ async function openFile(id) {
   state.counted = null;
   state.file = file;
   panel.showMarksState(file);
+  panel.showSets(currentProject(), file);
   localStorage.setItem(REMEMBER.file, id);
   panel.markFile(id);
   const saved = state.cases.get(id);
@@ -257,7 +275,7 @@ function modelChosen(pane, id) {
   pane.shown = id;
   pane.forget();
   pane.region = state.counted;
-  if (id === MARKS) pane.render();
+  if (humanSets.isSetChoice(id)) pane.render();
   else if (state.counted) runPane(pane, state.counted);
 }
 
@@ -293,73 +311,4 @@ function restoreCase(saved) {
   panes.forEach((p, i) => p.restore(saved.panes[i]));
   setStale(!!saved.stale);
   updateHint();
-}
-
-// ---- Split view: layout and linked pan and zoom -----------------------------------------------
-
-/** Show count panes; chosen says the count came from your click, so later files keep it. */
-function setLayout(count, chosen) {
-  const before = state.layout;
-  state.layout = count;
-  if (chosen) {
-    state.layoutChosen = true;
-    localStorage.setItem(REMEMBER.layout, String(count));
-  }
-  $("panes").dataset.count = String(count);
-  panes.forEach((p, i) => { p.el.hidden = i >= count; });
-  document.querySelectorAll("#layout button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.count) === count)));
-  fillPaneChoices();
-  // A pane that comes into view shows the frame the others show
-  if (state.file && state.file.kind === "video") panes.slice(before, count).forEach((p) => { if (p.frame !== state.frame) p.showFrame(state.frame); });
-  redrawAll();
-  requestAnimationFrame(() => follow(leadPane()));
-}
-
-let following = false; // set while the other panes copy the leader's view, so they do not lead in turn
-let followPending = false;
-/** Line the panes up with the leader at the next frame, once for any number of calls. */
-function followSoon() {
-  if (followPending) return;
-  followPending = true;
-  requestAnimationFrame(() => { followPending = false; follow(leadPane()); });
-}
-
-/**
- * Give every shown pane the leader's zoom and centre; all panes are the same size, so equal zoom is equal
- * scale. A pane still opening another file is left alone: it takes the view once it has opened.
- */
-function follow(leader, immediately = true) {
-  if (following || !itemOf(leader.viewer) || !leader.ready) return;
-  following = true;
-  const zoom = leader.viewer.viewport.getZoom(), centre = leader.viewer.viewport.getCenter();
-  shownPanes().forEach((p) => {
-    if (p === leader || !itemOf(p.viewer) || p.ready !== leader.ready) return;
-    p.viewer.viewport.zoomTo(zoom, null, immediately);
-    p.viewer.viewport.panTo(centre, immediately);
-  });
-  following = false;
-}
-
-/** Connect a pane's viewer: it leads the others while the pointer is on it, and it shows and edits the region. */
-function wirePane(pane) {
-  const viewer = pane.viewer;
-  ["pointerenter", "pointerdown", "wheel", "focusin"].forEach((e) => pane.view.addEventListener(e, () => { state.leader = pane; }, { passive: true }));
-  const lead = (e) => { if (state.leader === pane) follow(pane, !!e.immediately); };
-  viewer.addHandler("zoom", lead);
-  viewer.addHandler("pan", lead);
-  viewer.addHandler("resize", followSoon); // a pane resized after it took the view keeps the leader's scale
-  viewer.addHandler("open", () => {
-    pane.ready = pane.opened;
-    drawOutline(); // opening a file removes the overlays, so the region is drawn again
-    joinView(pane);
-  });
-  wireRegion(pane);
-}
-
-/** A pane that has just opened the file takes the leading pane's view, or leads when it is the first one open. */
-function joinView(pane) {
-  const lead = leadPane();
-  if (lead === pane || lead.ready !== pane.ready || !itemOf(lead.viewer)) { follow(pane); return; }
-  pane.viewer.viewport.zoomTo(lead.viewer.viewport.getZoom(), null, true);
-  pane.viewer.viewport.panTo(lead.viewer.viewport.getCenter(), true);
 }

@@ -1,13 +1,16 @@
 """Marks made by people, and how a model's objects compare with them.
 
-A picture's marks live in a file beside it, "<picture>.marks.json":
+A picture's marks are in a project's annotation set (inferra.annotation_sets), one "<picture stem>.marks.json"
+per picture, which names the picture it belongs to:
 
-    {"note": "Marked by A. on 3 May.", "distance": 10,
+    {"picture": "images/spots.png", "note": "Marked by A. on 3 May.", "distance": 10,
      "marks": [{"x": 120.5, "y": 88.0, "cls": "spot"}, ...]}
 
-x and y are in picture pixels. An object pairs with a mark when its centre lies within distance
-pixels of it, one object to one mark, closest pairs first; when the model knows every class the marks
-use, an object pairs only with a mark of its own class.
+x and y are in picture pixels. A mark may also hold a "box" and an "outline" (inferra.objects), which are
+drawn and never change how it pairs. An object pairs with a mark when its centre lies within distance pixels
+of it, one object to one mark, closest pairs first; when the model knows every class the marks use, an object
+pairs only with a mark of its own class. A picture may be annotated in several sets, and a run is compared with
+each of them (scored).
 """
 
 from __future__ import annotations
@@ -16,7 +19,10 @@ import json
 import logging
 import math
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+
+from inferra.objects import clean_object
 
 log = logging.getLogger(__name__)
 
@@ -26,25 +32,36 @@ MAX_MARKS = 200_000
 ALL = "all"  # the row that ignores class
 
 
-def read_marks(path: Path) -> dict | None:
-    """A marks file as {"note", "distance", "marks"}, or None when it cannot be read; bad entries are dropped."""
+def read_marks_counted(path: Path) -> tuple[dict | None, int]:
+    """A marks file as {"note", "distance", "marks"}, and how many boxes and outlines in it could not be read.
+
+    (None, 0) when the file cannot be read. An entry without a finite centre is dropped; an entry whose box or
+    outline is malformed keeps its centre and class without it (inferra.objects.clean_object). At most MAX_MARKS
+    entries are read.
+    """
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         log.warning("ignoring the marks in %s: %s", path, error)
-        return None
+        return None, 0
     if not isinstance(raw, dict) or not isinstance(raw.get("marks"), list):
         log.warning("ignoring the marks in %s: it needs a list called marks", path)
-        return None
-    marks = []
+        return None, 0
+    marks, unread = [], 0
     for entry in raw["marks"][:MAX_MARKS]:
-        try:
-            marks.append({"x": float(entry["x"]), "y": float(entry["y"]), "cls": str(entry.get("cls", "object"))[:80]})
-        except (KeyError, TypeError, ValueError):
-            continue
+        item, dropped = clean_object(entry)
+        if item is not None:
+            marks.append(item)
+            unread += dropped
     distance = raw.get("distance", DEFAULT_DISTANCE)
     distance = float(distance) if isinstance(distance, (int, float)) and distance > 0 else DEFAULT_DISTANCE
-    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks}
+    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks}, unread
+
+
+def read_marks(path: Path) -> dict | None:
+    """A marks file as {"note", "distance", "marks"}, or None when it cannot be read; bad entries and shapes are
+    dropped (read_marks_counted counts the shapes)."""
+    return read_marks_counted(path)[0]
 
 
 def inside(item: dict, region: list | tuple) -> bool:
@@ -101,3 +118,26 @@ def score(marks: list[dict], objects: list[dict], model_classes, distance: float
                              sum(ok for m, ok in zip(marks, mark_ok) if m["cls"] == name)))
     rows.append(_row(ALL, len(marks), len(objects), sum(mark_ok)))
     return {"rows": rows, "by_class": by_class, "distance": distance, "mark_paired": mark_ok, "object_paired": object_ok}
+
+
+def _set_score(document: Mapping, objects: list[dict], region: list | tuple, model_classes) -> dict:
+    """One set's comparison with a run: its rows, and its marks inside the region named by their indexes."""
+    marks = document["marks"]
+    in_region = [i for i, mark in enumerate(marks) if inside(mark, region)]
+    compared = score([marks[i] for i in in_region], objects, model_classes, document["distance"])
+    return {"rows": compared["rows"], "by_class": compared["by_class"], "distance": compared["distance"],
+            "in_region": in_region, "mark_paired": compared["mark_paired"], "paired": compared["object_paired"]}
+
+
+def scored(result: dict, documents: Sequence[Mapping], model_classes) -> dict:
+    """A run's result with "scores": its comparison with every annotation set of the picture, by set id.
+
+    documents are the picture's sets as inferra.library.Library.annotations gives them. Each set's comparison is
+    {"rows", "by_class", "distance", "in_region", "mark_paired", "paired"}: in_region holds the indexes, into that
+    set's marks, of the marks inside the run's region, mark_paired whether each of those paired, and paired whether
+    each of the run's objects did. Indexes rather than copies, so the marks' outlines are not sent a second time.
+    The result is not changed.
+    """
+    scores = {document["id"]: _set_score(document, result["objects"], result["region"], model_classes)
+              for document in documents}
+    return {**result, "scores": scores}

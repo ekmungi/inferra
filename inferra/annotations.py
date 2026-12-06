@@ -1,9 +1,10 @@
-"""Turn other tools' annotation files into Inferra's marks, one point per object.
+"""Turn other tools' annotation files into Inferra's marks: one object per annotated object, at its centre, with
+the box and the outline the file gives it (see inferra.objects).
 
 Reads Inferra's own .marks.json files, CSV files of points, COCO JSON, QuPath GeoJSON and instance
 mask pictures (the readers are in inferra.annotation_formats). Nothing is written while reading:
 read_annotations says what it found, and write_marks saves one picture's marks when the caller asks.
-x and y are full-resolution pixels from the picture's top-left corner.
+x and y are full-resolution pixels from the picture's top-left corner; only the centre is matched and scored.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from inferra.annotation_formats.common import AnnotationError, Entry, counted
 from inferra.annotation_formats.detect import detect_format, folder_files
 from inferra.annotation_formats.matching import PictureIndex, picture_size
 from inferra.media import kind_of
+from inferra.safe_write import write_text_safely
 from inferra.scoring import DEFAULT_DISTANCE, MAX_MARKS
 
 __all__ = ["AnnotationError", "Imported", "combine", "detect_format", "read_annotations", "write_marks"]
@@ -249,9 +251,4 @@ def write_marks(marks: Mapping, target: Path) -> None:
         text = json.dumps(dict(marks), indent=1, allow_nan=False)
     except (TypeError, ValueError) as error:
         raise AnnotationError(f"{target.name}: these marks cannot be written: {error}") from None
-    partial = target.with_name(target.name + ".part")
-    try:
-        partial.write_text(text, encoding="utf-8")
-        partial.replace(target)
-    finally:
-        partial.unlink(missing_ok=True)
+    write_text_safely(target, text)

@@ -1,9 +1,8 @@
 // One pane: its own viewer, its own choice of model, what the model found, and a results card. All panes
-// show the same file and the same video frame, move together and run on the same region.
+// show the same file and the same video frame, move together and run on the same region. cards.js fills its card.
 
-const MARKS = "marks"; // the pane choice that shows people's marks instead of a model (inferra.plugins.RESERVED_ID)
+const MARKS = "marks"; // the choice a layout.json names for the human annotations (inferra.plugins.RESERVED_ID); sets.js names each set
 const SMALL_PICTURE = 2048; // a picture no larger than this may be enlarged further than a slide
-const SPARK = { width: 220, height: 34 };
 const SEEN_TEXT = { "seen": "Seen in training", "not seen": "Not seen in training", "may have been seen": "May have been seen" };
 const SEEN_TITLE = {
   "seen": "This model learned from this file, so its results here are not a fair test.",
@@ -21,9 +20,6 @@ const PANE_TOOLS = [
     '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>'],
 ];
 const frameUrl = (file, frame) => `/api/media/${encodeURIComponent(file.id)}/frames/${frame}.jpg?v=${encodeURIComponent(file.version || "")}`;
-const inside = (item, region) => !region
-  || (item.x >= region.x && item.y >= region.y && item.x < region.x + region.w && item.y < region.y + region.h);
-const areaText = (mm2) => `${mm2.toFixed(mm2 < 0.1 ? 3 : 2)} mm²`;
 
 function fillSelect(select, options) {
   select.replaceChildren(...options.map((o) => {
@@ -39,13 +35,13 @@ class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes}, onFrame(frame), onMove()}
+   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, setId}, onFrame(frame), onMove()}
    */
   constructor(index, host, hooks) {
     this.index = index;
     this.hooks = hooks;
-    this.wanted = null; // the choice made in this pane's list: a model id or MARKS
-    this.shown = null; // what the pane shows: the choice, or a stand-in model when the file has no marks
+    this.wanted = null; // the choice made in this pane's list: a model id or a set's choice (sets.js)
+    this.shown = null; // what the pane shows: the choice, the file's first set, or a stand-in model
     this.models = [];
     this.file = null; // the open file's details
     this.opened = null; // the id of the file open in this pane's viewer
@@ -124,16 +120,20 @@ class Pane {
 
   get model() { return this.models.find((m) => m.id === this.shown); }
 
-  /** Fill the pane's list with the marks (usable when the file has some) and the project's models. */
-  setChoices(models, marked, standIn) {
+  /**
+   * Fill the pane's list with the file's human annotation sets and the project's models. A pane that wants a
+   * set the file lacks shows the file's first set; one whose choice cannot be shown at all shows standIn.
+   */
+  setChoices(models, fileSets, standIn) {
     this.models = models;
     fillSelect(this.select, [
-      { value: MARKS, text: marked ? "Human annotations" : "Human annotations (none for this file)", disabled: !marked },
+      ...humanSets.paneOptions(fileSets),
       ...models.map((m) => ({ value: m.id, text: m.available ? m.name : `${m.name} (cannot run)`, disabled: !m.available,
         title: m.available ? m.description : m.error })),
     ]);
-    const usable = this.wanted === MARKS ? marked : models.some((m) => m.id === this.wanted && m.available);
-    this.shown = usable ? this.wanted : standIn;
+    const usable = humanSets.isSetChoice(this.wanted) ? humanSets.usableChoice(this.wanted, fileSets)
+      : models.some((m) => m.id === this.wanted && m.available) ? this.wanted : null;
+    this.shown = usable || standIn;
     this.select.value = this.shown;
   }
 
@@ -258,15 +258,19 @@ class Pane {
     const model = this.model;
     this.select.title = model ? model.description || model.name : "The human annotations of this file";
     this.showSeen();
-    if (this.shown === MARKS) this.renderMarks();
-    else if (this.result) this.renderResult();
-    else if (this.range) this.renderNotRun();
+    const marks = humanSets.setOfChoice(this.shown, this.file.sets);
+    if (marks) marksCard(this, marks);
+    else if (this.result) {
+      // Every set was scored, so the set chosen in the panel can change without running again
+      const set = humanSets.shownSet(this.hooks.options().setId, this.file.sets);
+      resultCard(this, this.result, humanSets.scoreFor(this.result, set), set);
+    } else if (this.range) notRunCard(this);
     else { this.layer.clear(); this.card.hidden = true; }
   }
 
   /** The mark saying whether the pane's model saw this file in training, from its case file. */
   showSeen() {
-    const said = this.shown === MARKS ? "" : ((this.file.case.seen || {})[this.shown] || "");
+    const said = humanSets.isSetChoice(this.shown) ? "" : ((this.file.case.seen || {})[this.shown] || "");
     this.seen.hidden = !said;
     this.seen.textContent = SEEN_TEXT[said] || "";
     this.seen.className = `seen ${SEEN_CLASS[said] || ""}`;
@@ -277,109 +281,6 @@ class Pane {
   where() {
     const place = this.region ? "in the region" : "on the whole picture";
     return this.file.kind === "video" ? `${place}, frame ${this.frame + 1}` : place;
-  }
-
-  renderMarks() {
-    const marks = this.file.marks.filter((m) => inside(m, this.region));
-    const counts = {};
-    marks.forEach((m) => { counts[m.cls] = (counts[m.cls] || 0) + 1; });
-    const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-    const colors = Object.fromEntries(names.map((n) => [n, classColor("marked", n)]));
-    const visible = new Set(names.filter((n) => !this.hidden.has(n)));
-    this.layer.show([], colors, visible, { marks, ringRadius: this.file.marks_distance, markColors: colors });
-    const toggle = (name, shown) => this.toggleClass(name, shown);
-    this.fillCard(number(marks.length), marks.length === 1 ? "human annotation" : "human annotations", this.region ? "in the region" : "on the whole picture",
-      [countTable(counts, names, colors, null, this.hidden, toggle), make("p", "note small", this.file.marks_note)]);
-  }
-
-  renderResult() {
-    const r = this.result, model = r.modelInfo;
-    const names = unique([...model.classes, ...Object.keys(r.counts)]);
-    const colors = Object.fromEntries(names.map((n) => [n, classColor("found", n, model.colors)]));
-    const toggle = (name, shown) => this.toggleClass(name, shown);
-    if (r.score) {
-      const options = this.hooks.options();
-      const marked = unique(r.score.marks.map((m) => m.cls));
-      const markColors = Object.fromEntries(marked.map((n) => [n, classColor("marked", n)]));
-      const visible = new Set([...names, ...marked].filter((n) => !this.hidden.has(n)));
-      this.layer.show(r.objects, colors, visible, {
-        marks: options.marks ? r.score.marks : [], ringRadius: r.score.distance, onlyMistakes: options.onlyMistakes, markColors,
-      });
-      const all = r.score.rows.find((row) => row.name === ALL_ROW);
-      const extra = all.found - all.paired;
-      const rule = `A find pairs with a human annotation within ${number(r.score.distance)} pixels`
-        + (r.score.by_class ? ", when both are the same class." : ", whatever its class.");
-      this.fillCard(all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
-        extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
-        [scoreTable(r.score.rows, colors, this.hidden, toggle), make("p", "muted small", rule),
-          make("p", "note small", this.file.marks_note), make("p", "muted small", model.description || "")]);
-      return;
-    }
-    const visible = new Set(names.filter((n) => !this.hidden.has(n)));
-    this.layer.show(r.objects, colors, visible);
-    const total = model.target_classes.reduce((sum, c) => sum + (r.counts[c] || 0), 0);
-    const label = model.count_label || (total === 1 ? "object" : "objects");
-    const line = r.area_mm2 ? `${this.where()}: ${areaText(r.area_mm2)}, ${number(Math.round(total / r.area_mm2))} per mm²` : this.where();
-    this.fillCard(number(total), label, line, [countTable(r.counts, names, colors, r.area_mm2, this.hidden, toggle),
-      make("p", "muted small", `${number(r.objects.length)} found in all, in ${r.seconds.toFixed(2)} s.`),
-      make("p", "muted small", model.description || "")]);
-  }
-
-  /** A video whose range of frames was run, on a frame the range did not take. */
-  renderNotRun() {
-    this.layer.clear();
-    const r = this.range;
-    this.fillCard("–", "not run on this frame", `The range ran on frames ${r.start + 1} to ${r.end + 1}${r.step > 1 ? `, every ${r.step}` : ""}.`, []);
-  }
-
-  /** Fill the card: a headline, one line under it, the chart of a range of frames, and details on a click. */
-  fillCard(big, label, line, details) {
-    const top = make("button", "card-top");
-    top.type = "button";
-    top.setAttribute("aria-expanded", String(this.expanded));
-    top.title = details.length ? (this.expanded ? "Hide the details" : "Show the details per class") : "";
-    top.disabled = !details.length;
-    top.append(make("span", "big num", big), make("span", "card-label", label), make("span", "card-line", line));
-    top.addEventListener("click", () => { this.expanded = !this.expanded; this.render(); });
-    const body = make("div", "card-body");
-    body.hidden = !this.expanded;
-    body.append(...details);
-    const parts = [top];
-    if (this.range && this.shown !== MARKS && this.file.kind === "video") parts.push(this.sparkline());
-    this.card.replaceChildren(...parts, body);
-    this.card.hidden = false;
-  }
-
-  /** A line chart of the count on each frame of the range; a click moves to that frame. */
-  sparkline() {
-    const NS = "http://www.w3.org/2000/svg", { width, height } = SPARK, counts = this.range.counts;
-    const svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("class", "spark");
-    svg.setAttribute("width", width);
-    svg.setAttribute("height", height + 4);
-    svg.setAttribute("role", "img");
-    const most = Math.max(0, ...counts.map((c) => c.n));
-    svg.setAttribute("aria-label", `Count per frame over frames ${this.range.start + 1} to ${this.range.end + 1}, at most ${most}`);
-    const title = document.createElementNS(NS, "title");
-    title.textContent = `Count per frame (at most ${number(most)}). Click to go to a frame.`;
-    const base = document.createElementNS(NS, "line");
-    Object.entries({ class: "base", x1: 0, x2: width, y1: height + 1, y2: height + 1 }).forEach(([k, v]) => base.setAttribute(k, v));
-    const line = document.createElementNS(NS, "polyline");
-    line.setAttribute("class", "line");
-    line.setAttribute("points", frames.sparkPoints(counts, width, height).map((p) => `${p.x},${p.y + 1}`).join(" "));
-    svg.append(title, base, line);
-    const first = counts[0].frame, last = counts[counts.length - 1].frame;
-    if (this.frame >= first && this.frame <= last) {
-      const x = ((this.frame - first) / Math.max(1, last - first)) * width;
-      const now = document.createElementNS(NS, "line");
-      Object.entries({ class: "now", x1: x, x2: x, y1: 0, y2: height + 2 }).forEach(([k, v]) => now.setAttribute(k, v));
-      svg.append(now);
-    }
-    svg.addEventListener("click", (e) => {
-      const box = svg.getBoundingClientRect();
-      this.hooks.onFrame(frames.frameAt(counts, e.clientX - box.left, box.width));
-    });
-    return svg;
   }
 
   /** Show or hide one class in this pane. */

@@ -1,0 +1,120 @@
+// A pane's results card and what it draws: a set of human annotations, a model's result (with its
+// comparison against a set when the file has one), a frame a range did not take, and the chart of a range.
+
+const SPARK = { width: 220, height: 34 };
+const inside = (item, region) => !region
+  || (item.x >= region.x && item.y >= region.y && item.x < region.x + region.w && item.y < region.y + region.h);
+const areaText = (mm2) => `${mm2.toFixed(mm2 < 0.1 ? 3 : 2)} mm²`;
+
+/** Draw one set of human annotations in the pane, and count them per class on the card. set: {label, note, distance, marks}. */
+function marksCard(pane, set) {
+  const marks = set.marks.filter((m) => inside(m, pane.region));
+  const counts = {};
+  marks.forEach((m) => { counts[m.cls] = (counts[m.cls] || 0) + 1; });
+  const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  const colors = Object.fromEntries(names.map((n) => [n, classColor("marked", n)]));
+  const visible = new Set(names.filter((n) => !pane.hidden.has(n)));
+  pane.layer.show([], colors, visible, { marks, ringRadius: set.distance, markColors: colors });
+  const toggle = (name, shown) => pane.toggleClass(name, shown);
+  fillCard(pane, number(marks.length), marks.length === 1 ? "human annotation" : "human annotations",
+    pane.region ? "in the region" : "on the whole picture",
+    [countTable(counts, names, colors, null, pane.hidden, toggle), make("p", "note small", set.note)]);
+}
+
+/**
+ * Draw a model's result and fill the card. scored: its comparison with a set of human annotations,
+ * {score: {rows, by_class, distance}, objects, marks} with "paired" on each object and mark, or null when the
+ * file has no set; set: that set {id, label, note}, whose note the card shows.
+ */
+function resultCard(pane, result, scored, set) {
+  const model = result.modelInfo;
+  const names = unique([...model.classes, ...Object.keys(result.counts)]);
+  const colors = Object.fromEntries(names.map((n) => [n, classColor("found", n, model.colors)]));
+  const toggle = (name, shown) => pane.toggleClass(name, shown);
+  if (!scored) {
+    const visible = new Set(names.filter((n) => !pane.hidden.has(n)));
+    pane.layer.show(result.objects, colors, visible);
+    const total = model.target_classes.reduce((sum, c) => sum + (result.counts[c] || 0), 0);
+    const label = model.count_label || (total === 1 ? "object" : "objects");
+    const line = result.area_mm2 ? `${pane.where()}: ${areaText(result.area_mm2)}, ${number(Math.round(total / result.area_mm2))} per mm²` : pane.where();
+    fillCard(pane, number(total), label, line, [countTable(result.counts, names, colors, result.area_mm2, pane.hidden, toggle),
+      make("p", "muted small", `${number(result.objects.length)} found in all, in ${result.seconds.toFixed(2)} s.`),
+      make("p", "muted small", model.description || "")]);
+    return;
+  }
+  const options = pane.hooks.options();
+  const score = scored.score;
+  const marked = unique(scored.marks.map((m) => m.cls));
+  const markColors = Object.fromEntries(marked.map((n) => [n, classColor("marked", n)]));
+  const visible = new Set([...names, ...marked].filter((n) => !pane.hidden.has(n)));
+  pane.layer.show(scored.objects, colors, visible, {
+    marks: options.marks ? scored.marks : [], ringRadius: score.distance, onlyMistakes: options.onlyMistakes, dim: options.dim, markColors,
+  });
+  const all = score.rows.find((row) => row.name === ALL_ROW);
+  const extra = all.found - all.paired;
+  // Which set the counts come from, when there is a choice or the chosen set does not hold this file
+  const named = pane.file.sets.length > 1 || set.id !== options.setId ? ` The counts come from the set "${set.label}".` : "";
+  const rule = `A find pairs with a human annotation within ${number(score.distance)} pixels`
+    + (score.by_class ? ", when both are the same class." : ", whatever its class.") + named;
+  fillCard(pane, all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
+    extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
+    [scoreTable(score.rows, colors, pane.hidden, toggle), make("p", "muted small", rule),
+      make("p", "note small", set.note), make("p", "muted small", model.description || "")]);
+}
+
+/** A video whose range of frames was run, on a frame the range did not take. */
+function notRunCard(pane) {
+  pane.layer.clear();
+  const r = pane.range;
+  fillCard(pane, "–", "not run on this frame", `The range ran on frames ${r.start + 1} to ${r.end + 1}${r.step > 1 ? `, every ${r.step}` : ""}.`, []);
+}
+
+/** Fill the card: a headline, one line under it, the chart of a range of frames, and details on a click. */
+function fillCard(pane, big, label, line, details) {
+  const top = make("button", "card-top");
+  top.type = "button";
+  top.setAttribute("aria-expanded", String(pane.expanded));
+  top.title = details.length ? (pane.expanded ? "Hide the details" : "Show the details per class") : "";
+  top.disabled = !details.length;
+  top.append(make("span", "big num", big), make("span", "card-label", label), make("span", "card-line", line));
+  top.addEventListener("click", () => { pane.expanded = !pane.expanded; pane.render(); });
+  const body = make("div", "card-body");
+  body.hidden = !pane.expanded;
+  body.append(...details);
+  const parts = [top];
+  if (pane.range && pane.model && pane.file.kind === "video") parts.push(sparkline(pane));
+  pane.card.replaceChildren(...parts, body);
+  pane.card.hidden = false;
+}
+
+/** A line chart of the count on each frame of the pane's range; a click moves to that frame. */
+function sparkline(pane) {
+  const NS = "http://www.w3.org/2000/svg", { width, height } = SPARK, counts = pane.range.counts;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "spark");
+  svg.setAttribute("width", width);
+  svg.setAttribute("height", height + 4);
+  svg.setAttribute("role", "img");
+  const most = Math.max(0, ...counts.map((c) => c.n));
+  svg.setAttribute("aria-label", `Count per frame over frames ${pane.range.start + 1} to ${pane.range.end + 1}, at most ${most}`);
+  const title = document.createElementNS(NS, "title");
+  title.textContent = `Count per frame (at most ${number(most)}). Click to go to a frame.`;
+  const base = document.createElementNS(NS, "line");
+  Object.entries({ class: "base", x1: 0, x2: width, y1: height + 1, y2: height + 1 }).forEach(([k, v]) => base.setAttribute(k, v));
+  const line = document.createElementNS(NS, "polyline");
+  line.setAttribute("class", "line");
+  line.setAttribute("points", frames.sparkPoints(counts, width, height).map((p) => `${p.x},${p.y + 1}`).join(" "));
+  svg.append(title, base, line);
+  const first = counts[0].frame, last = counts[counts.length - 1].frame;
+  if (pane.frame >= first && pane.frame <= last) {
+    const x = ((pane.frame - first) / Math.max(1, last - first)) * width;
+    const now = document.createElementNS(NS, "line");
+    Object.entries({ class: "now", x1: x, x2: x, y1: 0, y2: height + 2 }).forEach(([k, v]) => now.setAttribute(k, v));
+    svg.append(now);
+  }
+  svg.addEventListener("click", (e) => {
+    const box = svg.getBoundingClientRect();
+    pane.hooks.onFrame(frames.frameAt(counts, e.clientX - box.left, box.width));
+  });
+  return svg;
+}

@@ -12,6 +12,7 @@ import pytest
 from conftest import write_model
 from inferra.onnx import ADAPTER, providers, runtime_installed
 from inferra.onnx.pixels import resize_area
+from inferra.outlines import outline_box
 from inferra.plugins import list_models, load_detector, read_spec
 from inferra.tiling import Cancelled
 
@@ -169,6 +170,18 @@ def test_mask_turns_connected_pieces_into_objects_with_a_centre_and_a_box(tmp_pa
     assert len(found) == 1
     assert (found[0]["x"], found[0]["y"]) == pytest.approx((9.5, 10.5))
     assert found[0]["box"] == pytest.approx([4.5, 7.5, 14.5, 13.5]) and found[0]["score"] == pytest.approx(1.0)
+
+
+@needs_runtime
+def test_mask_pieces_carry_their_traced_outline(tmp_path):
+    image = picture(spots=[(60, 40)])
+    image[8:14, 5:15] = (255, 0, 0)  # a 10 x 6 piece; its outline runs through its edge pixels' centres
+    decode = [{"class": "spot", "channel": 0, "decoding": "mask", "threshold": 0.5, "min_area": 10},
+              {"class": "spot", "channel": 0, "decoding": "centre_map", "threshold": 0.5, "min_distance": 3}]
+    found = run(onnx_folder(tmp_path, {"decode": decode}), image)
+    (piece,) = [o for o in found if "box" in o]
+    assert outline_box(piece["outline"]) == pytest.approx([5, 8, 14, 13])
+    assert not any("outline" in o for o in found if "box" not in o)
 
 
 @needs_runtime

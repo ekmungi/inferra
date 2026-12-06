@@ -1,4 +1,5 @@
-"""What the annotation readers share: the error they raise, what one entry holds, and reading text safely."""
+"""What the annotation readers share: the error they raise, what one entry holds, the box and outline an object
+may carry, and reading text safely."""
 
 from __future__ import annotations
 
@@ -7,8 +8,11 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+from inferra.outlines import clean_box, clean_outline
+
 DEFAULT_CLASS = "object"  # the class read_marks gives a mark that names none
 MAX_CLASS = 80  # characters; read_marks cuts longer names
+HOLD_MARGIN = 1.0  # pixels a centre may lie outside its box, for coordinates rounded at the box's edge
 
 
 class AnnotationError(ValueError):
@@ -45,6 +49,46 @@ def mark(x: object, y: object, cls: str) -> dict | None:
     if not (math.isfinite(at_x) and math.isfinite(at_y)):
         return None
     return {"x": at_x, "y": at_y, "cls": cls[:MAX_CLASS]}
+
+
+def _absent(value: object) -> bool:
+    """Whether a shape field says there is no shape: missing, null or an empty list."""
+    return value is None or (isinstance(value, (list, tuple)) and not value)
+
+
+def _holds(box: list[float], x: float, y: float) -> bool:
+    """Whether a box holds a centre, give or take HOLD_MARGIN."""
+    return box[0] - HOLD_MARGIN <= x <= box[2] + HOLD_MARGIN and box[1] - HOLD_MARGIN <= y <= box[3] + HOLD_MARGIN
+
+
+def with_shapes(point: dict, box: object = None, outline: object = None) -> tuple[dict, int]:
+    """The point as a new object with its box and outline when they can be read, and how many could not be.
+
+    A box must hold the point's centre, give or take HOLD_MARGIN, so that a box written as corner, width and height
+    is not taken for two corners. An outline need not: an object in several pieces keeps the outline of its
+    largest piece. Missing, null and empty shapes are no shape and are not counted. The point is not changed.
+    """
+    shapes, dropped = {}, 0
+    if not _absent(box):
+        cleaned = clean_box(box)
+        if cleaned is not None and _holds(cleaned, point["x"], point["y"]):
+            shapes["box"] = cleaned
+        else:
+            dropped += 1
+    if not _absent(outline):
+        cleaned = clean_outline(outline)
+        if cleaned is not None:
+            shapes["outline"] = cleaned
+        else:
+            dropped += 1
+    return {**point, **shapes}, dropped
+
+
+def unread_shapes(name: str, number: int) -> str:
+    """The warning for a file's boxes and outlines that could not be read, whose objects stay as points."""
+    if number == 1:
+        return f"{name}: 1 box or outline could not be read, so its object is kept without it"
+    return f"{name}: {number} boxes or outlines could not be read, so their objects are kept without them"
 
 
 def class_name(value: object) -> str | None:

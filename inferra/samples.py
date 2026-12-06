@@ -1,22 +1,31 @@
-"""Make the demonstration files: a picture of spots with its marks, and a short video of moving spots.
+"""Make the demonstration project: a picture of spots with its human annotations, and a short video of moving spots.
 
 They are drawn here from random numbers, so they carry no licence terms and need no download. Inferra
-makes them in the demo folder of its data folder (~/.inferra/data/demo) the first time it starts;
-`python -m inferra.samples <folder>` makes them again.
+makes them in the demo folder of its data folder (~/.inferra/data/demo) the first time it starts, as a
+format 2 project: the picture and video in images/, the annotations in the set annotations/human/, and the
+project file offering the example model. `python -m inferra.samples <folder>` makes them again.
 """
 
 from __future__ import annotations
 
-import json
 import sys
+from datetime import date
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from inferra.annotation_sets import DEFAULT_LABEL, SETS_FOLDER
+from inferra.annotations import write_marks
+from inferra.project_file import Entries, Project, SetEntry, code_of, new_code, project_files, write_project
+from inferra.project_list import IMAGES_FOLDER, known_codes, read_outside
+
 PICTURE = "spots.png"
 VIDEO = "moving-spots.mp4"
 SEED = 7
+DEMO_NAME = "Demo"
+DEMO_MODELS = ("blob-finder",)  # the example model that ships with Inferra
+HUMAN_SET = f"{SETS_FOLDER}/human/"
 
 
 def _background(rng: np.random.Generator, width: int, height: int) -> np.ndarray:
@@ -32,8 +41,9 @@ def _spot(canvas: np.ndarray, x: float, y: float, radius: float, level: float) -
     cv2.circle(canvas, (round(x * 4), round(y * 4)), round(radius * 4), float(level), thickness=-1, lineType=cv2.LINE_AA, shift=2)
 
 
-def make_picture(folder: Path, width: int = 1600, height: int = 1200) -> Path:
-    """Draw the picture and write its marks; a few faint spots are marked but too faint to find."""
+def make_picture(folder: Path, width: int = 1600, height: int = 1200) -> tuple[Path, dict]:
+    """Draw the picture into folder and return its path with its marks, {"note", "distance", "marks"}; a few
+    faint spots are marked but too faint to find."""
     rng = np.random.default_rng(SEED)
     canvas = _background(rng, width, height).astype(np.float32)
     marks, placed = [], []
@@ -53,8 +63,7 @@ def make_picture(folder: Path, width: int = 1600, height: int = 1200) -> Path:
     cv2.imwrite(str(path), picture)
     marked = {"note": "Drawn by inferra.samples: every spot's centre and class. A few spots are faint on purpose.",
               "distance": 8, "marks": marks}
-    path.with_name(path.stem + ".marks.json").write_text(json.dumps(marked, indent=1), encoding="utf-8")
-    return path
+    return path, marked
 
 
 def make_video(folder: Path, width: int = 640, height: int = 480, frames: int = 150, fps: float = 25.0) -> Path:
@@ -88,11 +97,34 @@ def make_video(folder: Path, width: int = 640, height: int = 480, frames: int = 
     return path
 
 
-def make_demo(folder: Path) -> list[Path]:
-    """Make the demonstration picture and video in a folder, which is created when it is missing."""
+def _demo_code(folder: Path, day: date | None) -> str:
+    """The code of the demo project: the one its folder holds already, or a new one of day (today when None)
+    that no project beside it or on the data folder's list uses."""
+    held = [code for path in project_files(folder) if (code := code_of(path))]
+    if held:
+        return held[0]
+    parent = folder.parent
+    known = [p for p in parent.iterdir() if p.is_dir()] + read_outside(parent)
+    return new_code(day or date.today(), known_codes(known))
+
+
+def make_demo(folder: Path, code: str | None = None, day: date | None = None) -> list[Path]:
+    """Make the demonstration project in a folder, which is created when it is missing, and return the paths of
+    the picture and the video. The project keeps the code its folder holds already, or gets a new one."""
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    return [make_picture(folder), make_video(folder)]
+    images, human = folder / IMAGES_FOLDER, folder / HUMAN_SET
+    images.mkdir(parents=True, exist_ok=True)
+    human.mkdir(parents=True, exist_ok=True)
+    picture, marked = make_picture(images)
+    name = f"{IMAGES_FOLDER}/{picture.name}"
+    write_marks({"picture": name, **marked}, human / (picture.stem + ".marks.json"))
+    video = make_video(images)
+    classes = tuple(sorted({mark["cls"] for mark in marked["marks"]}))
+    project = Project(folder, code or _demo_code(folder, day), DEMO_NAME, models=DEMO_MODELS,
+                      internal=Entries(images=(f"{IMAGES_FOLDER}/",),
+                                       annotations=(SetEntry(HUMAN_SET, DEFAULT_LABEL, classes=classes),)))
+    write_project(project)
+    return [picture, video]
 
 
 if __name__ == "__main__":

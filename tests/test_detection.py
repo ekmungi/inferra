@@ -54,6 +54,56 @@ def test_a_model_with_its_own_resolution_sees_the_picture_rescaled():
     assert result["area_mm2"] == pytest.approx(0.025 * 0.025)
 
 
+class Shaper:
+    """A detector that finds one object at (50, 50) in model pixels, with the outline it was given."""
+
+    def __init__(self, outline):
+        self.outline = outline
+
+    def detect(self, image):
+        return [{"x": 50.0, "y": 50.0, "cls": "thing", "outline": self.outline}]
+
+
+def test_an_adapters_outline_is_scaled_into_picture_pixels():
+    square = [[40, 40], [60, 40], [60, 60], [40, 60]]
+    result = detect_region(picture(mpp=0.25), Shaper(square), spec(mpp=0.5), 100, 100, 100, 100)
+    # Two picture pixels make one model pixel, and the model's picture starts 64 picture pixels before the region
+    assert result["objects"][0]["outline"] == [[116.0, 116.0], [156.0, 116.0], [156.0, 156.0], [116.0, 156.0]]
+    assert result["warnings"] == []
+
+
+@pytest.mark.parametrize("outline", ["square", {"x": 1}, [[0, 0], [1, 1]], [[0, 0], ["a", 1], [2, 2]],
+                                     [[0, 0], [float("nan"), 1], [2, 2]], [[0, 0], [1, 1], [2, 2]]])
+def test_a_malformed_outline_from_an_adapter_leaves_the_object(outline, caplog):
+    result = detect_region(picture(), Shaper(outline), spec(), 0, 0, 100, 100)
+    assert result["objects"] == [{"x": 50.0, "y": 50.0, "cls": "thing", "score": 1.0}]
+    assert result["warnings"] == ["1 outline from the model could not be read, so its object is kept without it."]
+    assert "could not be read" in caplog.text
+
+
+@pytest.mark.parametrize("outline", [None, [], np.zeros((0, 2))])
+def test_an_empty_outline_is_no_outline_and_no_warning(outline):
+    result = detect_region(picture(), Shaper(outline), spec(), 0, 0, 100, 100)
+    assert "outline" not in result["objects"][0] and result["warnings"] == []
+
+
+def test_only_the_objects_kept_in_the_region_are_counted_in_the_warning():
+    class Several:
+        def detect(self, image):
+            return [{"x": x, "y": 50.0, "cls": "thing", "outline": "bad"} for x in (10.0, 50.0, 60.0)]
+
+    result = detect_region(picture(), Several(), spec(), 40, 0, 60, 100)  # x = 10 lies in the context, outside
+    assert len(result["objects"]) == 2
+    assert result["warnings"] == ["2 outlines from the model could not be read, so their objects are kept without them."]
+
+
+def test_a_long_outline_from_an_adapter_is_cut_to_200_points():
+    angles = np.linspace(0, 2 * np.pi, 5000, endpoint=False)
+    circle = np.column_stack([50 + 40 * np.cos(angles), 50 + 40 * np.sin(angles)]).tolist()
+    outline = detect_region(picture(), Shaper(circle), spec(), 0, 0, 100, 100)["objects"][0]["outline"]
+    assert 3 <= len(outline) <= 200
+
+
 def test_a_region_off_the_picture_or_too_large_is_refused():
     with pytest.raises(ValueError):
         detect_region(picture(), Recorder(), spec(), 500, 500, 10, 10)

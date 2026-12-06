@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Inferra's single page: toolbar, one to four linked panes, the video bar, and the side panel. -->
+<!-- Inferra's single page: toolbar, one to four linked panes, the video bar, the side panel, and the status bar. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -84,6 +84,14 @@
         <div id="files" class="thumbs" aria-label="Files of this project"></div>
       </div>
       </section>
+      <section class="block" data-block="sets">
+      <div class="block-head">
+        <button type="button" class="block-toggle" aria-expanded="true" aria-controls="sets-body" title="Fold or open human annotations"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/></svg><span class="block-title">Human annotations</span><span id="set-count" class="count num"></span></button>
+      </div>
+      <div id="sets-body" class="block-body">
+        <ul id="set-list" class="set-list" aria-label="Human annotation sets of this project"></ul>
+      </div>
+      </section>
       <section class="block" data-block="models">
       <div class="block-head">
         <button type="button" class="block-toggle" aria-expanded="true" aria-controls="models-body" title="Fold or open models"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.6"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/></svg><span class="block-title">Models</span><span id="model-count" class="count num"></span></button>
@@ -102,9 +110,15 @@
           <span class="needs-marks"><i class="glyph ring" aria-hidden="true"></i>Human annotation: a ring as wide as the matching distance</span>
           <span><i class="glyph dot" aria-hidden="true"></i>Found by a model</span>
           <span><i class="glyph box" aria-hidden="true"></i>Found by a model, drawn as its box when the box is large enough on screen</span>
+          <span><i class="glyph outline" aria-hidden="true"></i>An object's outline, for a human annotation or a model's find, drawn when it is large enough on screen</span>
         </div>
         <label class="needs-marks"><input id="show-marks" type="checkbox" checked> Show the human annotations on the models' panes</label>
+        <div id="marks-set-row" class="set-row needs-marks" hidden>
+          <label for="marks-set" class="muted">Set</label>
+          <select id="marks-set" title="The set of human annotations the models' panes show and are scored against"></select>
+        </div>
         <label class="needs-marks"><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
+        <label class="needs-marks" title="A model's find and a human annotation that match are drawn faint, so the missed and extra ones stand out"><input id="dim-correct" type="checkbox"> Dim the correct ones</label>
         <p id="no-marks-note" class="small muted" hidden>This file has no human annotations, so there is nothing to show or to score the models against. Add annotations made with another tool in Project settings, part 2.</p>
       </div>
       </section>
@@ -123,6 +137,17 @@
       <footer class="small muted">Inferra runs on this computer only. A model's results are for testing, not for decisions about people.</footer>
     </aside>
   </main>
+  <footer id="status" class="status-bar">
+    <span id="status-text" class="status-text"></span>
+    <details id="status-warning" class="pop status-warning" hidden>
+      <summary title="Show each missing item and problem, with the full path where Inferra looked">
+        <span class="status-mark" aria-hidden="true">!</span>
+        <b id="status-count"></b>
+        <span id="status-detail" class="status-detail"></span>
+      </summary>
+      <ul id="status-list" class="status-list" aria-label="Missing items and other problems of this project"></ul>
+    </details>
+  </footer>
   <dialog id="project-window" class="project-window" aria-labelledby="pw-title">
     <form id="pw-form" method="dialog">
       <h2 id="pw-title">New project</h2>
@@ -163,10 +188,15 @@
         <p id="pw-preview" class="small"></p>
         <label id="pw-replace-row" class="pw-check" hidden><input id="pw-replace" type="checkbox"> <span id="pw-replace-text"></span></label>
         <div class="pw-row">
+          <label for="pw-set-label">Annotation set</label>
+          <input id="pw-set-label" type="text" maxlength="60" list="pw-set-labels" value="Human annotations" autocomplete="off" spellcheck="false" title="Name a set the project has to add to it, or a new name to make another set">
+          <datalist id="pw-set-labels"></datalist>
+        </div>
+        <div class="pw-row">
           <label for="pw-distance">Matching distance <span class="muted">(pixels)</span></label>
           <input id="pw-distance" type="number" min="1" step="any" value="10" title="A model's find counts as right when it lies within this distance of a human annotation">
         </div>
-        <p class="small muted">Each annotated object becomes one point at its centre, matched to a picture by file name. The annotations of pictures kept elsewhere are saved in the project folder.</p>
+        <p class="small muted">Each annotated object keeps its outline or box when the file has one, and is matched to a picture by file name. The annotations are saved in the project folder, in the set named here.</p>
       </section>
       <section class="pw-part">
         <h3><span class="pw-step">3</span>Models</h3>
@@ -186,13 +216,19 @@
   <script src="/static/classes.js"></script>
   <script src="/static/geometry.js"></script>
   <script src="/static/frames.js"></script>
+  <script src="/static/shapes.js"></script>
+  <script src="/static/sets.js"></script>
+  <script src="/static/display.js"></script>
   <script src="/static/layer.js"></script>
   <script src="/static/progress.js"></script>
   <script src="/static/tables.js"></script>
+  <script src="/static/cards.js"></script>
   <script src="/static/pane.js"></script>
   <script src="/static/folds.js"></script>
   <script src="/static/panel.js"></script>
+  <script src="/static/status.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/split.js"></script>
   <script src="/static/region.js"></script>
   <script src="/static/video.js"></script>
   <script src="/static/project-window.js"></script>

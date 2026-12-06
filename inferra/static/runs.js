@@ -141,7 +141,7 @@ function runAll() {
   const region = settleRegion();
   if (!region) return;
   shownPanes().forEach((p) => {
-    if (p.shown === MARKS) { p.region = region; p.render(); } else runPane(p, region);
+    if (humanSets.isSetChoice(p.shown)) { p.region = region; p.render(); } else runPane(p, region);
   });
 }
 
@@ -152,7 +152,7 @@ function runRange() {
   const range = rangeChoice();
   const region = settleRegion();
   if (!region) return;
-  shownPanes().forEach((p) => { if (p.shown !== MARKS) runPaneRange(p, region, range); });
+  shownPanes().forEach((p) => { if (!humanSets.isSetChoice(p.shown)) runPaneRange(p, region, range); });
 }
 
 /** Ask the server to stop every run; runs started later wait until it has answered. */
@@ -208,7 +208,7 @@ document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("c
   if (!state.counted || state.stale || state.running) return;
   state.group = newGroup();
   panes.slice(before, state.layout).forEach((p) => {
-    if (p.shown === MARKS) { p.region = state.counted; p.render(); }
+    if (humanSets.isSetChoice(p.shown)) { p.region = state.counted; p.render(); }
     else if (!(sameRegion(p.region, state.counted) && p.results.has(state.frame))) runPane(p, state.counted);
   });
 }));
@@ -223,7 +223,8 @@ $("open-project").addEventListener("click", () => openFolder().catch(fail));
 $("close-project").addEventListener("click", () => closeProject().catch(fail));
 $("new-project").addEventListener("toggle", () => {
   $("settings-button").disabled = !state.project;
-  $("close-project").disabled = !state.project;
+  // A project in the data folder is always listed, so only an outside project can be closed
+  $("close-project").hidden = !state.project || !!currentProject().inside_data;
 });
 // A pop-up menu closes on a click anywhere else, or on Esc, as a menu does.
 const openMenus = () => [...document.querySelectorAll("details.pop[open]")];

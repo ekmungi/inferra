@@ -3,6 +3,7 @@
 // ids the server gives each choice, and sends those ids when the project is created or saved.
 
 const pw = { mode: "new", place: null, files: [], modelFolders: [], order: [], extra: [], annotations: [], preview: null };
+const DEFAULT_SET_LABEL = "Human annotations"; // the set imported annotations go into unless another is named
 
 /** Open the window to make a new project ("new") or to change the open one ("settings"). */
 function openProjectWindow(mode) {
@@ -21,11 +22,28 @@ function openProjectWindow(mode) {
   $("pw-files-now").textContent = project ? `${number(project.files)} files in the project now. Add more below.` : "";
   $("pw-error").textContent = "";
   $("pw-distance").value = "10";
+  showSetLabels(project);
   showChosenFiles();
   showAnnotations();
   showModelTicks();
   $("project-window").showModal();
   $("pw-name").focus();
+}
+
+/** The set label field, set to the standard label, offering the labels of the sets the project has. */
+function showSetLabels(project) {
+  $("pw-set-label").value = DEFAULT_SET_LABEL;
+  const labels = project ? (project.sets || []).filter((s) => s.section === "internal").map((s) => s.label) : [];
+  $("pw-set-labels").replaceChildren(...unique(labels).map((label) => {
+    const option = make("option", "");
+    option.value = label;
+    return option;
+  }));
+}
+
+/** The set label as typed, trimmed; the standard label when nothing is typed. */
+function setLabel() {
+  return $("pw-set-label").value.trim() || DEFAULT_SET_LABEL;
 }
 
 /** The chosen folders and files, each with how many pictures, videos or slides it holds. */
@@ -81,6 +99,11 @@ async function chooseForWindow(kind) {
   }
 }
 
+/** How the preview names the shape of the objects read: "as outlines", or "as a mix of points, boxes and outlines". */
+function shapeText(shape) {
+  return shape === "mixed" ? "as a mix of points, boxes and outlines" : `as ${shape || "points"}`;
+}
+
 /** The chosen annotation files and folders, and what reading them found. */
 function showAnnotations() {
   $("pw-annotations").replaceChildren(...pw.annotations.flatMap((choice) => choice.items.map((item) => make("li", "", item.name))));
@@ -89,12 +112,12 @@ function showAnnotations() {
   $("pw-replace").checked = false;
   if (!seen) { $("pw-preview").textContent = ""; return; }
   const classes = Object.entries(seen.classes).map(([cls, n]) => `${cls} ${number(n)}`).join(", ");
-  const parts = [`${number(seen.objects)} objects on ${number(seen.pictures)} pictures (${classes || "no classes"}).`];
+  const parts = [`${number(seen.objects)} objects on ${number(seen.pictures)} pictures (${classes || "no classes"}), ${shapeText(seen.shape)}.`];
   if (seen.without) parts.push(`${number(seen.without)} pictures have no annotations.`);
   if (seen.unmatched) parts.push(`${number(seen.unmatched)} annotated names fit no picture, such as ${seen.unmatched_sample.join(", ")}.`);
   parts.push(...seen.warnings);
   $("pw-preview").textContent = parts.join(" ");
-  $("pw-replace-text").textContent = `Replace the human annotations of ${number(seen.have_marks)} pictures that have some already`;
+  $("pw-replace-text").textContent = `Replace the annotations of ${number(seen.have_marks)} pictures that have some in this set already`;
 }
 
 /** Read the chosen annotations against the pictures on the server; large masks take a few seconds.
@@ -106,7 +129,7 @@ async function previewAnnotations(dropLast) {
   try {
     pw.preview = await api("/api/annotations/preview", { annotations: pw.annotations.map((c) => c.choice),
       files: pw.files.map((c) => c.choice), project: pw.mode === "settings" ? state.project : null,
-      distance: Number($("pw-distance").value) || 10 });
+      distance: Number($("pw-distance").value) || 10, set_label: setLabel() });
   } catch (error) {
     if (dropLast) pw.annotations = pw.annotations.slice(0, -1);
     showAnnotations();
@@ -124,7 +147,7 @@ async function saveProjectWindow() {
   const body = { name: $("pw-name").value, note: $("pw-note").value, mpp: mpp > 0 ? mpp : null,
     files: pw.files.map((c) => c.choice), models: pw.order.filter((id) => !fromFolders.has(id) || state.models[id]),
     model_folders: pw.modelFolders, imports: pw.preview ? [pw.preview.import] : [],
-    distance: Number($("pw-distance").value) || 10, replace_marks: $("pw-replace").checked };
+    distance: Number($("pw-distance").value) || 10, replace_marks: $("pw-replace").checked, set_label: setLabel() };
   let result;
   try {
     result = pw.mode === "new"
@@ -139,7 +162,7 @@ async function saveProjectWindow() {
   state.projects = projects;
   setModels(models);
   const marks = result.marks && (result.marks.written || result.marks.skipped)
-    ? ` Human annotations written for ${number(result.marks.written)} pictures${result.marks.skipped ? `, ${number(result.marks.skipped)} kept as they were` : ""}.` : "";
+    ? ` Annotations saved in the set "${body.set_label}" for ${number(result.marks.written)} pictures${result.marks.skipped ? `, ${number(result.marks.skipped)} kept as they were` : ""}.` : "";
   const refused = (result.refused.length ? ` Not added: ${result.refused.join("; ")}.` : "") + marks;
   if (pw.mode === "new") {
     await openProject(result.id);
@@ -157,8 +180,10 @@ async function refreshProject() {
   const files = await api(`/api/media?project=${encodeURIComponent(project)}`);
   if (project !== state.project) return;
   state.files = files;
+  showStatus(currentProject());
   panel.showProjects(state.projects, project);
   panel.showFiles(files, state.file ? state.file.id : null);
+  panel.showSets(currentProject(), state.file);
   panel.showModels(projectModels());
   panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
   fillPaneChoices();
@@ -169,5 +194,6 @@ async function refreshProject() {
 document.querySelectorAll("[data-pw-kind]").forEach((b) => b.addEventListener("click", () => chooseForWindow(b.dataset.pwKind).catch(fail)));
 $("pw-place-button").addEventListener("click", () => chooseForWindow("place").catch(fail));
 $("pw-model-button").addEventListener("click", () => chooseForWindow("model").catch(fail));
+$("pw-set-label").addEventListener("change", () => { if (pw.annotations.length) previewAnnotations(false).catch(fail); });
 $("pw-cancel").addEventListener("click", () => $("project-window").close());
 $("pw-form").addEventListener("submit", (e) => { e.preventDefault(); saveProjectWindow().catch(fail); });
