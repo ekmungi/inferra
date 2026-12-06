@@ -16,6 +16,7 @@ SUFFIXES = {".png", ".tif", ".tiff"}  # lossless formats only: JPEG changes the 
 FOLDER_ENDING = re.compile(r"[_-]masks$", re.IGNORECASE)
 CORNERS_TOUCH = np.ones((3, 3), dtype=int)  # pixels that touch at a corner are one object
 PIXEL_MIDDLE = 0.5  # a pixel's middle lies half a pixel in from its top-left corner
+TRACE_BUDGET = 8  # box pixels traced per mask pixel at most; labels scattered over the picture would cost far more
 
 
 def folder_class(folder: Path) -> str:
@@ -67,22 +68,29 @@ def _extent(owner: np.ndarray, at: np.ndarray, number: int) -> tuple[np.ndarray,
     return first, last
 
 
-def _objects(pixels: np.ndarray, name: str) -> tuple[dict, ...]:
-    """One object per label: at the centroid of its pixels, with the box that holds them and the outline of its
-    largest piece, traced through the middles of its edge pixels (none for a piece too thin to enclose anything)."""
+def _objects(pixels: np.ndarray, name: str) -> tuple[tuple[dict, ...], bool]:
+    """One object per label at the centroid of its pixels, and whether their shapes were kept.
+
+    Each object keeps the box that holds its pixels and the outline of its largest piece, traced through the
+    middles of its edge pixels (none for a piece too thin to enclose anything). Tracing looks at each label's box,
+    so when the boxes together hold more than TRACE_BUDGET times the mask's pixels, as when labels are scattered
+    over the whole picture, every object stays a point at its centre, as all of them were before shapes were read.
+    """
     ys, xs = np.nonzero(pixels)
     labels, owner = np.unique(pixels[ys, xs], return_inverse=True)  # labels may be sparse or very large
     counts = np.bincount(owner)
     across = (np.bincount(owner, weights=xs) / counts + PIXEL_MIDDLE).tolist()
     down = (np.bincount(owner, weights=ys) / counts + PIXEL_MIDDLE).tolist()
     (left, right), (top, bottom) = _extent(owner, xs, len(labels)), _extent(owner, ys, len(labels))
+    if int(((right - left + 1) * (bottom - top + 1)).sum()) > TRACE_BUDGET * pixels.size:
+        return tuple(mark(x, y, name) for x, y in zip(across, down)), False
     found = []
     for i, label in enumerate(labels):
         traced = trace(pixels[top[i]:bottom[i] + 1, left[i]:right[i] + 1] == label)  # only the box is looked at
         outline = None if traced is None else made_outline(traced + (left[i] + PIXEL_MIDDLE, top[i] + PIXEL_MIDDLE))
         box = [left[i], top[i], right[i] + 1, bottom[i] + 1]
         found.append(with_shapes(mark(across[i], down[i], name), box, outline)[0])
-    return tuple(found)
+    return tuple(found), True
 
 
 def read(path: Path, cls: str | None) -> Reading:
@@ -95,7 +103,10 @@ def read(path: Path, cls: str | None) -> Reading:
     if foreground.size and foreground.min() == foreground.max():
         pixels = _pieces(path, pixels)
         warnings.append("masks with one value besides 0 were split into connected pieces, one mark per piece")
-    marks = _objects(pixels, name)
+    marks, shaped = _objects(pixels, name)
+    if not shaped:
+        warnings.append(f"{path.name}: its objects are spread over too much of the picture to trace their outlines "
+                        "in good time, so they are kept as points")
     size = (pixels.shape[1], pixels.shape[0])
     entry = Entry(path.stem, marks, path, size=size, strict_size=True)
     return Reading((entry,), tuple(warnings))

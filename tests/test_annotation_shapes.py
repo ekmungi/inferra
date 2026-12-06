@@ -2,6 +2,8 @@
 instance masks), while every object keeps the centre it had when only points were imported, so counts and scores do
 not change."""
 
+import time
+
 import numpy as np
 import pytest
 
@@ -9,7 +11,7 @@ from inferra.annotation_formats import rle
 from inferra.annotations import read_annotations
 from inferra.outlines import outline_box
 from test_annotations import (  # the fixtures of the point-only tests
-    coco, feature, mask, pictures, points, square, two_objects, write,
+    coco, feature, mask, picture, pictures, points, square, two_objects, write,
 )
 
 
@@ -248,6 +250,23 @@ def test_an_instance_in_two_pieces_keeps_its_larger_piece_and_a_box_around_both(
     assert (split["x"], split["y"]) == pytest.approx(((100 * 7 + 4 * 41) / 104, (100 * 7 + 4 * 31) / 104))
     assert split["box"] == [2.0, 2.0, 42.0, 32.0] and outline_box(split["outline"]) == [2.5, 2.5, 11.5, 11.5]
     assert other["box"] == [20.0, 20.0, 30.0, 25.0] and outline_box(other["outline"]) == [20.5, 20.5, 29.5, 24.5]
+
+
+def test_objects_spread_over_the_whole_mask_stay_points_without_slowing_the_import(tmp_path):
+    rows, columns = np.indices((600, 600))
+    labels = ((rows % 25) * 40 + columns % 40 + 1).astype(np.uint16)  # 1000 labels interleaved over every pixel
+    mask(tmp_path / "m" / "a.png", labels)
+    started = time.perf_counter()
+    imported = read_annotations(tmp_path / "m" / "a.png", {"a.png": picture(tmp_path, "a.png", (600, 600))})
+    assert time.perf_counter() - started < 5  # tracing each label's box, the whole picture, would take minutes
+    found = marks_of(imported, "a.png")
+    # each object is a point at the centroid of its pixels, exactly as before outlines were imported
+    ys, xs = np.nonzero(labels)
+    expected = [value for k in (1, 500, 1000)
+                for value in (xs[labels[ys, xs] == k].mean() + 0.5, ys[labels[ys, xs] == k].mean() + 0.5)]
+    assert [found[k - 1][axis] for k in (1, 500, 1000) for axis in "xy"] == pytest.approx(expected)
+    assert len(found) == 1000 and all(set(m) == {"x", "y", "cls"} for m in found)
+    assert any("a.png: its objects are spread over too much of the picture" in w for w in imported.warnings)
 
 
 def test_a_two_value_mask_split_into_pieces_gives_each_piece_its_outline(tmp_path):
