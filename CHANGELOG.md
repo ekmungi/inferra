@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.3.0 (2026-12-06)
+
+- Each project is now **one folder with a fixed layout**: `images/` for its pictures, slides and videos,
+  `annotations/` for its human annotation sets, and one project file named after the day the project was
+  made, such as `project_inferra_20261206a.json`. The file has an optional `internal` section, whose paths
+  are written relative to the project folder, and an optional `external` section, which holds the full
+  paths of pictures and annotation sets kept elsewhere. Files added from elsewhere stay where they are.
+  Models stay outside the projects, in `~/.inferra/models` or in their own folders, so several projects
+  share one model.
+- **Every project in the data folder is listed**, always. A project folder kept elsewhere is listed once
+  you open it, and only such a project can be closed, so Close is no longer offered for a project in the
+  data folder. A folder copied into the data folder while Inferra runs is listed at once, with a note that
+  Inferra prepares it at the next start.
+- A **status bar** along the bottom of the page says what the open project holds, such as "Demo: 1
+  picture, 1 video, 1 annotation set, 1 model". When something is missing, it shows a warning with the
+  count and the first missing item. The warning opens into a list of every missing item, whether an
+  internal or external picture folder, annotation set or other file, or a model, each with the full path
+  where Inferra looked, and of any other problem with its reason.
+- **The first start moves 0.2 projects** in the data folder to the new layout, once. Pictures, slides and
+  videos directly in the project folder move into `images/` with their case and resolution files;
+  subfolders of pictures stay where they are and are listed in the project file. The marks files go into
+  the set `annotations/human/`, together with copies of the marks of pictures kept outside the project.
+  The old `project.json` is kept as `project.json.v1`, and nothing is deleted. When a step fails, every
+  file is put back where it was, the project is listed with the reason, and the next start tries again;
+  a second start finds nothing left to do. Project folders outside the data folder are left as they are,
+  and are brought up to date when you open them again with "Open a project folder". A data folder from
+  Inferra 0.1 is gathered first, as 0.2 did, and then moved.
+- **Annotation sets**: a project may hold several sets of human annotations, each a folder under
+  `annotations/` with one file per picture. Each file names its picture, so two pictures with the same
+  name in different folders keep their annotations apart. Part 2 of the project window imports into the
+  set named in its new "Annotation set" field: "Human annotations" unless you type another label, which
+  makes a new set. The set records the files it was made from, their format and its classes. Inferra
+  never writes into a folder outside the project.
+- Objects from people and from models may carry a **box and an outline** as well as their centre. COCO
+  JSON keeps polygons as outlines, boxes as boxes and run-length masks as traced outlines; QuPath GeoJSON
+  keeps polygons as outlines; instance masks keep each object's box and traced outline. The built-in ONNX
+  runner gives each object of a `mask` decoding its outline, and a Python model may return an `outline`.
+  Outlines are simplified to at most 200 points. Only the centre is counted and scored, so counts and
+  scores stay as they were.
+- **The page draws these shapes**: an object's outline when it is large enough on screen, else its box,
+  else the dot of a model's find or the ring of a human annotation. The Display legend has a line for
+  outlines.
+- **Several sets on the page**: each set of the open picture is its own entry in a pane's list, worded
+  with its label, such as "Human annotations: Second reader", when the picture has more than one. When the
+  project has several sets, a "Set" picker under "Show the human annotations on the models' panes" chooses
+  the set that the models' panes show and are scored against. The browser remembers the choice for each
+  project, and the scores follow at once. A new Human annotations section in the side panel lists the
+  project's sets with their shape and their count on the open picture.
+- **Dim the correct ones** draws a model's find and a human annotation that match at about a third of
+  their strength, so the missed and extra ones stand out. The three display options are now remembered
+  between visits.
+- For people who use the **API**: `/api/media/{id}` returns `sets`, each with its id, label, shape, note,
+  matching distance and marks, and `/api/detect` returns `scores`, the run compared with each set by set
+  id, and `warnings`. The old `marks`, `marks_note`, `marks_distance` and `score` fields and the `paired`
+  field on each object are gone. Project ids are now the project codes, such as `20261206a`, and the
+  names of pictures in a project's `images/` folder start with `images/`, such as `images/spots.png`.
+- **Safer files**: every project file, annotation file and project list Inferra writes goes through a
+  fresh temporary file that never follows a link, and replaces the old file only once it is whole. Two
+  changes to one project at the same moment both stay. Mask and COCO imports have work limits, so one file
+  cannot stall Inferra: past the limit, objects keep their points or boxes without outlines, and the
+  window says so.
+
 ## 0.2.0 (2026-12-04)
 
 - The page calls a person's marks **human annotations**: in the pane list, the Display section, the colour
