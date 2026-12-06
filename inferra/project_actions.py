@@ -14,7 +14,7 @@ from pathlib import Path
 
 from inferra.annotation_sets import SetIndex
 from inferra.move_v1 import MoveFailed, move_project
-from inferra.plugins import ModelSpec
+from inferra.plugins import ModelSpec, model_id
 from inferra.project_checks import model_problems
 from inferra.project_file import (Project, as_entry, code_of, fallback_id, internal_path, new_code, project_files,
                                   with_entries, write_project)
@@ -31,7 +31,7 @@ def offered(project: Project, specs: list[ModelSpec]) -> list[str]:
     """The ids of the models a project offers, in its order. A model folder named by its full path takes the id
     Inferra gave that folder, which is its name unless another model's folder has the same name."""
     by_folder = {str(spec.folder.resolve()).lower(): spec.id for spec in specs}
-    ids = [by_folder.get(str(Path(m).resolve()).lower(), Path(m).name.lower()) if is_path(m) else m for m in project.models]
+    ids = [by_folder.get(str(Path(m).resolve()).lower(), model_id(Path(m).name)) if is_path(m) else m for m in project.models]
     return list(dict.fromkeys(ids))
 
 
@@ -240,7 +240,7 @@ def add_model(library, project_id: str, folder: Path) -> None:
     """Offer a model folder in a project: by id when it sits in the models folder, otherwise by its full path."""
     project, folder = library.project(project_id), Path(folder).resolve()
     inside = library.models_dir is not None and folder.parent == Path(library.models_dir).resolve()
-    entry = folder.name.lower() if inside else str(folder)
+    entry = model_id(folder.name) if inside else str(folder)
     if entry not in project.models:
         write_project(replace(project, models=(*project.models, entry)[:ENTRIES_MAX]))
         library.forget_scan()

@@ -79,9 +79,10 @@ def test_the_example_model_runs_on_the_marked_picture_and_is_scored(client):
     picture = media_ids(client)["images/spots.png"]
     result = client.post("/api/detect", json={"media": picture, "model": "blob-finder", "x": 0, "y": 0, "w": 1600, "h": 1200}).json()
     assert not result["cancelled"] and result["frame"] == 0
-    rows = {r["name"]: r for r in result["score"]["rows"]}
+    (compared,) = result["scores"].values()
+    rows = {r["name"]: r for r in compared["rows"]}
     assert rows["all"]["marked"] == 160 and rows["all"]["paired"] >= 150 and rows["all"]["found"] - rows["all"]["paired"] <= 2
-    assert len(result["score"]["marks"]) == 160 and all("paired" in o for o in result["objects"])
+    assert len(compared["in_region"]) == len(compared["mark_paired"]) == 160 and len(compared["paired"]) == len(result["objects"])
 
 
 def test_the_example_model_runs_on_a_video_frame_and_on_a_range(client):

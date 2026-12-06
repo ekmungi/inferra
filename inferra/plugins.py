@@ -35,6 +35,8 @@ log = logging.getLogger(__name__)
 EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"  # the example models that ship with Inferra
 MODEL_FILE = "model.json"
 RESERVED_ID = "marks"  # the page's choice that shows a file's marks, so no model may take it as its id
+# The page names a choice of annotation set with a colon (such as "marks:<set id>"), so model ids never hold one
+SET_CHOICE_MARK = ":"
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 TEXT_MAX = 400  # characters kept of a model's description
 NAME_MAX = 80
@@ -145,11 +147,18 @@ def _broken(model_id: str, folder: Path, error: Exception, example: bool) -> Mod
                      error=f"model.json is not valid: {error}", example=example)
 
 
+def model_id(folder_name: str) -> str:
+    """The id a model folder's name gives: in small letters, with a colon as a hyphen so that it never looks like
+    the page's choice of an annotation set, and never the page's choice of a file's marks."""
+    found = folder_name.lower().replace(SET_CHOICE_MARK, "-")
+    return f"{found}-model" if found == RESERVED_ID else found
+
+
 def list_models(models_dir: Path | None, added: list[Path] = ()) -> list[ModelSpec]:
     """Every model: the examples that ship with Inferra, the folders under models_dir, then added folders.
 
-    A model's id is its folder name; an added folder whose name is taken gets a short suffix made
-    from its full path, so its id stays the same between starts.
+    A model's id is its folder name (see model_id); an added folder whose name is taken gets a short suffix
+    made from its full path, so its id stays the same between starts.
     """
     folders: list[tuple[Path, bool]] = [(card.parent, True) for card in sorted(EXAMPLES_DIR.glob(f"*/{MODEL_FILE}"))]
     if models_dir and Path(models_dir).is_dir():
@@ -157,17 +166,15 @@ def list_models(models_dir: Path | None, added: list[Path] = ()) -> list[ModelSp
     folders += [(Path(folder), False) for folder in added if (Path(folder) / MODEL_FILE).is_file()]
     specs: dict[str, ModelSpec] = {}
     for folder, example in folders:
-        model_id = folder.name.lower()
-        if model_id == RESERVED_ID:
-            model_id = f"{model_id}-model"
-        if model_id in specs:
-            if specs[model_id].folder.resolve() == folder.resolve():
+        found = model_id(folder.name)
+        if found in specs:
+            if specs[found].folder.resolve() == folder.resolve():
                 continue  # the same folder listed twice
-            model_id = f"{model_id}-{hashlib.sha1(folder.resolve().as_posix().encode()).hexdigest()[:4]}"
+            found = f"{found}-{hashlib.sha1(folder.resolve().as_posix().encode()).hexdigest()[:4]}"
         try:
-            specs[model_id] = read_spec(model_id, folder, example)
+            specs[found] = read_spec(found, folder, example)
         except (ValueError, KeyError, TypeError, OSError) as error:
-            specs[model_id] = _broken(model_id, folder, error, example)
+            specs[found] = _broken(found, folder, error, example)
     # Your own models first, the examples last
     return sorted(specs.values(), key=lambda spec: spec.example)
 

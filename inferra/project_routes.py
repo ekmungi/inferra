@@ -21,7 +21,7 @@ from inferra.annotation_sets import DEFAULT_LABEL, LABEL_MAX, check_label
 from inferra.annotations import AnnotationError
 from inferra.importing import chosen_media, read_all, summary, write_all
 from inferra.media import kind_of
-from inferra.plugins import MODEL_FILE, read_spec
+from inferra.plugins import MODEL_FILE, model_id, read_spec
 from inferra.sources import media_id, media_in
 
 CHOICES_KEPT = 64  # the most recent choices the server remembers; an older one must be chosen again
@@ -142,7 +142,7 @@ def _model_item(folder: Path) -> dict:
     if not (folder / MODEL_FILE).is_file():
         return {"name": folder.name, "error": f"{folder.name} holds no {MODEL_FILE}, so it is not a model folder."}
     try:
-        spec = read_spec(folder.name.lower(), folder)
+        spec = read_spec(model_id(folder.name), folder)
     except (ValueError, KeyError, TypeError, OSError) as error:
         return {"name": folder.name, "error": f"{folder.name}: model.json is not valid: {error}"}
     return {"name": spec.name, "id": spec.id}

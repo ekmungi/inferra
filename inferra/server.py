@@ -26,7 +26,7 @@ from inferra.library import Library
 from inferra.plugins import ModelSpec
 from inferra.project_routes import choose, project_routes
 from inferra.runs import RunManager
-from inferra.scoring import inside, score
+from inferra.scoring import as_points, scored, with_old_score
 from inferra.tiling import Cancelled
 
 log = logging.getLogger(__name__)
@@ -107,13 +107,15 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     @app.get("/api/media/{media_id}")
     def media_info(media_id: str) -> dict:
         source, item = library.source(media_id), library.info(media_id)
-        marks = library.marks(media_id)
+        sets = library.annotations(media_id)  # every set that holds the picture, in one answer
+        first = sets[0] if sets else None
         stat = item.path.stat()
         return {"id": media_id, "name": item.name, "kind": item.kind, "width": source.width, "height": source.height,
                 "version": f"{stat.st_size}-{int(stat.st_mtime)}",  # in frame addresses, so a replaced video is not shown from the cache
-                "frames": source.frames, "fps": source.fps, "mpp": source.mpp, "case": library.case(media_id),
-                "marks": marks["marks"] if marks else [], "marks_note": marks["note"] if marks else "",
-                "marks_distance": marks["distance"] if marks else None}
+                "frames": source.frames, "fps": source.fps, "mpp": source.mpp, "case": library.case(media_id), "sets": sets,
+                # What the page read before it knew of sets: the first set, its marks as points
+                "marks": as_points(first["marks"]) if first else [], "marks_note": first["note"] if first else "",
+                "marks_distance": first["distance"] if first else None}
 
     @app.get("/api/media/{media_id}/thumbnail")
     def thumbnail(media_id: str) -> Response:
@@ -173,21 +175,10 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             log.exception("run failed for model %s", spec.id)
             raise HTTPException(500, f"The model could not run: {error}") from None
 
-    def scored(result: dict, marks: dict | None, spec: ModelSpec) -> dict:
-        """Add the comparison with the marks inside the region, when the file has marks."""
-        if not marks:
-            return result
-        in_region = [m for m in marks["marks"] if inside(m, result["region"])]
-        compared = score(in_region, result["objects"], spec.classes, marks["distance"])
-        for item, ok in zip(result["objects"], compared.pop("object_paired")):
-            item["paired"] = ok
-        compared["marks"] = [{**m, "paired": ok} for m, ok in zip(in_region, compared.pop("mark_paired"))]
-        return {**result, "score": compared}
-
     @app.post("/api/detect")
     def detect(request: DetectRequest) -> dict:
         source, spec = library.source(request.media), library.spec(request.model)
-        marks = library.marks(request.media)
+        sets = library.annotations(request.media)
 
         def work(ticket):
             detector = ready_detector(ticket, spec)
@@ -196,7 +187,9 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         result = run_or_report(work, spec, request.group)
         if result.get("cancelled"):
             return result
-        return {**scored(result, marks, spec), "cancelled": False, "model": spec.id, "media": request.media}
+        # Scored against every set, so the page can switch sets without running again
+        compared = with_old_score(scored(result, sets, spec.classes), sets)
+        return {**compared, "cancelled": False, "model": spec.id, "media": request.media}
 
     @app.post("/api/detect-range")
     def detect_range(request: RangeRequest) -> dict:
