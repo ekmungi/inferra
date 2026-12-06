@@ -6,9 +6,10 @@ per picture, which names the picture it belongs to:
     {"picture": "images/spots.png", "note": "Marked by A. on 3 May.", "distance": 10,
      "marks": [{"x": 120.5, "y": 88.0, "cls": "spot"}, ...]}
 
-x and y are in picture pixels. An object pairs with a mark when its centre lies within distance
-pixels of it, one object to one mark, closest pairs first; when the model knows every class the marks
-use, an object pairs only with a mark of its own class.
+x and y are in picture pixels. A mark may also hold a "box" and an "outline" (inferra.objects), which are
+drawn and never change how it pairs. An object pairs with a mark when its centre lies within distance pixels
+of it, one object to one mark, closest pairs first; when the model knows every class the marks use, an object
+pairs only with a mark of its own class.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
+from inferra.objects import clean_object
+
 log = logging.getLogger(__name__)
 
 MARKS_SUFFIX = ".marks.json"
@@ -27,25 +30,36 @@ MAX_MARKS = 200_000
 ALL = "all"  # the row that ignores class
 
 
-def read_marks(path: Path) -> dict | None:
-    """A marks file as {"note", "distance", "marks"}, or None when it cannot be read; bad entries are dropped."""
+def read_marks_counted(path: Path) -> tuple[dict | None, int]:
+    """A marks file as {"note", "distance", "marks"}, and how many boxes and outlines in it could not be read.
+
+    (None, 0) when the file cannot be read. An entry without a finite centre is dropped; an entry whose box or
+    outline is malformed keeps its centre and class without it (inferra.objects.clean_object). At most MAX_MARKS
+    entries are read.
+    """
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         log.warning("ignoring the marks in %s: %s", path, error)
-        return None
+        return None, 0
     if not isinstance(raw, dict) or not isinstance(raw.get("marks"), list):
         log.warning("ignoring the marks in %s: it needs a list called marks", path)
-        return None
-    marks = []
+        return None, 0
+    marks, unread = [], 0
     for entry in raw["marks"][:MAX_MARKS]:
-        try:
-            marks.append({"x": float(entry["x"]), "y": float(entry["y"]), "cls": str(entry.get("cls", "object"))[:80]})
-        except (KeyError, TypeError, ValueError):
-            continue
+        item, dropped = clean_object(entry)
+        if item is not None:
+            marks.append(item)
+            unread += dropped
     distance = raw.get("distance", DEFAULT_DISTANCE)
     distance = float(distance) if isinstance(distance, (int, float)) and distance > 0 else DEFAULT_DISTANCE
-    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks}
+    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks}, unread
+
+
+def read_marks(path: Path) -> dict | None:
+    """A marks file as {"note", "distance", "marks"}, or None when it cannot be read; bad entries and shapes are
+    dropped (read_marks_counted counts the shapes)."""
+    return read_marks_counted(path)[0]
 
 
 def inside(item: dict, region: list | tuple) -> bool:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from itertools import chain
 
 import cv2
 import numpy as np
@@ -21,6 +22,7 @@ MAX_COORDINATE = 1e9  # pixels: far beyond any picture, and small enough that pr
 DENSE = 20_000  # points; a longer ring is thinned evenly before simplifying, which bounds the work
 DECIMALS = 2  # coordinates are kept to a hundredth of a pixel
 FLAT = 1e-9  # pixels; points no further than this from one line enclose nothing
+_PLAIN = frozenset((int, float))  # the types JSON numbers are read as; true and false are of type bool
 
 
 def _is_number(value: object) -> bool:
@@ -28,22 +30,26 @@ def _is_number(value: object) -> bool:
     return isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, (bool, np.bool_))
 
 
-def _is_point(value: object) -> bool:
-    """Whether a value is [x, y], or [x, y, z] as GeoJSON may write it, with numbers for x and y."""
-    return isinstance(value, (list, tuple)) and len(value) in (2, 3) and _is_number(value[0]) and _is_number(value[1])
-
-
 def _points(raw: object) -> np.ndarray | None:
-    """Raw points as an (n, 2) float array of finite coordinates within any picture, or None when they are not."""
+    """Raw points as an (n, 2) float array of finite coordinates within any picture, or None when they are not.
+
+    A point is [x, y], or [x, y, z] as GeoJSON may write it, with numbers for x and y.
+    """
     if isinstance(raw, np.ndarray):
         if raw.ndim != 2 or raw.shape[1] not in (2, 3) or raw.dtype.kind not in "iuf":
             return None
         points = raw[:, :2].astype(float)
-    elif isinstance(raw, (list, tuple)) and len(raw) <= MAX_INPUT and all(_is_point(p) for p in raw):
-        points = np.array([p[:2] for p in raw], dtype=float).reshape(-1, 2)
+    elif isinstance(raw, (list, tuple)) and len(raw) <= MAX_INPUT:
+        if not all(isinstance(p, (list, tuple)) and 2 <= len(p) <= 3 for p in raw):
+            return None
+        xs, ys = [p[0] for p in raw], [p[1] for p in raw]
+        # exact types first: this runs for every outline of every file read, and most coordinates are plain numbers
+        if not all(type(v) in _PLAIN or _is_number(v) for v in chain(xs, ys)):
+            return None
+        points = np.array([xs, ys], dtype=float).T.reshape(-1, 2)
     else:
         return None
-    if len(points) > MAX_INPUT or not (np.isfinite(points).all() and (np.abs(points) <= MAX_COORDINATE).all()):
+    if not (np.isfinite(points).all() and (np.abs(points) <= MAX_COORDINATE).all()):
         return None
     return points
 
@@ -77,8 +83,8 @@ def _ring(raw: object) -> np.ndarray | None:
 
 
 def _listed(points: np.ndarray) -> list[list[float]]:
-    """An (n, 2) array as the [[x, y], ...] lists a JSON file holds."""
-    return [[float(x), float(y)] for x, y in np.round(points, DECIMALS)]
+    """An (n, 2) array of rounded coordinates as the [[x, y], ...] lists a JSON file holds."""
+    return points.tolist()
 
 
 def _keep(points: np.ndarray, tolerance: float, budget: int) -> np.ndarray | None:
