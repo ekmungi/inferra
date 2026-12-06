@@ -19,6 +19,7 @@ from pathlib import Path
 
 from inferra.media import SUFFIXES, kind_of
 from inferra.plugins import MODEL_FILE, read_spec
+from inferra.safe_write import write_text_safely
 
 log = logging.getLogger(__name__)
 
@@ -75,9 +76,7 @@ def read_sources(data_dir: Path) -> dict:
 
 def _write_sources(data_dir: Path, sources: dict) -> None:
     target = Path(data_dir) / SOURCES_FILE
-    partial = target.with_name(SOURCES_FILE + ".part")
-    partial.write_text(json.dumps(sources, indent=2), encoding="utf-8")
-    partial.replace(target)  # a reader never sees half a file
+    write_text_safely(target, json.dumps(sources, indent=2))  # a reader never sees half a file
 
 
 def media_in(folder: Path, project: str, prefix: str = "") -> list[MediaInfo]:

@@ -12,10 +12,11 @@ import logging
 from functools import partial
 from pathlib import Path
 
-from inferra.move_files import PART, MoveFailed, drop_journal, rename_new, why, without_picture, write_whole
+from inferra.move_files import MoveFailed, drop_journal, rename_new, why, without_picture
 from inferra.move_plan import JOURNAL, V1_SUFFIX
 from inferra.project_file import code_of, internal_path
 from inferra.projects import PROJECT_FILE
+from inferra.safe_write import PART, write_file_safely
 
 log = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ def _strip(path: Path, picture: str) -> None:
     """Take the picture name the move added out of a marks file again, when it holds it."""
     text = without_picture(path.read_bytes().decode("utf-8"), picture)
     if text is not None:
-        write_whole(path, text.encode("utf-8"))
+        write_file_safely(path, text.encode("utf-8"))
 
 
 def _attempt(stuck: list[str], label: str, action, *args) -> None:

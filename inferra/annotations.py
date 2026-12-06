@@ -21,6 +21,7 @@ from inferra.annotation_formats.common import AnnotationError, Entry, counted
 from inferra.annotation_formats.detect import detect_format, folder_files
 from inferra.annotation_formats.matching import PictureIndex, picture_size
 from inferra.media import kind_of
+from inferra.safe_write import write_text_safely
 from inferra.scoring import DEFAULT_DISTANCE, MAX_MARKS
 
 __all__ = ["AnnotationError", "Imported", "combine", "detect_format", "read_annotations", "write_marks"]
@@ -249,9 +250,4 @@ def write_marks(marks: Mapping, target: Path) -> None:
         text = json.dumps(dict(marks), indent=1, allow_nan=False)
     except (TypeError, ValueError) as error:
         raise AnnotationError(f"{target.name}: these marks cannot be written: {error}") from None
-    partial = target.with_name(target.name + ".part")
-    try:
-        partial.write_text(text, encoding="utf-8")
-        partial.replace(target)
-    finally:
-        partial.unlink(missing_ok=True)
+    write_text_safely(target, text)

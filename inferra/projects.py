@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from inferra.media import kind_of
+from inferra.safe_write import write_text_safely
 from inferra.sources import MediaInfo, media_id, media_in
 
 log = logging.getLogger(__name__)
@@ -133,9 +134,7 @@ def write_project(project: Project) -> None:
     if project.error:
         raise ValueError(f"{project.name}: {project.error} Repair or delete the file first.")
     target = project.folder / PROJECT_FILE
-    partial = target.with_name(PROJECT_FILE + ".part")
-    partial.write_text(json.dumps(project.to_json(), indent=2), encoding="utf-8")
-    partial.replace(target)
+    write_text_safely(target, json.dumps(project.to_json(), indent=2))
 
 
 def project_media(project: Project) -> list[MediaInfo]:
@@ -180,9 +179,7 @@ def write_open(data_dir: Path, folders: list[Path]) -> None:
     target = Path(data_dir) / OPEN_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
     paths = list(dict.fromkeys(str(Path(f).resolve()) for f in folders))
-    partial = target.with_name(OPEN_FILE + ".part")
-    partial.write_text(json.dumps({"open": paths}, indent=2), encoding="utf-8")
-    partial.replace(target)
+    write_text_safely(target, json.dumps({"open": paths}, indent=2))
 
 
 def folders_in(data_dir: Path) -> list[Path]:

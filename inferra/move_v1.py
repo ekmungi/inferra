@@ -18,15 +18,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # The steps look these names up in this module when they run, so a test can stand in for a disk that refuses.
-from inferra.move_files import PART, MoveFailed, with_picture
+from inferra.move_files import MoveFailed, with_picture
 from inferra.move_files import drop_journal as _drop_journal
 from inferra.move_files import rename_new as _rename
 from inferra.move_files import why as _why
-from inferra.move_files import write_whole as _write_bytes
 from inferra.move_journal import undo_journal
 from inferra.move_plan import JOURNAL, V1_SUFFIX, MovePlan, MoveRefused, plan_move
 from inferra.project_file import Project, file_name, write_project
 from inferra.projects import PROJECT_FILE
+from inferra.safe_write import write_file_safely as _write_bytes
+from inferra.safe_write import write_text_safely
 
 __all__ = ["JOURNAL", "MoveFailed", "MoveRefused", "move_project", "undo_journal"]
 
@@ -140,12 +141,8 @@ class WriteNew:
         return Path(self.project.folder) / file_name(self.project.id)
 
     def apply(self) -> None:
-        """Write the project file, leaving no temporary file behind when the write fails."""
-        try:
-            write_project(self.project)
-        except BaseException:
-            self.path.with_name(self.path.name + PART).unlink(missing_ok=True)
-            raise
+        """Write the project file; its temporary file never stays behind."""
+        write_project(self.project)
 
     def undo(self) -> None:
         """Remove the project file."""
@@ -185,13 +182,7 @@ def _journal(plan: MovePlan, steps: list) -> dict:
 
 def _write_journal(folder: Path, record: dict) -> None:
     """Write the journal whole, through a temporary file that never stays behind."""
-    target = Path(folder) / JOURNAL
-    temporary = target.with_name(JOURNAL + PART)
-    try:
-        temporary.write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_text_safely(Path(folder) / JOURNAL, json.dumps(record, indent=1, ensure_ascii=False))
 
 
 def move_project(folder: Path, code: str) -> Project:

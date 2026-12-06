@@ -1,5 +1,6 @@
 """What the move of a format 1 project rests on: renaming without replacing, writing a file whole, adding a
-picture's name to a marks file so that it can be taken out again exactly, and the failure a move reports."""
+picture's name to a marks file so that it can be taken out again exactly, and the failure a move reports.
+Files are written whole by inferra.safe_write."""
 
 from __future__ import annotations
 
@@ -8,8 +9,6 @@ import json
 from pathlib import Path
 
 from inferra.move_plan import JOURNAL
-
-PART = ".part"  # the suffix of a file Inferra is still writing
 
 
 class MoveFailed(RuntimeError):
@@ -27,17 +26,6 @@ def rename_new(source: Path, target: Path) -> None:
     if Path(target).exists():
         raise FileExistsError(errno.EEXIST, "A file of that name exists already", str(target))
     Path(source).rename(target)
-
-
-def write_whole(path: Path, data: bytes) -> None:
-    """Write a file whole through a temporary file beside it, which never stays behind."""
-    path = Path(path)
-    temporary = path.with_name(path.name + PART)
-    try:
-        temporary.write_bytes(data)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def _insertion(picture: str) -> str:

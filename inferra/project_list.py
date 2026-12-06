@@ -17,6 +17,7 @@ from pathlib import Path
 from inferra.annotation_sets import SETS_FOLDER
 from inferra.project_file import Entries, Project, code_of, project_files, write_project
 from inferra.projects import NOTE_MAX, PROJECT_FILE, check_project_name, folders_in, project_name
+from inferra.safe_write import write_text_safely
 
 log = logging.getLogger(__name__)
 
@@ -73,9 +74,7 @@ def write_outside(data_dir: Path, folders: Iterable[Path]) -> None:
     target = Path(data_dir) / LIST_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
     paths = [str(p) for p in _once(data_dir, folders)]
-    partial = target.with_name(LIST_FILE + ".part")
-    partial.write_text(json.dumps({"outside": paths}, indent=2), encoding="utf-8")
-    partial.replace(target)  # a reader never sees half a file
+    write_text_safely(target, json.dumps({"outside": paths}, indent=2))  # a reader never sees half a file
 
 
 def data_folders(data_dir: Path) -> list[Path]:

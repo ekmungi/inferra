@@ -361,7 +361,7 @@ def test_written_marks_read_back_as_inferra_reads_them(tmp_path):
 
 def test_a_failed_write_leaves_the_old_marks_and_no_temporary_file(tmp_path, monkeypatch):
     target = write(tmp_path / "a.marks.json", "old")
-    monkeypatch.setattr(Path, "replace", lambda self, other: (_ for _ in ()).throw(OSError("disk full")))
+    monkeypatch.setattr("inferra.safe_write.os.replace", lambda a, b: (_ for _ in ()).throw(OSError("disk full")))
     with pytest.raises(OSError, match="disk full"):
         write_marks({"note": "", "distance": 10, "marks": []}, target)
     assert target.read_text(encoding="utf-8") == "old" and [p.name for p in tmp_path.iterdir()] == ["a.marks.json"]

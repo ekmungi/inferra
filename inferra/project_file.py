@@ -26,6 +26,7 @@ from datetime import date
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from inferra.projects import ENTRIES_MAX, NOTE_MAX, PROJECT_NAME_MAX, clean_layout, is_path, project_name
+from inferra.safe_write import write_text_safely
 
 log = logging.getLogger(__name__)
 
@@ -266,9 +267,7 @@ def write_project(project: Project) -> Path:
     if others:
         raise ValueError(f"{project.name}: the folder holds another project file ({', '.join(others)}), "
                          "so Inferra does not write a second one.")
-    partial = target.with_name(target.name + ".part")
-    partial.write_text(json.dumps(project.to_json(), indent=2), encoding="utf-8")
-    partial.replace(target)
+    write_text_safely(target, json.dumps(project.to_json(), indent=2))
     return target
 
 
