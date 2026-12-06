@@ -152,3 +152,58 @@ def test_a_set_label_that_is_empty_or_too_long_is_refused(place, monkeypatch, la
     notes = choose(client, monkeypatch, "annotation-files", [place["points"]])
     assert client.post("/api/annotations/preview", json={"annotations": [notes["choice"]], "project": demo,
                                                          "set_label": label}).status_code == 422
+
+
+def coco_polygons(folder, *names):
+    """A COCO file in folder giving each named picture one square outline of class plaque; returns its path."""
+    path = folder / "outlines.json"
+    path.write_text(json.dumps({
+        "images": [{"id": i, "file_name": name} for i, name in enumerate(names)],
+        "categories": [{"id": 1, "name": "plaque"}],
+        "annotations": [{"image_id": i, "category_id": 1, "segmentation": [[2, 2, 12, 2, 12, 12, 2, 12]]}
+                        for i in range(len(names))]}))
+    return path
+
+
+def preview(client, monkeypatch, annotations, folder_choice, label):
+    """The preview of one annotation file against the chosen folder, for the set label."""
+    notes = choose(client, monkeypatch, "annotation-files", [annotations])
+    return client.post("/api/annotations/preview", json={"annotations": [notes["choice"]], "files": [folder_choice],
+                                                         "set_label": label}).json()
+
+
+def test_the_preview_names_the_shape_of_what_it_read(place, monkeypatch):
+    client = place["client"]
+    folder = choose(client, monkeypatch, "folder", [place["shots"]])["choice"]
+    outlined = preview(client, monkeypatch, coco_polygons(place["shots"].parent, "a.png"), folder, "Shapes")
+    assert outlined["shape"] == "outlines" and outlined["objects"] == 1
+    assert preview(client, monkeypatch, place["points"], folder, "Shapes")["shape"] == "points"
+
+
+def test_the_set_records_the_shape_imported(place, monkeypatch):
+    client, data = place["client"], place["data"]
+    folder = choose(client, monkeypatch, "folder", [place["shots"]])["choice"]
+    outlines = preview(client, monkeypatch, coco_polygons(place["shots"].parent, "a.png", "b.png"), folder, "Shapes")
+    made = client.post("/api/projects", json={"name": "Plates", "files": [folder], "imports": [outlines["import"]],
+                                              "set_label": "Shapes"})
+    assert made.json()["marks"] == {"written": 2, "skipped": 0}
+
+    def stored_shape():
+        """The shape the project file records for the set."""
+        (stored,) = project_json(data / "Plates")["internal"]["annotations"]
+        return stored["shape"]
+
+    assert stored_shape() == "outlines"
+    plates = made.json()["id"]
+
+    def import_into_set(pending):
+        """Import a previewed file into the set again, replacing the annotations of the pictures it has."""
+        saved = client.post("/api/projects/settings", json={"project": plates, "name": "Plates", "imports": [pending],
+                                                            "set_label": "Shapes", "replace_marks": True})
+        return saved.json()["marks"]
+
+    points = preview(client, monkeypatch, place["points"], folder, "Shapes")
+    assert import_into_set(points["import"]) == {"written": 1, "skipped": 0}
+    assert stored_shape() == "mixed"  # a.png now holds points, b.png still outlines
+    assert import_into_set(outlines["import"]) == {"written": 2, "skipped": 0}
+    assert stored_shape() == "outlines"  # every picture of the set was replaced

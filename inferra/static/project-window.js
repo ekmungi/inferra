@@ -99,6 +99,11 @@ async function chooseForWindow(kind) {
   }
 }
 
+/** How the preview names the shape of the objects read: "as outlines", or "as a mix of points, boxes and outlines". */
+function shapeText(shape) {
+  return shape === "mixed" ? "as a mix of points, boxes and outlines" : `as ${shape || "points"}`;
+}
+
 /** The chosen annotation files and folders, and what reading them found. */
 function showAnnotations() {
   $("pw-annotations").replaceChildren(...pw.annotations.flatMap((choice) => choice.items.map((item) => make("li", "", item.name))));
@@ -107,7 +112,7 @@ function showAnnotations() {
   $("pw-replace").checked = false;
   if (!seen) { $("pw-preview").textContent = ""; return; }
   const classes = Object.entries(seen.classes).map(([cls, n]) => `${cls} ${number(n)}`).join(", ");
-  const parts = [`${number(seen.objects)} objects on ${number(seen.pictures)} pictures (${classes || "no classes"}).`];
+  const parts = [`${number(seen.objects)} objects on ${number(seen.pictures)} pictures (${classes || "no classes"}), ${shapeText(seen.shape)}.`];
   if (seen.without) parts.push(`${number(seen.without)} pictures have no annotations.`);
   if (seen.unmatched) parts.push(`${number(seen.unmatched)} annotated names fit no picture, such as ${seen.unmatched_sample.join(", ")}.`);
   parts.push(...seen.warnings);

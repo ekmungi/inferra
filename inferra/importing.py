@@ -4,7 +4,8 @@ The window first asks for a preview: the chosen annotation files are read agains
 the pictures chosen beside them (inferra.annotations), and the result waits on the server under an id. When
 the project is created or saved, the window sends that id with a set label, and the annotations are written
 into the project's internal set with that label, one file per picture. A set that does not exist yet is made,
-and it records the original files it was converted from.
+and it records the original files it was converted from. The summary and the set name the shape of the objects:
+points, boxes, outlines or mixed.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pathlib import Path
 from inferra.annotation_sets import write_document
 from inferra.annotations import AnnotationError, Imported, combine, read_annotations
 from inferra.media import kind_of
+from inferra.objects import merge_shapes, shape_of
 from inferra.project_file import CLASS_MAX, SET_FORMATS
 from inferra.sources import MediaInfo, media_id, media_in
 
@@ -65,12 +67,13 @@ def read_all(annotations: list[Path], media: list[MediaInfo], distance: float) -
 
 
 def summary(imported: Imported, with_marks: set[str]) -> dict:
-    """What the window shows before anything is written."""
+    """What the window shows before anything is written, the shape of the objects read included."""
     marked = imported.marked
     return {"format": imported.format, "pictures": len(marked), "objects": sum(len(m["marks"]) for m in marked.values()),
             "classes": imported.classes, "without": len(imported.without_annotations),
             "unmatched": len(imported.unmatched), "unmatched_sample": imported.unmatched[:SAMPLE],
-            "warnings": imported.warnings, "have_marks": len(with_marks & set(marked))}
+            "warnings": imported.warnings, "have_marks": len(with_marks & set(marked)),
+            "shape": shape_of(m for document in marked.values() for m in document["marks"])}
 
 
 def _made_from(sources: Iterable[str]) -> str | tuple[str, ...] | None:
@@ -99,12 +102,28 @@ def _target_set(library, project_id: str, label: str, pending: Pending):
     return library.add_set(project_id, label, _set_format(pending), _made_from(pending.sources))
 
 
-def _store_set(library, project_id: str, index, pending: Pending, written: list[dict]) -> None:
-    """Record in the project file the classes and original files that the written annotations add to the set."""
+def _set_shape(index, written: dict[str, dict]) -> str:
+    """The set's shape once the written documents, by picture name, are in it, from the set as it was before.
+
+    The shape of what was written replaces the set's when every file the set had was replaced (a new set has
+    none), and is merged with it otherwise. Documents without objects say nothing about the shape.
+    """
+    objects = [m for document in written.values() for m in document["marks"]]
+    if not objects:
+        return index.entry.shape
+    replaced = {index.file_for(name) for name in written} - {None}
+    added = shape_of(objects)
+    return added if len(replaced) == len(index.files) else merge_shapes(index.entry.shape, added)
+
+
+def _store_set(library, project_id: str, index, pending: Pending, written: dict[str, dict]) -> None:
+    """Record in the project file the classes, original files and shape that the written annotations, by picture
+    name, give the set."""
     entry = index.entry
     old = entry.made_from if isinstance(entry.made_from, tuple) else (entry.made_from,) if entry.made_from else ()
-    classes = tuple(dict.fromkeys([*entry.classes, *_classes_of(written)]))
-    updated = replace(entry, classes=classes, made_from=_made_from([*old, *pending.sources]))
+    classes = tuple(dict.fromkeys([*entry.classes, *_classes_of(written.values())]))
+    updated = replace(entry, classes=classes, made_from=_made_from([*old, *pending.sources]),
+                      shape=_set_shape(index, written))
     if updated != entry:
         library.update_set(project_id, updated)
 
@@ -114,10 +133,11 @@ def write_all(library, project_id: str, pending: Pending, distance: float, repla
 
     A picture that has a file in the set already is left alone unless replace_marks, and a picture that is not
     in the project (chosen, but refused when the files were added) is skipped. Returns how many pictures were
-    written and skipped. Raises ValueError for a label that cannot be one.
+    written and skipped. The set records the shape of the objects written (see _set_shape). Raises ValueError
+    for a label that cannot be one.
     """
     own = library.media(project_id)
-    index, written, skipped = None, [], 0
+    index, written, skipped = None, {}, 0
     for name, document in pending.imported.marked.items():
         item = own.get(media_id(pending.paths[name]))
         if item is None:
@@ -130,7 +150,7 @@ def write_all(library, project_id: str, pending: Pending, distance: float, repla
         if pending.imported.format != "marks":  # a marks file keeps its own matching distance
             document = {**document, "distance": distance}
         write_document(index, item.name, document)
-        written.append(document)
+        written[item.name] = document
     if written:
         _store_set(library, project_id, index, pending, written)
     return {"written": len(written), "skipped": skipped}
