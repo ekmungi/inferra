@@ -1,4 +1,5 @@
-"""Read QuPath's GeoJSON, one file per picture: points stay points, outlines become their centroid."""
+"""Read QuPath's GeoJSON, one file per picture: points stay points, and an outlined object is placed at its
+centroid and keeps as its outline the outer ring of its polygon, or of the largest polygon of a MultiPolygon."""
 
 from __future__ import annotations
 
@@ -6,9 +7,10 @@ from collections import Counter
 from pathlib import Path
 
 from inferra.annotation_formats.common import (
-    DEFAULT_CLASS, AnnotationError, Entry, Reading, class_name, counted, load_json, mark,
+    DEFAULT_CLASS, AnnotationError, Entry, Reading, class_name, counted, load_json, mark, unread_shapes, with_shapes,
 )
 from inferra.annotation_formats.geometry import polygon_centre
+from inferra.outlines import largest_ring, made_outline
 
 
 def looks_like(data: object) -> bool:
@@ -54,17 +56,41 @@ def _centres(kind: object, coordinates: object) -> list:
     raise ValueError(str(kind))
 
 
-def _placed(feature: dict, cls: str) -> list[dict]:
-    """One feature's marks; empty when it has no shape that can be placed."""
+def _outer_ring(kind: object, coordinates: object) -> object:
+    """The ring an outlined geometry keeps: a Polygon's outer ring, or the outer ring of a MultiPolygon's largest
+    polygon (holes left out); None when there is none to read."""
+    if kind == "Polygon":
+        return coordinates[0] if isinstance(coordinates, list) and coordinates else None
+    polygons = coordinates if isinstance(coordinates, list) else []
+    return largest_ring([polygon[0] for polygon in polygons if isinstance(polygon, list) and polygon])
+
+
+def _outline(kind: object, coordinates: object) -> tuple[list | None, int]:
+    """The outline of an outlined geometry, and 1 when it has one that cannot be read; (None, 0) for points."""
+    if kind not in ("Polygon", "MultiPolygon"):
+        return None, 0
+    ring = _outer_ring(kind, coordinates)
+    outline = None if ring is None else made_outline(ring)
+    return outline, int(outline is None)
+
+
+def _placed(feature: dict, cls: str) -> tuple[list[dict], int]:
+    """One feature's marks, with its outline when it has one, and how many outlines could not be read; no marks
+    when it has no shape that can be placed."""
     geometry = feature.get("geometry")
     if not isinstance(geometry, dict):
-        return []
+        return [], 0
+    kind, coordinates = geometry.get("type"), geometry.get("coordinates")
     try:
-        centres = _centres(geometry.get("type"), geometry.get("coordinates"))
+        centres = _centres(kind, coordinates)
     except ValueError:
-        return []
+        return [], 0
     found = [mark(p[0], p[1], cls) for p in centres if isinstance(p, (list, tuple)) and len(p) >= 2]
-    return [m for m in found if m]
+    found = [m for m in found if m]
+    if not found:
+        return [], 0
+    outline, unread = _outline(kind, coordinates)
+    return [with_shapes(m, outline=outline)[0] for m in found], unread
 
 
 def _shape(feature: dict) -> str:
@@ -77,14 +103,15 @@ def read(path: Path, cls: str | None) -> Reading:
     """One picture's objects. cls names objects that carry no class."""
     features = _features(path, load_json(path))
     default = cls or DEFAULT_CLASS
-    marks, skipped, unnamed = [], Counter(), 0
+    marks, skipped, unnamed, unread = [], Counter(), 0, 0
     for feature in features:
         named = _class_of(feature)
-        found = _placed(feature, named or default)
+        found, unreadable = _placed(feature, named or default)
         if not found:
             skipped[_shape(feature)] += 1
             continue
         unnamed += named is None
+        unread += unreadable
         marks.extend(found)
     if features and not marks:
         raise AnnotationError(f"{path.name}: none of its {counted(len(features), 'object')} is a point or an "
@@ -93,4 +120,6 @@ def read(path: Path, cls: str | None) -> Reading:
                 for shape, number in skipped.items()]
     if unnamed:
         warnings.append(f"{path.name}: {counted(unnamed, 'object')} without a class, imported as '{default}'")
+    if unread:
+        warnings.append(unread_shapes(path.name, unread))
     return Reading((Entry(path.stem, tuple(marks), path),), tuple(warnings))

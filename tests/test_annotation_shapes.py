@@ -1,5 +1,6 @@
-"""Importers keep the shapes other tools wrote (COCO polygons, boxes and run-length masks), while every object keeps
-the centre it had when only points were imported, so counts and scores do not change."""
+"""Importers keep the shapes other tools wrote (COCO polygons, boxes and run-length masks, GeoJSON polygons and
+instance masks), while every object keeps the centre it had when only points were imported, so counts and scores do
+not change."""
 
 import numpy as np
 import pytest
@@ -7,7 +8,9 @@ import pytest
 from inferra.annotation_formats import rle
 from inferra.annotations import read_annotations
 from inferra.outlines import outline_box
-from test_annotations import coco, pictures, points, write  # the fixtures of the point-only tests
+from test_annotations import (  # the fixtures of the point-only tests
+    coco, feature, mask, pictures, points, square, two_objects, write,
+)
 
 
 def marks_of(imported, name: str) -> list[dict]:
@@ -170,3 +173,97 @@ def test_rle_decoding_gives_the_part_of_the_mask_that_holds_the_object():
     wide = block(slice(38, 40), slice(0, 2)) | block(slice(0, 1), slice(1, 3))  # runs that cross into the next column
     window, left, top = rle.decode_rle({"size": [40, 60], "counts": to_string(encode(wide))})
     assert (left, top) == (0, 0) and np.array_equal(window, wide[:, :3])
+
+
+# GeoJSON
+
+def geojson_file(tmp_path, *features: dict):
+    """A GeoJSON FeatureCollection for a.png."""
+    return write(tmp_path / "a.geojson", {"type": "FeatureCollection", "features": list(features)})
+
+
+def test_geojson_objects_keep_the_centres_they_had_before(tmp_path):
+    path = geojson_file(tmp_path,
+                        feature("Point", [1, 2], classification={"name": "Tumor"}),
+                        feature("MultiPoint", [[3, 4], [5, 6]], classification="Stroma"),
+                        feature("Polygon", [square(0, 0, 10), square(5, 0, 5)], name="Holed"),
+                        feature("MultiPolygon", [[square(0, 20, 4)], [square(10, 20, 2)]]))
+    found = points(read_annotations(path, pictures(tmp_path, "a.png")), "a.png")
+    assert [cls for _, _, cls in found] == ["Tumor", "Stroma", "object", "Holed", "Stroma"]
+    assert [(x, y) for x, y, _ in found] == [(1, 2), (3, 4), pytest.approx((3.8, 21.8)),
+                                             pytest.approx((12.5 / 3, 17.5 / 3)), (5, 6)]
+
+
+def test_a_geojson_polygon_becomes_the_outline_of_its_outer_ring(tmp_path):
+    path = geojson_file(tmp_path, feature("Polygon", [square(0, 0, 10), square(5, 0, 5)], name="Holed"))
+    (holed,) = marks_of(read_annotations(path, pictures(tmp_path, "a.png")), "a.png")
+    # the hole is left out of the outline, but still moves the centre, as it did before
+    assert holed["outline"] == [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]] and "box" not in holed
+    assert (holed["x"], holed["y"]) == pytest.approx((12.5 / 3, 17.5 / 3))
+
+
+def test_a_geojson_multipolygon_keeps_its_largest_polygon(tmp_path):
+    path = geojson_file(tmp_path, feature("MultiPolygon", [[square(10, 20, 2)], [square(0, 20, 4), square(1, 21, 1)]]))
+    (only,) = marks_of(read_annotations(path, pictures(tmp_path, "a.png")), "a.png")
+    assert only["outline"] == [[0.0, 20.0], [4.0, 20.0], [4.0, 24.0], [0.0, 24.0]]  # its outer ring, without the hole
+
+
+def test_geojson_points_stay_points(tmp_path):
+    bare = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [7, 8]}}  # no properties at all
+    empty = {"type": "Feature", "geometry": {"type": "MultiPoint", "coordinates": [[1, 1]]}, "properties": None}
+    imported = read_annotations(geojson_file(tmp_path, bare, empty), pictures(tmp_path, "a.png"))
+    assert marks_of(imported, "a.png") == [{"x": 7.0, "y": 8.0, "cls": "object"}, {"x": 1.0, "y": 1.0, "cls": "object"}]
+    assert any("2 objects without a class" in w for w in imported.warnings)
+
+
+def test_a_geojson_outline_that_cannot_be_read_leaves_its_centre_and_a_warning(tmp_path):
+    line = feature("Polygon", [[[0, 0], [4, 4], [0, 0]]], name="Line")  # encloses nothing
+    raised = feature("Polygon", [[[0, 0, 7], [10, 0, 7], [10, 10, 7], [0, 0, 7]]], name="Raised")  # with heights
+    imported = read_annotations(geojson_file(tmp_path, line, raised), pictures(tmp_path, "a.png"))
+    first, second = marks_of(imported, "a.png")
+    assert first == {"x": 2.0, "y": 2.0, "cls": "Line"}  # the middle of its points, as before
+    assert second["outline"] == [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]]  # heights are left out
+    assert any("1 box or outline could not be read" in w for w in imported.warnings)
+
+
+# Instance masks
+
+def test_each_mask_instance_gets_its_outline_and_its_box(tmp_path):
+    mask(tmp_path / "plaque_masks" / "a.tif", two_objects())
+    block_object, pixel = marks_of(read_annotations(tmp_path / "plaque_masks", pictures(tmp_path, "a.png")), "a.png")
+    # the centres are as before; the boxes hold the pixels, and the outline runs through the edge pixels' middles
+    assert (block_object["x"], block_object["y"], pixel["x"], pixel["y"]) == (12.0, 5.0, 30.5, 20.5)
+    assert block_object["box"] == [10.0, 4.0, 14.0, 6.0] and pixel["box"] == [30.0, 20.0, 31.0, 21.0]
+    assert block_object["outline"] == [[10.5, 4.5], [10.5, 5.5], [13.5, 5.5], [13.5, 4.5]]
+    assert "outline" not in pixel  # a single pixel encloses nothing
+
+
+def test_an_instance_in_two_pieces_keeps_its_larger_piece_and_a_box_around_both(tmp_path):
+    labels = np.zeros((40, 60), dtype=np.uint16)
+    labels[2:12, 2:12] = 3  # numbers with gaps between them, as instance masks often have
+    labels[30:32, 40:42] = 3
+    labels[20:25, 20:30] = 9
+    mask(tmp_path / "m" / "a.png", labels)
+    split, other = marks_of(read_annotations(tmp_path / "m" / "a.png", pictures(tmp_path, "a.png")), "a.png")
+    assert (split["x"], split["y"]) == pytest.approx(((100 * 7 + 4 * 41) / 104, (100 * 7 + 4 * 31) / 104))
+    assert split["box"] == [2.0, 2.0, 42.0, 32.0] and outline_box(split["outline"]) == [2.5, 2.5, 11.5, 11.5]
+    assert other["box"] == [20.0, 20.0, 30.0, 25.0] and outline_box(other["outline"]) == [20.5, 20.5, 29.5, 24.5]
+
+
+def test_a_two_value_mask_split_into_pieces_gives_each_piece_its_outline(tmp_path):
+    pytest.importorskip("scipy")
+    labels = np.zeros((40, 60), dtype=np.uint8)
+    labels[2:6, 2:6] = 255
+    labels[10:20, 30:40] = 255
+    mask(tmp_path / "m" / "a.png", labels)
+    found = marks_of(read_annotations(tmp_path / "m" / "a.png", pictures(tmp_path, "a.png")), "a.png")
+    assert [m["box"] for m in found] == [[2.0, 2.0, 6.0, 6.0], [30.0, 10.0, 40.0, 20.0]]
+    assert [outline_box(m["outline"]) for m in found] == [[2.5, 2.5, 5.5, 5.5], [30.5, 10.5, 39.5, 19.5]]
+
+
+# CSV
+
+def test_csv_points_stay_points(tmp_path):
+    path = write(tmp_path / "all.csv", 'image,x,y,class,box,outline\na.png,1.5,2,cell,"[0, 0, 3, 4]",x\n')
+    imported = read_annotations(path, pictures(tmp_path, "a.png"))
+    assert marks_of(imported, "a.png") == [{"x": 1.5, "y": 2.0, "cls": "cell"}]  # other columns are not shapes

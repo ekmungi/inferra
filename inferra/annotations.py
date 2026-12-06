@@ -1,9 +1,10 @@
-"""Turn other tools' annotation files into Inferra's marks, one point per object.
+"""Turn other tools' annotation files into Inferra's marks: one object per annotated object, at its centre, with
+the box and the outline the file gives it (see inferra.objects).
 
 Reads Inferra's own .marks.json files, CSV files of points, COCO JSON, QuPath GeoJSON and instance
 mask pictures (the readers are in inferra.annotation_formats). Nothing is written while reading:
 read_annotations says what it found, and write_marks saves one picture's marks when the caller asks.
-x and y are full-resolution pixels from the picture's top-left corner.
+x and y are full-resolution pixels from the picture's top-left corner; only the centre is matched and scored.
 """
 
 from __future__ import annotations
