@@ -224,3 +224,26 @@ def test_an_object_too_small_to_simplify_keeps_the_outline_it_was_given():
     assert simplify(tiny) is None and made_outline(tiny) == [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
     assert made_outline(square_traced()) == [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
     assert made_outline([[0, 0], [1, 1]]) is None
+
+
+def comb(teeth: int, depth: float) -> list[list[float]]:
+    """A long thin ring whose edges zigzag depth pixels either side of the line through its two ends: at the
+    tolerance every tooth is kept, at twice the tolerance none is."""
+    top = [[0.0, 0.0]] + [[x, depth if x % 2 else 0.3] for x in range(1, teeth)] + [[float(teeth), 0.0]]
+    bottom = [[x, -depth if x % 2 else -0.3] for x in range(teeth - 1, 0, -1)]
+    return top + bottom
+
+
+def test_a_comb_that_jumps_past_200_points_to_none_keeps_an_outline_of_3_to_200_points():
+    ring = comb(300, 1.5 * TOLERANCE)
+    found = simplify(ring)
+    assert found is not None and 3 <= len(found) <= MAX_POINTS
+    assert len(made_outline(ring)) <= MAX_POINTS
+
+
+def test_a_comb_no_tolerance_can_bring_to_200_points_is_thinned_evenly(monkeypatch):
+    import inferra.outlines as outlines
+
+    monkeypatch.setattr(outlines, "BISECTION_STEPS", 0)  # no tolerance in between is tried
+    found = simplify(comb(300, 1.5 * TOLERANCE))
+    assert found is not None and len(found) == MAX_POINTS

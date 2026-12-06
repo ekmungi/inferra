@@ -22,6 +22,7 @@ MAX_COORDINATE = 1e9  # pixels: far beyond any picture, and small enough that pr
 DENSE = 20_000  # points; a longer ring is thinned evenly before simplifying, which bounds the work
 DECIMALS = 2  # coordinates are kept to a hundredth of a pixel
 FLAT = 1e-9  # pixels; points no further than this from one line enclose nothing
+BISECTION_STEPS = 20  # tolerances tried between one that keeps too many points and its double that keeps too few
 _PLAIN = frozenset((int, float))  # the types JSON numbers are read as; true and false are of type bool
 
 
@@ -118,22 +119,53 @@ def _keep(points: np.ndarray, tolerance: float, budget: int) -> np.ndarray | Non
     return keep
 
 
+def _kept(first_line: np.ndarray, back_line: np.ndarray, tolerance: float, budget: int) -> np.ndarray | None:
+    """The points both halves of a ring keep at a tolerance, in ring order; None when more than budget remain."""
+    first = _keep(first_line, tolerance, budget)
+    back = None if first is None else _keep(back_line, tolerance, budget - int(first.sum()) + 2)
+    return None if back is None else np.vstack([first_line[first], back_line[back][1:-1]])
+
+
+def _between(lines: tuple[np.ndarray, np.ndarray], many: float, few: float, max_points: int) -> np.ndarray:
+    """A ring's points at a tolerance between many, which keeps more than max_points, and few, which keeps fewer
+    than 3, found by halving the gap at most BISECTION_STEPS times. When no tolerance tried keeps 3 to max_points
+    points, the points kept at many are thinned evenly to max_points."""
+    for _ in range(BISECTION_STEPS):
+        middle = (many + few) / 2
+        kept = _kept(*lines, middle, max_points)
+        if kept is None:
+            many = middle
+        elif len(kept) < 3:
+            few = middle
+        else:
+            return kept
+    every = _kept(*lines, many, len(lines[0]) + len(lines[1]))  # no limit: every point this tolerance keeps
+    return every[np.linspace(0, len(every) - 1, max_points).round().astype(int)]
+
+
 def _reduce(ring: np.ndarray, tolerance: float, max_points: int) -> list[list[float]] | None:
-    """A checked ring simplified, doubling the tolerance until at most max_points remain; None below 3 points."""
+    """A checked ring simplified, doubling the tolerance until at most max_points remain; None below 3 points.
+
+    A comb-like ring can keep more than max_points at one tolerance and fewer than 3 at its double; a tolerance
+    in between is then looked for, so a ring that kept many points still gives an outline.
+    """
     max_points = max(int(max_points), 3)
     if len(ring) > DENSE:  # thin evenly first: at most max_points remain anyway, so the detail lost cannot show
         ring = ring[np.linspace(0, len(ring) - 1, DENSE).round().astype(int)]
     far = int(np.argmax(np.hypot(*(ring - ring[0]).T)))  # split the ring at the point furthest from its first
     if far == 0:
         return None
-    first_line, back_line = ring[: far + 1], np.vstack([ring[far:], ring[:1]])
+    lines = (ring[: far + 1], np.vstack([ring[far:], ring[:1]]))
+    too_many = None  # the last tolerance that kept more than max_points
     while True:
-        first = _keep(first_line, tolerance, max_points)
-        back = None if first is None else _keep(back_line, tolerance, max_points - int(first.sum()) + 2)
-        if back is not None:
-            kept = np.vstack([first_line[first], back_line[back][1:-1]])
-            return _listed(kept) if len(kept) >= 3 else None
-        tolerance = tolerance * 2 if tolerance > 0 else TOLERANCE
+        kept = _kept(*lines, tolerance, max_points)
+        if kept is None:
+            too_many = tolerance
+            tolerance = tolerance * 2 if tolerance > 0 else TOLERANCE
+            continue
+        if len(kept) >= 3:
+            return _listed(kept)
+        return None if too_many is None else _listed(_between(lines, too_many, tolerance, max_points))
 
 
 def simplify(points: object, tolerance: float = TOLERANCE, max_points: int = MAX_POINTS) -> list[list[float]] | None:
