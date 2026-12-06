@@ -146,6 +146,13 @@ def simplify(points: object, tolerance: float = TOLERANCE, max_points: int = MAX
     return None if ring is None else _reduce(ring, tolerance, max_points)
 
 
+def made_outline(points: object) -> list[list[float]] | None:
+    """The outline an importer stores for points it read or traced: simplified, or kept as given when the object
+    is too small to simplify (a 1-pixel square has no point further than the tolerance). None when the points are
+    not an outline (see clean_outline)."""
+    return simplify(points) or clean_outline(points)
+
+
 def clean_outline(raw: object) -> list[list[float]] | None:
     """An outline read from a file or a model, or None when it is not one.
 

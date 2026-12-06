@@ -84,6 +84,13 @@ def with_shapes(point: dict, box: object = None, outline: object = None) -> tupl
     return {**point, **shapes}, dropped
 
 
+def unread_shapes(name: str, number: int) -> str:
+    """The warning for a file's boxes and outlines that could not be read, whose objects stay as points."""
+    if number == 1:
+        return f"{name}: 1 box or outline could not be read, so its object is kept without it"
+    return f"{name}: {number} boxes or outlines could not be read, so their objects are kept without them"
+
+
 def class_name(value: object) -> str | None:
     """A class name from a file's value; None when it names nothing."""
     if value is None or isinstance(value, (dict, list)):

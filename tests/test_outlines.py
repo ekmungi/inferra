@@ -7,8 +7,8 @@ import time
 import numpy as np
 import pytest
 
-from inferra.outlines import (MAX_POINTS, TOLERANCE, clean_box, clean_outline, largest_ring, outline_box, ring_area,
-                              simplify, trace)
+from inferra.outlines import (MAX_POINTS, TOLERANCE, clean_box, clean_outline, largest_ring, made_outline, outline_box,
+                              ring_area, simplify, trace)
 
 
 def square_traced(side: int = 10) -> list[list[float]]:
@@ -217,3 +217,10 @@ def test_the_largest_piece_of_a_mask_is_traced():
 def test_a_mask_must_be_two_dimensional():
     with pytest.raises(ValueError):
         trace(np.zeros((2, 2, 2), dtype=bool))
+
+
+def test_an_object_too_small_to_simplify_keeps_the_outline_it_was_given():
+    tiny = [[0, 0], [1, 0], [1, 1], [0, 1]]  # no corner is further than the tolerance from the others
+    assert simplify(tiny) is None and made_outline(tiny) == [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+    assert made_outline(square_traced()) == [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+    assert made_outline([[0, 0], [1, 1]]) is None
