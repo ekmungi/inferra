@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 PROJECT_FILE = "project.json"
 OPEN_FILE = ".projects.json"  # hidden, so the data folder's scan skips it
+MARKS_FOLDER = "marks"  # inside a project folder: the marks of pictures kept elsewhere, by name and media id
 LAYOUT_FILE = "layout.json"  # where Inferra 0.1 kept a project's layout; read once, when the project moves over
 FORMAT = 1  # the version of project.json; a later Inferra that changes its fields raises it
 LAYOUTS = (1, 2, 4)

@@ -23,7 +23,7 @@ from inferra.annotation_sets import SETS_FOLDER, free_file_name
 from inferra.media import kind_of
 from inferra.project_file import Entries, Project, SetEntry, is_code, project_files
 from inferra.project_list import IMAGES_FOLDER, LIST_FILE
-from inferra.projects import LAYOUT_FILE, PROJECT_FILE
+from inferra.projects import LAYOUT_FILE, MARKS_FOLDER, PROJECT_FILE
 from inferra.projects import Project as ProjectV1
 from inferra.projects import read_project as read_v1
 from inferra.scoring import MARKS_SUFFIX, read_marks
@@ -35,7 +35,6 @@ HUMAN_SET = "annotations/human/"
 HUMAN_LABEL = "Human annotations"
 V1_SUFFIX = ".v1"  # project.json becomes project.json.v1 and is kept
 JOURNAL = ".inferra-move.json"  # hidden; while it exists, a move of the folder is under way or was interrupted
-MARKS_FOLDER = "marks"  # where format 1 kept the marks of pictures outside the project folder
 CASE_SUFFIX = ".case.json"
 KEPT_NAMES = {PROJECT_FILE, LAYOUT_FILE, LIST_FILE, SOURCES_FILE, JOURNAL}  # never taken along as a sidecar
 NOT_ENTRIES = {IMAGES_FOLDER, SETS_FOLDER, MARKS_FOLDER}  # subfolders never listed as an images entry of their own
