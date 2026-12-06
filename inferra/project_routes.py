@@ -11,12 +11,13 @@ import threading
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from inferra import sources
+from inferra.annotation_sets import DEFAULT_LABEL, LABEL_MAX, check_label
 from inferra.annotations import AnnotationError
 from inferra.importing import chosen_media, read_all, summary, write_all
 from inferra.media import kind_of
@@ -25,6 +26,9 @@ from inferra.sources import media_id, media_in
 
 CHOICES_KEPT = 64  # the most recent choices the server remembers; an older one must be chosen again
 ID_MAX = 40
+
+# The label of the set that imported annotations go into; a label of spaces only is refused like an empty one
+SetLabel = Annotated[str, Field(min_length=1, max_length=LABEL_MAX), AfterValidator(check_label)]
 
 
 class ChooseRequest(BaseModel):
@@ -46,6 +50,7 @@ class ProjectRequest(BaseModel):
     imports: list[str] = Field(default_factory=list, max_length=10)
     distance: float = Field(default=10.0, gt=0, le=10_000)
     replace_marks: bool = False
+    set_label: SetLabel = DEFAULT_LABEL
 
 
 class SettingsRequest(BaseModel):
@@ -61,6 +66,7 @@ class SettingsRequest(BaseModel):
     imports: list[str] = Field(default_factory=list, max_length=10)
     distance: float = Field(default=10.0, gt=0, le=10_000)
     replace_marks: bool = False
+    set_label: SetLabel = DEFAULT_LABEL
 
 
 class PreviewRequest(BaseModel):
@@ -70,6 +76,7 @@ class PreviewRequest(BaseModel):
     files: list[str] = Field(default_factory=list, max_length=50)
     project: str | None = Field(default=None, max_length=200)
     distance: float = Field(default=10.0, gt=0, le=10_000)
+    set_label: SetLabel = DEFAULT_LABEL
 
 
 class ProjectRef(BaseModel):
@@ -170,17 +177,22 @@ def project_routes(library, runs) -> APIRouter:
         return {"choice": choices.keep(paths), "items": describe(request.kind, paths), "cancelled": False}
 
     def write_marks(project_id: str, request) -> dict:
-        """Write the marks of the annotations the window previewed, after the project's files were added."""
+        """Write the annotations the window previewed into the set it names, after the project's files were added."""
         done = {"written": 0, "skipped": 0}
         for pending in pendings.values(request.imports):
-            result = write_all(library, pending, request.distance, request.replace_marks)
+            try:
+                result = write_all(library, project_id, pending, request.distance, request.replace_marks,
+                                   request.set_label)
+            except ValueError as error:  # the project file cannot take the new set
+                raise HTTPException(400, str(error)) from None
             done = {key: done[key] + result[key] for key in done}
         library.forget_scan()
         return done
 
     @router.post("/api/annotations/preview")
     def preview(request: PreviewRequest) -> dict:
-        """Read the chosen annotations against the pictures, keep the result, and summarise it for the window.
+        """Read the chosen annotations against the pictures, keep the result, and summarise it for the window,
+        counting the pictures that have annotations in the named set already.
         A plain def, so the server's thread pool runs it: large masks take seconds to read."""
         media = list(library.media(request.project).values()) if request.project else []
         media += chosen_media(choices.paths(request.files))
@@ -188,10 +200,10 @@ def project_routes(library, runs) -> APIRouter:
             pending = read_all(choices.paths(request.annotations), media, request.distance)
         except AnnotationError as error:
             raise HTTPException(400, str(error)) from None
-        listed = {m.id: m for m in media}
+        index = library.set_for(request.project, request.set_label) if request.project else None
+        own = library.media(request.project) if index is not None else {}
         with_marks = {name for name, path in pending.paths.items()
-                      if (item := library.media().get(media_id(path))) is not None and item.id in listed
-                      and library.is_marked(item.id)}
+                      if (item := own.get(media_id(path))) is not None and index.file_for(item.name) is not None}
         return {"import": pendings.keep(pending), **summary(pending.imported, with_marks)}
 
     @router.post("/api/projects")

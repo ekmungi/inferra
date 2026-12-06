@@ -264,36 +264,3 @@ def test_the_window_cannot_name_a_model_folder_by_path(client, tmp_path):
     saved = client.post("/api/projects/settings", json={"project": demo_id(client), "name": "Demo", "models": ["C:/evil"]})
     assert saved.status_code == 400
 
-
-def test_annotations_are_previewed_then_written_into_the_project_folder(demo_data, tmp_path, monkeypatch):
-    import json
-    import shutil
-
-    from inferra import sources
-
-    data = tmp_path / "data"
-    shutil.copytree(demo_data, data)
-    shots = tmp_path / "shots"
-    shots.mkdir()
-    Image.new("RGB", (40, 30), "white").save(shots / "a.png")
-    Image.new("RGB", (40, 30), "white").save(shots / "b.png")
-    points = tmp_path / "points.csv"
-    points.write_text("image,x,y,class\na.png,5,6,plaque\na.png,10,12,plaque\nzzz.png,1,1,plaque\n")
-    client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
-    answers = [[shots], [points]]
-    monkeypatch.setattr(sources, "choose_paths", lambda kind: answers.pop(0))
-    folder = client.post("/api/choose", json={"kind": "folder"}).json()
-    notes = client.post("/api/choose", json={"kind": "annotation-files"}).json()
-    seen = client.post("/api/annotations/preview", json={"annotations": [notes["choice"]], "files": [folder["choice"]]}).json()
-    assert seen["pictures"] == 1 and seen["objects"] == 2 and seen["classes"] == {"plaque": 2}
-    assert seen["unmatched"] == 1 and seen["without"] == 1 and seen["have_marks"] == 0
-    made = client.post("/api/projects", json={"name": "Plates", "files": [folder["choice"]], "imports": [seen["import"]],
-                                              "distance": 12})
-    assert made.json()["marks"] == {"written": 1, "skipped": 0}
-    plates = made.json()["id"]
-    written = json.loads((data / "Plates" / "annotations" / "human-annotations" / "a.marks.json").read_text())
-    assert written["picture"] == "shots/a.png" and written["distance"] == 12 and not (shots / "a.marks.json").exists()
-    listed = {m["name"]: m for m in client.get("/api/media", params={"project": plates}).json()}
-    assert listed["shots/a.png"]["marked"] and not listed["shots/b.png"]["marked"]
-    again = client.post("/api/projects/settings", json={"project": plates, "name": "Plates", "imports": [seen["import"]]})
-    assert again.json()["marks"] == {"written": 0, "skipped": 1}  # marks there already are kept unless replaced

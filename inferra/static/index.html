@@ -163,10 +163,15 @@
         <p id="pw-preview" class="small"></p>
         <label id="pw-replace-row" class="pw-check" hidden><input id="pw-replace" type="checkbox"> <span id="pw-replace-text"></span></label>
         <div class="pw-row">
+          <label for="pw-set-label">Annotation set</label>
+          <input id="pw-set-label" type="text" maxlength="60" list="pw-set-labels" value="Human annotations" autocomplete="off" spellcheck="false" title="Name a set the project has to add to it, or a new name to make another set">
+          <datalist id="pw-set-labels"></datalist>
+        </div>
+        <div class="pw-row">
           <label for="pw-distance">Matching distance <span class="muted">(pixels)</span></label>
           <input id="pw-distance" type="number" min="1" step="any" value="10" title="A model's find counts as right when it lies within this distance of a human annotation">
         </div>
-        <p class="small muted">Each annotated object becomes one point at its centre, matched to a picture by file name. The annotations of pictures kept elsewhere are saved in the project folder.</p>
+        <p class="small muted">Each annotated object becomes one point at its centre, matched to a picture by file name. The annotations are saved in the project folder, in the set named here.</p>
       </section>
       <section class="pw-part">
         <h3><span class="pw-step">3</span>Models</h3>

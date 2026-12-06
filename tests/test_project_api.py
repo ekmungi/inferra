@@ -1,0 +1,154 @@
+"""The project endpoints for annotations: the preview, and writing imported annotations into a set of the project
+chosen or made by its label."""
+
+import json
+import shutil
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from conftest import BASE_URL
+from inferra import sources
+from inferra.server import create_app
+
+
+def project_json(folder):
+    """The format 2 project file in a folder, as a dict."""
+    (path,) = folder.glob("project_inferra_*.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.fixture()
+def place(demo_data, tmp_path):
+    """A copy of the demo data, a folder "shots" of two pictures, and a CSV of points for a.png and an unknown name."""
+    data = tmp_path / "data"
+    shutil.copytree(demo_data, data)
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    Image.new("RGB", (40, 30), "white").save(shots / "a.png")
+    Image.new("RGB", (40, 30), "white").save(shots / "b.png")
+    points = tmp_path / "points.csv"
+    points.write_text("image,x,y,class\na.png,5,6,plaque\na.png,10,12,plaque\nzzz.png,1,1,plaque\n")
+    client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    return {"data": data, "shots": shots, "points": points, "client": client}
+
+
+def choose(client, monkeypatch, kind, paths):
+    """What the server's dialog returns for kind when the person chooses paths."""
+    monkeypatch.setattr(sources, "choose_paths", lambda asked: list(paths))
+    return client.post("/api/choose", json={"kind": kind}).json()
+
+
+def made_plates(place, monkeypatch, label="Plaque counts"):
+    """Make the project Plates from the shots folder with the points imported into the set label; returns
+    (project id, the import's id, the folder choice)."""
+    client = place["client"]
+    folder = choose(client, monkeypatch, "folder", [place["shots"]])
+    notes = choose(client, monkeypatch, "annotation-files", [place["points"]])
+    seen = client.post("/api/annotations/preview", json={"annotations": [notes["choice"]], "files": [folder["choice"]],
+                                                         "set_label": label}).json()
+    made = client.post("/api/projects", json={"name": "Plates", "files": [folder["choice"]], "imports": [seen["import"]],
+                                              "distance": 12, "set_label": label})
+    assert made.status_code == 200, made.text
+    assert made.json()["marks"] == {"written": 1, "skipped": 0}
+    return made.json()["id"], seen["import"], notes["choice"]
+
+
+def test_annotations_are_previewed_then_written_into_a_set_of_the_project(place, monkeypatch):
+    client, data, shots, points = place["client"], place["data"], place["shots"], place["points"]
+    folder = choose(client, monkeypatch, "folder", [shots])
+    notes = choose(client, monkeypatch, "annotation-files", [points])
+    seen = client.post("/api/annotations/preview", json={"annotations": [notes["choice"]], "files": [folder["choice"]]}).json()
+    assert seen["pictures"] == 1 and seen["objects"] == 2 and seen["classes"] == {"plaque": 2}
+    assert seen["unmatched"] == 1 and seen["without"] == 1 and seen["have_marks"] == 0
+    made = client.post("/api/projects", json={"name": "Plates", "files": [folder["choice"]], "imports": [seen["import"]],
+                                              "distance": 12, "set_label": "Plaque counts"})
+    assert made.json()["marks"] == {"written": 1, "skipped": 0}
+    written = json.loads((data / "Plates" / "annotations" / "plaque-counts" / "a.marks.json").read_text())
+    assert written["picture"] == "shots/a.png" and written["distance"] == 12
+    (stored,) = project_json(data / "Plates")["internal"]["annotations"]
+    assert stored == {"path": "annotations/plaque-counts/", "label": "Plaque counts", "format": "csv", "shape": "points",
+                      "classes": ["plaque"], "made_from": str(points)}
+    assert not (shots / "a.marks.json").exists()
+    plates = made.json()["id"]
+    listed = {m["name"]: m for m in client.get("/api/media", params={"project": plates}).json()}
+    assert listed["shots/a.png"]["marked"] and not listed["shots/b.png"]["marked"]
+    project = {p["id"]: p for p in client.get("/api/projects").json()}[plates]
+    assert [s["label"] for s in project["sets"]] == ["Plaque counts"] and project["problems"] == []
+
+
+def test_a_second_import_with_the_same_label_keeps_existing_annotations_unless_replaced(place, monkeypatch):
+    client, data = place["client"], place["data"]
+    plates, pending, _ = made_plates(place, monkeypatch)
+    target = data / "Plates" / "annotations" / "plaque-counts" / "a.marks.json"
+    target.write_text(json.dumps({"picture": "shots/a.png", "note": "by hand", "distance": 12, "marks": []}))
+    again = client.post("/api/projects/settings", json={"project": plates, "name": "Plates", "imports": [pending],
+                                                        "set_label": "plaque COUNTS"})
+    assert again.json()["marks"] == {"written": 0, "skipped": 1}
+    assert json.loads(target.read_text())["note"] == "by hand"
+    replaced = client.post("/api/projects/settings", json={"project": plates, "name": "Plates", "imports": [pending],
+                                                           "set_label": "Plaque counts", "replace_marks": True})
+    assert replaced.json()["marks"] == {"written": 1, "skipped": 0}
+    assert len(json.loads(target.read_text())["marks"]) == 2
+    assert [p.name for p in target.parent.iterdir()] == ["a.marks.json"]
+    (stored,) = project_json(data / "Plates")["internal"]["annotations"]
+    assert stored["label"] == "Plaque counts" and stored["made_from"] == str(place["points"])
+
+
+def test_an_import_with_another_label_makes_a_second_set(place, monkeypatch):
+    client, data = place["client"], place["data"]
+    plates, pending, _ = made_plates(place, monkeypatch)
+    second = client.post("/api/projects/settings", json={"project": plates, "name": "Plates", "imports": [pending],
+                                                         "set_label": "Second count"})
+    assert second.json()["marks"] == {"written": 1, "skipped": 0}
+    assert (data / "Plates" / "annotations" / "second-count" / "a.marks.json").is_file()
+    stored = project_json(data / "Plates")["internal"]["annotations"]
+    assert [(s["label"], s["path"]) for s in stored] == [("Plaque counts", "annotations/plaque-counts/"),
+                                                        ("Second count", "annotations/second-count/")]
+    project = {p["id"]: p for p in client.get("/api/projects").json()}[plates]
+    assert [s["label"] for s in project["sets"]] == ["Plaque counts", "Second count"]
+
+
+def test_the_preview_counts_pictures_with_annotations_in_the_named_set(place, monkeypatch):
+    client = place["client"]
+    plates, _, notes = made_plates(place, monkeypatch)
+
+    def have_marks(label):
+        """How many pictures the preview says have annotations in the set label already."""
+        seen = client.post("/api/annotations/preview", json={"annotations": [notes], "project": plates,
+                                                             "set_label": label})
+        return seen.json()["have_marks"]
+
+    assert have_marks("Plaque counts") == 1 and have_marks("plaque counts") == 1
+    assert have_marks("Another set") == 0
+
+
+def test_annotations_combined_from_two_formats_name_both_originals_and_the_first_format(place, monkeypatch):
+    client, data, shots, points = place["client"], place["data"], place["shots"], place["points"]
+    own = place["points"].parent / "b.marks.json"
+    own.write_text(json.dumps({"note": "", "distance": 8, "marks": [{"x": 3, "y": 4, "cls": "cell"}]}))
+    folder = choose(client, monkeypatch, "folder", [shots])
+    first = choose(client, monkeypatch, "annotation-files", [points])
+    second = choose(client, monkeypatch, "annotation-files", [own])
+    seen = client.post("/api/annotations/preview", json={"annotations": [first["choice"], second["choice"]],
+                                                         "files": [folder["choice"]]}).json()
+    assert seen["format"] == "mixed" and seen["pictures"] == 2
+    made = client.post("/api/projects", json={"name": "Plates", "files": [folder["choice"]], "imports": [seen["import"]],
+                                              "set_label": "Both"})
+    assert made.json()["marks"] == {"written": 2, "skipped": 0}
+    (stored,) = project_json(data / "Plates")["internal"]["annotations"]
+    assert stored["format"] == "csv" and stored["made_from"] == [str(points), str(own)]
+    assert stored["classes"] == ["cell", "plaque"]
+
+
+@pytest.mark.parametrize("label", ["", "   ", "x" * 61])
+def test_a_set_label_that_is_empty_or_too_long_is_refused(place, monkeypatch, label):
+    client = place["client"]
+    refused = client.post("/api/projects", json={"name": "Plates", "set_label": label})
+    assert refused.status_code == 422 and not (place["data"] / "Plates").exists()
+    demo = next(p["id"] for p in client.get("/api/projects").json() if p["name"] == "Demo")
+    assert client.post("/api/projects/settings", json={"project": demo, "name": "Demo", "set_label": label}).status_code == 422
+    notes = choose(client, monkeypatch, "annotation-files", [place["points"]])
+    assert client.post("/api/annotations/preview", json={"annotations": [notes["choice"]], "project": demo,
+                                                         "set_label": label}).status_code == 422
