@@ -2,21 +2,23 @@
 cannot show.
 
 A missing images entry, set folder, other file or model is named with the full path where Inferra looked.
-Other problems carry a plain message: a project file that cannot be read, annotation files that name no
-picture or a picture another file of the set has already, annotation files whose picture is not in the
-project (kept, and shown again when the picture is back), marks files that belong to no set, and two files
-with one name. Annotations of pictures under a missing images entry are not reported again.
+Other problems carry a plain message: a project file that cannot be read, external annotation sets that
+Inferra cannot show, annotation files that name no picture or a picture another file of the set has already,
+annotation files whose picture is not in the project (kept, and shown again when the picture is back), marks
+files that belong to no set, and two files with one name. Annotations of pictures under a missing images
+entry are not reported again.
 """
 
 from __future__ import annotations
 
+import os
 import unicodedata
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from inferra.annotation_sets import SetIndex, shown_sets
+from inferra.annotation_sets import SetIndex, set_id, shown_sets
 from inferra.plugins import MODEL_FILE
-from inferra.project_file import Problem, Project
+from inferra.project_file import Problem, Project, SetEntry
 from inferra.project_media import entry_problems, missing_prefixes, resolved
 from inferra.projects import MARKS_FOLDER, is_path
 from inferra.scoring import MARKS_SUFFIX
@@ -41,6 +43,54 @@ def _under(name: str, prefixes: Iterable[str]) -> bool:
     """Whether a picture name falls under one of the name prefixes of missing images entries: a folder's prefix
     ends with a slash (or is "" for the whole project folder), and a file's prefix is its whole name."""
     return any(name.startswith(p) if p == "" or p.endswith("/") else name == p for p in prefixes)
+
+
+def _path_key(path: str) -> str:
+    """A path as two spellings of it are compared: without "..", "." and doubled slashes, one kind of slash, none
+    at the end, capitals ignored."""
+    return _nfc(os.path.normpath(path.strip())).replace("\\", "/").rstrip("/").casefold()
+
+
+def _is_original(project: Project, entry: SetEntry) -> bool:
+    """Whether an external set is what an internal set was imported from, so its annotations are shown already:
+    it has the internal set's label, or a path in the internal set's made_from is the set, holds it or lies in it."""
+    label, path = _nfc(entry.label).casefold(), _path_key(entry.path)
+    for internal in project.internal.annotations:
+        if _nfc(internal.label).casefold() == label:
+            return True
+        made_from = internal.made_from if isinstance(internal.made_from, tuple) else (internal.made_from,)
+        for source in (_path_key(s) for s in made_from if s):
+            if source == path or source.startswith(path + "/") or path.startswith(source + "/"):
+                return True
+    return False
+
+
+def _why_unshown(entry: SetEntry) -> str:
+    """Why an external set shows no annotations, and what to do about it."""
+    if entry.format != "marks":
+        return (f'The annotation set "{entry.label}" has the format "{entry.format}", and Inferra shows annotations in '
+                "that format only once they are imported. Import them in Project settings to show them.")
+    return (f'The annotation set "{entry.label}" shows no annotations, because Inferra found no folder with '
+            ".marks.json files at its path. If another tool made the annotations, import them in Project settings.")
+
+
+def unshown_sets(project: Project, sets: Sequence[SetIndex]) -> list[Problem]:
+    """One problem for each external set that is there but shows nothing: one in another tool's format, and one in
+    which Inferra found no marks files, such as a set whose format it does not know. The original of an imported
+    set is left out, and so are missing and refused sets, which entry_problems reports, and sets whose files have
+    problems of their own."""
+    read = {index.id for index in sets if index.files or index.problems}
+    problems = []
+    for entry in project.external.annotations:
+        if set_id("external", entry.path) in read or _is_original(project, entry):
+            continue
+        try:
+            path = resolved(project, "external", entry.path)
+        except ValueError:
+            continue  # entry_problems reports it
+        if path.exists():
+            problems.append(Problem("external", "annotations", str(path), _why_unshown(entry)))
+    return problems
 
 
 def annotation_problems(project: Project, sets: Sequence[SetIndex], names: set[str]) -> list[Problem]:
@@ -116,11 +166,12 @@ def duplicate_names(media: Sequence[MediaInfo]) -> list[Problem]:
 
 def file_problems(project: Project, media: Sequence[MediaInfo], sets: Sequence[SetIndex]) -> list[Problem]:
     """Every problem with a project's files, in the order the status bar lists them: a project file that cannot
-    be read (then nothing else), missing entries, problems of set files, annotation files whose picture is gone,
-    marks files outside any set, and names shared by two files."""
+    be read (then nothing else), missing entries, external sets that cannot be shown, problems of set files,
+    annotation files whose picture is gone, marks files outside any set, and names shared by two files."""
     if project.error:
         return [Problem("project", "problem", str(project.folder), project.error)]
     problems = entry_problems(project)
+    problems += unshown_sets(project, sets)
     problems += [problem for index in sets for problem in index.problems]
     problems += annotation_problems(project, sets, {item.name for item in media})
     problems += leftover_marks(project)

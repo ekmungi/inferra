@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 (2026-12-07)
+
+- The status bar now **reports an annotation set kept outside the project that Inferra cannot show**. A
+  project file may list annotations in another tool's format under `external`, such as a COCO file, or a
+  folder without any `.marks.json` files. Inferra left such a set out without a word. The status bar now
+  names it, with its path, and says to import it in Project settings. The original of a set you have
+  imported already is not reported.
+
 ## 0.3.0 (2026-12-06)
 
 - Each project is now **one folder with a fixed layout**: `images/` for its pictures, slides and videos,
