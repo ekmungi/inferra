@@ -176,8 +176,10 @@ pixel, of the pictures that do not give their own.
 by the file's name, so two pictures with the same name in different folders get `plate-01.marks.json` and
 `plate-01-2.marks.json`. A model's find pairs with an annotation within `distance` pixels of its centre.
 `box` (`[left, top, right, bottom]`) and `outline` (`[[x, y], ...]`, at least 3 points) are optional, and
-only the centre is scored. A set of Inferra's own files kept elsewhere may be listed under `external`:
-Inferra reads it, but it never writes into a folder outside the project.
+only the centre is scored. A set of Inferra's own files kept elsewhere may be listed under `external`, with
+the format `marks`: Inferra reads it, but it never writes into a folder outside the project. Annotations in
+another tool's format are not read from there: import them (see below). Until you do, the status bar says
+that the set is not shown.
 
 **The status bar** along the bottom of the page says what the open project holds, such as "Demo: 1
 picture, 1 video, 1 annotation set, 1 model". When a picture folder, an annotation set, another file or a
