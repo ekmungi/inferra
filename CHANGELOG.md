@@ -15,6 +15,7 @@
   missing. Before, it stopped the lists of projects and models, or the start.
 - A resolution or distance that is not a usable number, such as `true` or infinity, is no longer read as one.
   A model card with such an `mpp` is listed with the reason.
+- Inferra reports its own version correctly again. 0.3.0 and 0.3.1 still said 0.2.0.
 
 ## 0.3.1 (2026-12-07)
 

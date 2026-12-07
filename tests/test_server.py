@@ -1,6 +1,8 @@
 """The web server: who may call it, the listings, and running the example model on a picture and a video."""
 
 import io
+import tomllib
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,6 +35,11 @@ def test_only_this_computer_may_call_it(client):
     other = TestClient(client.app, base_url="http://inferra.example.com")
     assert other.get("/api/version").status_code == 400
     assert client.get("/api/version").json() == {"version": __version__}
+
+
+def test_the_version_is_the_one_the_package_is_released_as():
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert __version__ == project["version"]
 
 
 def test_a_post_from_another_site_is_refused(client):
