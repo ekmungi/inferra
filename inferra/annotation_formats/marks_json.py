@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from inferra.annotation_formats.common import AnnotationError, Entry, Reading, counted, load_json, unread_shapes
+from inferra.json_files import positive_number
 from inferra.scoring import MARKS_SUFFIX, read_marks_counted
 
 
@@ -27,10 +28,11 @@ def read(path: Path, cls: str | None) -> Reading:
     raw = load_json(path)
     if not looks_like(raw):
         raise AnnotationError(f"{path.name}: not a marks file; it needs a JSON object with a list called marks")
-    try:
-        document, unread = read_marks_counted(path)
-    except OverflowError:
-        raise AnnotationError(f"{path.name}: holds a number too large to be a position or a distance") from None
+    own = raw.get("distance")
+    own = own if isinstance(own, (int, float)) and not isinstance(own, bool) and own > 0 else None
+    if own is not None and positive_number(own) is None:  # opening the file would use the usual distance instead
+        raise AnnotationError(f"{path.name}: holds a number too large to be a distance")
+    document, unread = read_marks_counted(path)
     if document is None:  # the JSON above was read, so what read_marks refuses is the byte-order mark
         raise AnnotationError(f"{path.name}: starts with a byte-order mark, which Inferra does not read; save it "
                               "as plain UTF-8")
@@ -40,7 +42,6 @@ def read(path: Path, cls: str | None) -> Reading:
         raise AnnotationError(f"{path.name}: none of its {counted(dropped, 'entry')} has numbers in x and y")
     warnings = (f"{path.name}: skipped {counted(dropped, 'entry')} without numbers in x and y",) if dropped else ()
     warnings += (unread_shapes(path.name, unread),) if unread else ()
-    own = raw.get("distance")
-    distance = document["distance"] if isinstance(own, (int, float)) and own > 0 else None
-    entry = Entry(picture_of(path), marks, path, note=document["note"], distance=distance)
+    entry = Entry(picture_of(path), marks, path, note=document["note"],
+                  distance=document["distance"] if own is not None else None)
     return Reading((entry,), warnings)

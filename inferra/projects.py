@@ -19,6 +19,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from inferra.json_files import positive_number, read_json
 from inferra.safe_write import write_text_safely
 
 log = logging.getLogger(__name__)
@@ -97,10 +98,6 @@ def _strings(raw: object, limit: int = ENTRIES_MAX) -> tuple[str, ...]:
     return tuple(dict.fromkeys(str(v).strip() for v in raw if isinstance(v, str) and v.strip()))[:limit]
 
 
-def _mpp(raw: object) -> float | None:
-    return float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0 else None
-
-
 def read_project(folder: Path) -> Project:
     """The project in a folder. A folder without project.json reads as an empty project named after the folder;
     a damaged project.json reads as an empty project whose error says why, so it is shown and never overwritten."""
@@ -109,14 +106,14 @@ def read_project(folder: Path) -> Project:
     if not path.is_file():
         return Project(folder, project_name(folder.name))
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_json(path)
         if not isinstance(raw, dict):
             raise ValueError("it does not hold a JSON object")
     except (OSError, ValueError) as error:
         log.warning("cannot read %s: %s", path, error)
         return Project(folder, project_name(folder.name), error=f"{PROJECT_FILE} cannot be read: {error}")
     name = str(raw.get("name") or "").strip()[:PROJECT_NAME_MAX] or project_name(folder.name)
-    return Project(folder, name, note=str(raw.get("note") or "")[:NOTE_MAX], mpp=_mpp(raw.get("mpp")),
+    return Project(folder, name, note=str(raw.get("note") or "")[:NOTE_MAX], mpp=positive_number(raw.get("mpp")),
                    files=_strings(raw.get("files")), models=tuple(m if is_path(m) else m.lower() for m in _strings(raw.get("models"))),
                    layout=clean_layout(raw.get("layout")))
 

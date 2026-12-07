@@ -188,7 +188,8 @@ bar shows a warning with the number of missing items and where Inferra looked fo
 for a list of every missing item, internal or external, with the full path where Inferra looked, and of
 any other problem with its reason, such as annotation files whose picture is no longer in the project.
 Those files are kept, and their annotations show again when the picture is back. The rest of the project
-still opens.
+still opens. A damaged project file affects only its own project: when it cannot be read, that project is
+listed with the reason, and Inferra does not write to it until the file is repaired.
 
 The folder button beside the project picker makes a new project, opens a project folder from anywhere, or
 closes the open project. Every project folder in Inferra's data folder is always listed; a folder copied

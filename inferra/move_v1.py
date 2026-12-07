@@ -182,7 +182,7 @@ def _journal(plan: MovePlan, steps: list) -> dict:
 
 def _write_journal(folder: Path, record: dict) -> None:
     """Write the journal whole, through a temporary file that never stays behind."""
-    write_text_safely(Path(folder) / JOURNAL, json.dumps(record, indent=1, ensure_ascii=False))
+    write_text_safely(Path(folder) / JOURNAL, json.dumps(record, indent=1))
 
 
 def move_project(folder: Path, code: str) -> Project:

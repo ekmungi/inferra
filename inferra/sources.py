@@ -17,8 +17,9 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from inferra.json_files import read_json
 from inferra.media import SUFFIXES, kind_of
-from inferra.plugins import MODEL_FILE, read_spec
+from inferra.plugins import MODEL_FILE, holds_model, read_spec
 from inferra.safe_write import write_text_safely
 
 log = logging.getLogger(__name__)
@@ -53,7 +54,8 @@ class Added:
 
 def media_id(path: Path) -> str:
     """A short id that stays the same for the same file between starts."""
-    return hashlib.sha1(Path(path).resolve().as_posix().lower().encode()).hexdigest()[:12]
+    where = Path(path).resolve().as_posix().lower().encode("utf-8", "surrogatepass")  # a broken name has an id too
+    return hashlib.sha1(where).hexdigest()[:12]
 
 
 def read_sources(data_dir: Path) -> dict:
@@ -63,7 +65,7 @@ def read_sources(data_dir: Path) -> dict:
     if not path.is_file():
         return empty
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_json(path)
         media = []
         for entry in raw.get("media", []):
             project = entry["project"] if "project" in entry else entry["use_case"]  # the name Inferra 0.1 wrote
@@ -92,7 +94,7 @@ def media_in(folder: Path, project: str, prefix: str = "") -> list[MediaInfo]:
 
 def added_models(data_dir: Path) -> list[Path]:
     """The added model folders that still exist."""
-    return [Path(p) for p in read_sources(data_dir)["models"] if (Path(p) / MODEL_FILE).is_file()]
+    return [Path(p) for p in read_sources(data_dir)["models"] if holds_model(Path(p))]
 
 
 def refusal(path: Path) -> str | None:
@@ -111,7 +113,7 @@ def add_model(data_dir: Path, folder: Path) -> Added:
     folder = Path(folder)
     if not folder.is_absolute() or not folder.is_dir():
         return Added(0, [f"{folder}: not a folder"])
-    if not (folder / MODEL_FILE).is_file():
+    if not holds_model(folder):
         return Added(0, [f"{folder.name}: holds no {MODEL_FILE}, so it is not a model folder"])
     try:
         read_spec(folder.name, folder)

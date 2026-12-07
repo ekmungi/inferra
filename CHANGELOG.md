@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.2 (2026-12-07)
+
+- **One damaged file no longer stops the list of all projects.** A file can be valid JSON and still hold half
+  of a character, a null character, a number that is far too large, or nesting that is far too deep. The page
+  then showed no project at all, or Inferra did not start. Now each project opens as far as its files can be
+  used, and all other projects open as usual. This holds for project files, annotation files, the case and
+  resolution files beside a picture, model cards and Inferra's own lists.
+- A path with a null character, which no path can hold, is reported in the status bar, and the rest of the
+  project opens. Half of a character is shown as a question mark.
+- A picture or folder whose own name holds half of a character is listed, and opening such a picture says that
+  it has to be renamed. Before, such a name could stop the list of all projects.
+- A model folder that cannot be reached, such as one on a network drive that refuses access, is reported as
+  missing. Before, it stopped the lists of projects and models, or the start.
+- A resolution or distance that is not a usable number, such as `true` or infinity, is no longer read as one.
+  A model card with such an `mpp` is listed with the reason.
+- Inferra reports its own version correctly again. 0.3.0 and 0.3.1 still said 0.2.0.
+
 ## 0.3.1 (2026-12-07)
 
 - The status bar now **reports an annotation set kept outside the project that Inferra cannot show**. A

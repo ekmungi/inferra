@@ -7,11 +7,11 @@ last first. A move that had finished, and only missed removing its journal, is k
 
 from __future__ import annotations
 
-import json
 import logging
 from functools import partial
 from pathlib import Path
 
+from inferra.json_files import read_json
 from inferra.move_files import MoveFailed, drop_journal, rename_new, why, without_picture
 from inferra.move_plan import JOURNAL, V1_SUFFIX
 from inferra.project_file import code_of, internal_path
@@ -26,7 +26,7 @@ def _read_journal(folder: Path) -> dict:
     journal, when it cannot be read."""
     path = folder / JOURNAL
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_json(path)
         name = raw["project_file"]
         if code_of(Path(name)) is None or Path(name).name != name:
             raise ValueError(f"{name!r} is not a project file name")

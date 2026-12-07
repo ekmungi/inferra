@@ -11,11 +11,11 @@ into project.json first (gather_v01), and then moved to format 2 like every othe
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import date
 from pathlib import Path
 
+from inferra.json_files import read_json
 from inferra.move_files import MoveFailed
 from inferra.move_journal import undo_journal
 from inferra.move_plan import JOURNAL
@@ -87,7 +87,7 @@ def _old_layout(folder: Path) -> dict:
     if not path.is_file():
         return {}
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_json(path)
     except (OSError, ValueError):
         log.warning("cannot read %s, so the project starts without a layout", path)
         return {}
@@ -162,7 +162,7 @@ def _list_needs_writing(data_dir: Path) -> bool:
     if not has_list(data_dir):
         return True
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_json(path)
     except (OSError, ValueError):
         return False
     return isinstance(raw, dict) and "outside" not in raw and isinstance(raw.get("open"), list)

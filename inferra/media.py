@@ -8,8 +8,8 @@ OpenCV; the page shows one frame at a time, so a model always sees exactly the f
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import io
-import json
 import math
 import threading
 from collections import OrderedDict
@@ -20,6 +20,8 @@ import numpy as np
 import openslide
 from openslide.deepzoom import DeepZoomGenerator
 from PIL import Image
+
+from inferra.json_files import positive_number, read_json
 
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 SLIDE_SUFFIXES = {".svs", ".tif", ".tiff", ".ndpi", ".mrxs", ".scn", ".bif", ".vms", ".vmu", ".svslide"}
@@ -104,6 +106,9 @@ class ImageSource:
             slide = openslide.open_slide(str(path))
         except (openslide.OpenSlideError, OSError, Image.UnidentifiedImageError) as error:
             raise ValueError(f"{path.name} cannot be opened: {error}") from None
+        except ctypes.ArgumentError:  # OpenSlide takes no path with half of a character pair in it
+            raise ValueError(f"{path.name} cannot be opened: its name, or the name of a folder it is in, holds a "
+                             "broken character. Rename it to open it.") from None
         kind = "picture" if isinstance(slide, openslide.ImageSlide) else "slide"
         return cls(slide, _resolution(path, slide), kind)
 
@@ -161,11 +166,11 @@ def _resolution(path: Path, slide: openslide.AbstractSlide) -> float | None:
     for sidecar in (path.with_name(path.name + ".json"), path.with_suffix(".json")):
         if sidecar.is_file():
             try:
-                mpp = json.loads(sidecar.read_text(encoding="utf-8")).get("mpp")
+                mpp = positive_number(read_json(sidecar).get("mpp"))
             except (OSError, ValueError, AttributeError):
                 mpp = None
-            if isinstance(mpp, (int, float)) and mpp > 0:
-                return float(mpp)
+            if mpp is not None:
+                return mpp
     value = slide.properties.get(openslide.PROPERTY_NAME_MPP_X)
     try:
         return float(value) if value and float(value) > 0 else None

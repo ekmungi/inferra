@@ -30,7 +30,12 @@ def rename_new(source: Path, target: Path) -> None:
 
 def _insertion(picture: str) -> str:
     """The text the move adds after a marks file's opening brace: the picture's name as the first field."""
-    return '\n "picture": ' + json.dumps(picture, ensure_ascii=False) + ","
+    text = json.dumps(picture, ensure_ascii=False)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:  # half of a character pair, from a broken file name, can only be stored as an escape
+        text = json.dumps(picture)
+    return f'\n "picture": {text},'
 
 
 def _brace(text: str) -> int:

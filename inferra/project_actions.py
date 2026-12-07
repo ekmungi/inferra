@@ -30,8 +30,8 @@ log = logging.getLogger(__name__)
 def offered(project: Project, specs: list[ModelSpec]) -> list[str]:
     """The ids of the models a project offers, in its order. A model folder named by its full path takes the id
     Inferra gave that folder, which is its name unless another model's folder has the same name."""
-    by_folder = {str(spec.folder.resolve()).lower(): spec.id for spec in specs}
-    ids = [by_folder.get(str(Path(m).resolve()).lower(), model_id(Path(m).name)) if is_path(m) else m for m in project.models]
+    by_folder = {folder_key(spec.folder): spec.id for spec in specs}
+    ids = [by_folder.get(folder_key(Path(m)), model_id(Path(m).name)) if is_path(m) else m for m in project.models]
     return list(dict.fromkeys(ids))
 
 

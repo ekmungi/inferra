@@ -26,8 +26,11 @@ def _section(project: Project, section: str) -> Entries:
 
 
 def resolved(project: Project, section: str, entry: str) -> Path:
-    """Where an entry points. Raises ValueError for an internal entry that leaves the project folder and for an
-    external entry that is not a full path."""
+    """Where an entry points. Raises ValueError for an entry with a null character, for an internal entry that
+    leaves the project folder and for an external entry that is not a full path."""
+    if "\x00" in entry:
+        raise ValueError(f"The {section} entry {entry!r} holds a null character, which no path can hold, so Inferra "
+                         "does not use it.")
     if section == "internal":
         return internal_path(project.folder, entry)
     path = Path(str(entry).strip())

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from inferra.annotation_sets import SETS_FOLDER, SetIndex, index_set, shown_sets
+from inferra.json_files import read_json
 from inferra.project_checks import file_problems
 from inferra.project_file import (Entries, Problem, Project, code_of, project_files, read_project, shown_with_error,
                                   write_project)
@@ -30,6 +31,7 @@ LIST_FILE = ".projects.json"  # hidden, so the data folder's scan skips it
 IMAGES_FOLDER = "images"  # the project subfolder for pictures, slides and videos kept inside the project
 NO_PROJECT_FILE = "This folder holds no project file. Close it, or put its project file back."
 PREPARED_AT_NEXT_START = "Inferra will prepare this folder the next time it starts."
+NOT_READ = "Inferra could not read this project. The messages in the window Inferra runs in say why."
 
 
 @dataclass(frozen=True)
@@ -48,7 +50,7 @@ def _full(folder: Path) -> Path:
     """A folder's full path, resolved where the disk allows it."""
     try:
         return Path(folder).resolve()
-    except OSError:
+    except (OSError, ValueError):  # ValueError for a path that can never exist, such as one that is far too long
         return Path(os.path.abspath(folder))
 
 
@@ -78,7 +80,7 @@ def read_outside(data_dir: Path) -> list[Path]:
     if not path.is_file():
         return []
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_json(path)
         entries = raw["outside"] if "outside" in raw else raw.get("open", [])  # "open" is what format 1 wrote
         if not isinstance(entries, list):
             raise ValueError("the list of folders is not a list")
@@ -203,7 +205,8 @@ def list_projects(data_dir: Path, outside: Sequence[Path], failures: Mapping[Pat
     an error naming the first. An outside folder that cannot be reached is left out but stays on the list; an
     outside folder without a project file is shown with that reason. A data-folder folder without a format 2
     file, such as one copied in while Inferra runs, is shown with PREPARED_AT_NEXT_START and nothing is written
-    to it. failures maps folders to the reason their move failed.
+    to it. A project that cannot be read for any other reason is shown with NOT_READ. failures maps folders to
+    the reason their move failed.
     """
     failed = {folder_key(folder): reason for folder, reason in failures.items()}
     candidates = [(folder, True) for folder in data_folders(data_dir)] + [(Path(f), False) for f in outside]
@@ -216,6 +219,9 @@ def list_projects(data_dir: Path, outside: Sequence[Path], failures: Mapping[Pat
             listed = read_folder(folder, inside, failed.get(folder_key(folder)), cache)
         except FileNotFoundError:  # a listing writes nothing: a data-folder folder waits for the next start
             listed = _shown(shown_with_error(folder, PREPARED_AT_NEXT_START if inside else NO_PROJECT_FILE), inside)
+        except Exception:  # whatever is wrong with one project, the others are still listed
+            log.exception("could not read the project in %s", folder)
+            listed = _shown(shown_with_error(folder, NOT_READ), inside)
         code = listed.project.id
         if code in holders:
             listed = _shown(shown_with_error(folder, _copy_error(holders[code], code)), inside)

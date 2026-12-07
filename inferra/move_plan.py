@@ -11,7 +11,6 @@ where it is and is named in the plan.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -20,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from inferra.annotation_sets import SETS_FOLDER, free_file_name
+from inferra.json_files import parse_json
 from inferra.media import kind_of
 from inferra.project_file import Entries, Project, SetEntry, is_code, project_files
 from inferra.project_list import IMAGES_FOLDER, LIST_FILE
@@ -122,7 +122,7 @@ def outside_media(v1: ProjectV1) -> list[MediaInfo]:
 def _movable(path: Path) -> dict | None:
     """A marks file's marks when the move can take it: readable, and naming no picture of its own yet."""
     try:
-        raw = json.loads(Path(path).read_bytes().decode("utf-8"))
+        raw = parse_json(Path(path).read_bytes().decode("utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(raw, dict) or "picture" in raw:

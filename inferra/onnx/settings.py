@@ -117,7 +117,10 @@ def _number(value, what: str) -> float:
     """A JSON number as a float; refuses text, true and false."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{what} must be a number, not {value!r}")
-    return float(value)
+    try:
+        return float(value)
+    except OverflowError:
+        raise ValueError(f"{what} is too large") from None
 
 
 def _three(block: dict, key: str, default: tuple[float, ...], where: str) -> tuple[float, ...]:

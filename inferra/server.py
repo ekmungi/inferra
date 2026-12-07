@@ -8,6 +8,7 @@ listing, never by a path.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from pathlib import Path
@@ -18,6 +19,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from inferra import __version__, sources
@@ -68,9 +70,19 @@ class AddRequest(BaseModel):
     project: str | None = Field(default=None, max_length=80)
 
 
+class Answer(JSONResponse):
+    """A JSON answer that any text can be part of. Half of a character pair, which a damaged file or a broken file
+    name can hold and no answer can, is sent as a question mark."""
+
+    def render(self, content: object) -> bytes:
+        """The answer's bytes, written as JSONResponse writes them."""
+        text = json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return text.encode("utf-8", "replace")
+
+
 def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> FastAPI:
     """Build the app for a data folder (media, one folder per project) and a models folder (model folders)."""
-    app = FastAPI(title="Inferra", version=__version__)
+    app = FastAPI(title="Inferra", version=__version__, default_response_class=Answer)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     library = Library(data_dir, models_dir, device)
     library.prepare()  # finish interrupted moves, move format 1 projects to format 2, adopt plain folders
@@ -93,6 +105,10 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         if request.url.path == "/" or request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"
         return response
+
+    @app.exception_handler(StarletteHTTPException)
+    async def refused(_request, error: StarletteHTTPException) -> Answer:
+        return Answer({"detail": error.detail}, error.status_code, error.headers)  # a reason can name a broken file
 
     # ---- Projects and media ---------------------------------------------------------------------
 
