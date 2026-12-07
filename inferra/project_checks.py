@@ -17,7 +17,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from inferra.annotation_sets import SetIndex, set_id, shown_sets
-from inferra.plugins import MODEL_FILE
+from inferra.plugins import holds_model
 from inferra.project_file import Problem, Project, SetEntry
 from inferra.project_media import entry_problems, missing_prefixes, resolved
 from inferra.projects import MARKS_FOLDER, is_path
@@ -185,7 +185,7 @@ def model_problems(project: Project, known_ids: set[str], models_dir: Path | Non
     problems = []
     for entry in project.models:
         if is_path(entry):
-            if not (Path(entry) / MODEL_FILE).is_file():
+            if not holds_model(Path(entry)):
                 problems.append(Problem("models", "model", str(Path(entry))))
         elif entry not in known_ids:
             problems.append(Problem("models", "model", str(Path(models_dir) / entry) if models_dir else entry))

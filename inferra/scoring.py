@@ -15,13 +15,13 @@ each of them (scored).
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from inferra.json_files import positive_number, read_json
 from inferra.objects import clean_object
 
 log = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ def read_marks_counted(path: Path) -> tuple[dict | None, int]:
     entries are read.
     """
     try:
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        raw = read_json(path)
     except (OSError, ValueError) as error:
         log.warning("ignoring the marks in %s: %s", path, error)
         return None, 0
@@ -53,8 +53,7 @@ def read_marks_counted(path: Path) -> tuple[dict | None, int]:
         if item is not None:
             marks.append(item)
             unread += dropped
-    distance = raw.get("distance", DEFAULT_DISTANCE)
-    distance = float(distance) if isinstance(distance, (int, float)) and distance > 0 else DEFAULT_DISTANCE
+    distance = positive_number(raw.get("distance")) or DEFAULT_DISTANCE
     return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks}, unread
 
 

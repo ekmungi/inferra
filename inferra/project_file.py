@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from inferra.json_files import positive_number, read_json
 from inferra.projects import ENTRIES_MAX, NOTE_MAX, PROJECT_NAME_MAX, clean_layout, is_path, project_name
 from inferra.safe_write import write_text_safely
 
@@ -151,7 +152,8 @@ def code_of(path: Path) -> str | None:
 
 def fallback_id(folder: Path) -> str:
     """The id of a folder whose project file cannot be read: "folder-" and 12 hex digits, never a code."""
-    return "folder-" + hashlib.sha1(Path(folder).resolve().as_posix().lower().encode()).hexdigest()[:12]
+    where = Path(folder).resolve().as_posix().lower().encode("utf-8", "surrogatepass")  # a broken name has an id too
+    return "folder-" + hashlib.sha1(where).hexdigest()[:12]
 
 
 def shown_with_error(folder: Path, error: str) -> Project:
@@ -171,11 +173,6 @@ def _strings(raw: object, limit: int = ENTRIES_MAX, length: int | None = None) -
 def _text(raw: object, limit: int) -> str:
     """A string field trimmed and cut to limit; anything that is not a string reads as ""."""
     return raw.strip()[:limit] if isinstance(raw, str) else ""
-
-
-def _mpp(raw: object) -> float | None:
-    """A resolution in µm per pixel, or None when it is not a positive number."""
-    return float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0 else None
 
 
 def _made_from(raw: object) -> str | tuple[str, ...] | None:
@@ -210,7 +207,7 @@ def _entries(raw: object) -> Entries:
 def _parsed(path: Path) -> dict:
     """The format 2 object a project file holds. Raises ValueError with a plain sentence when it holds none."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_json(path)
     except (OSError, ValueError) as error:
         raise ValueError(f"The project file {path.name} cannot be read: {error}") from None
     if not isinstance(raw, dict):
@@ -248,8 +245,9 @@ def read_project(folder: Path) -> Project:
         return shown_with_error(folder, str(error))
     models = tuple(m if is_path(m) else m.lower() for m in _strings(raw.get("models")))
     return Project(folder, code, _text(raw.get("name"), PROJECT_NAME_MAX) or project_name(folder.name),
-                   note=_text(raw.get("note"), NOTE_MAX), mpp=_mpp(raw.get("mpp")), internal=_entries(raw.get("internal")),
-                   external=_entries(raw.get("external")), models=models, layout=clean_layout(raw.get("layout")))
+                   note=_text(raw.get("note"), NOTE_MAX), mpp=positive_number(raw.get("mpp")),
+                   internal=_entries(raw.get("internal")), external=_entries(raw.get("external")), models=models,
+                   layout=clean_layout(raw.get("layout")))
 
 
 def write_project(project: Project) -> Path:

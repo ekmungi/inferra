@@ -13,7 +13,6 @@ one Unicode form (NFC). Inferra writes only into internal sets, never into a fol
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import re
 import unicodedata
@@ -23,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 
 from inferra.annotations import write_marks
+from inferra.json_files import read_json
 from inferra.project_file import LABEL_MAX, SET_FORMATS, Problem, Project, SetEntry
 from inferra.project_media import resolved
 from inferra.projects import RESERVED_NAMES
@@ -75,7 +75,7 @@ def _listed(names: list[str]) -> str:
 def set_id(section: str, path: str) -> str:
     """A set's id: 12 hex digits from its section and folder, whatever the folder's slashes and capitals."""
     folder = _folded(str(path).replace("\\", "/").rstrip("/"))
-    return hashlib.sha1(f"{section}:{folder}".encode()).hexdigest()[:12]
+    return hashlib.sha1(f"{section}:{folder}".encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
 def check_label(label: str) -> str:
@@ -130,7 +130,7 @@ def shown_sets(project: Project) -> list[tuple[str, SetEntry]]:
 def _picture_of(path: Path) -> str | None:
     """The picture a set file names, or None when it names none or cannot be read."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_json(path)
     except (OSError, ValueError) as error:
         log.warning("cannot read %s: %s", path, error)
         return None

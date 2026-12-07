@@ -21,12 +21,12 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import inspect
-import json
 import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from inferra.json_files import positive_number, read_json
 from inferra.onnx import ADAPTER as ONNX_ADAPTER
 from inferra.onnx import OnnxModel, check_model
 
@@ -113,7 +113,7 @@ def _python_adapter(card: dict, folder: Path) -> tuple[str | None, str]:
 
 def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
     """A model's spec from its folder. Raises ValueError, KeyError or TypeError when model.json is not valid."""
-    card = json.loads((Path(folder) / MODEL_FILE).read_text(encoding="utf-8"))
+    card = read_json(Path(folder) / MODEL_FILE, whole_text=True)
     if not isinstance(card, dict):
         raise ValueError("model.json must hold one JSON object")
     adapter = card["adapter"]
@@ -122,7 +122,7 @@ def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
     # A built-in runner's network file stands where a Python model's weights file stands
     weights, error = check_model(card, folder, classes) if adapter == ONNX_ADAPTER else _python_adapter(card, folder)
     mpp = card.get("mpp")
-    if mpp is not None and (not isinstance(mpp, (int, float)) or mpp <= 0):
+    if mpp is not None and positive_number(mpp) is None:
         raise ValueError("mpp must be a positive number of micrometres per pixel")
     options = card.get("options", {})
     if not isinstance(options, dict):
@@ -147,6 +147,15 @@ def _broken(model_id: str, folder: Path, error: Exception, example: bool) -> Mod
                      error=f"model.json is not valid: {error}", example=example)
 
 
+def holds_model(folder: Path) -> bool:
+    """Whether a folder holds a model.json now. One that cannot be reached, such as a folder on a network drive that
+    refuses access, does not."""
+    try:
+        return (Path(folder) / MODEL_FILE).is_file()
+    except OSError:
+        return False
+
+
 def model_id(folder_name: str) -> str:
     """The id a model folder's name gives: in small letters, with a colon as a hyphen so that it never looks like
     the page's choice of an annotation set, and never the page's choice of a file's marks."""
@@ -163,17 +172,18 @@ def list_models(models_dir: Path | None, added: list[Path] = ()) -> list[ModelSp
     folders: list[tuple[Path, bool]] = [(card.parent, True) for card in sorted(EXAMPLES_DIR.glob(f"*/{MODEL_FILE}"))]
     if models_dir and Path(models_dir).is_dir():
         folders += [(card.parent, False) for card in sorted(Path(models_dir).glob(f"*/{MODEL_FILE}"))]
-    folders += [(Path(folder), False) for folder in added if (Path(folder) / MODEL_FILE).is_file()]
+    folders += [(Path(folder), False) for folder in added if holds_model(folder)]
     specs: dict[str, ModelSpec] = {}
     for folder, example in folders:
         found = model_id(folder.name)
         if found in specs:
             if specs[found].folder.resolve() == folder.resolve():
                 continue  # the same folder listed twice
-            found = f"{found}-{hashlib.sha1(folder.resolve().as_posix().encode()).hexdigest()[:4]}"
+            where = folder.resolve().as_posix().encode("utf-8", "surrogatepass")  # a broken name has an id too
+            found = f"{found}-{hashlib.sha1(where).hexdigest()[:4]}"
         try:
             specs[found] = read_spec(found, folder, example)
-        except (ValueError, KeyError, TypeError, OSError) as error:
+        except Exception as error:  # whatever is wrong with one model, the others are still listed
             specs[found] = _broken(found, folder, error, example)
     # Your own models first, the examples last
     return sorted(specs.values(), key=lambda spec: spec.example)

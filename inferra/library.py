@@ -11,7 +11,6 @@ What the page does to projects is in inferra.project_actions.
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
@@ -25,9 +24,10 @@ from fastapi import HTTPException
 
 from inferra import project_actions
 from inferra.annotation_sets import SetIndex, find_set, index_set, new_set, read_document
+from inferra.json_files import read_json
 from inferra.media import open_media
 from inferra.migration import prepare_projects
-from inferra.plugins import MODEL_FILE, ModelSpec, list_models, load_detector
+from inferra.plugins import ModelSpec, holds_model, list_models, load_detector
 from inferra.project_actions import offered
 from inferra.project_file import Project, SetEntry, with_set, write_project
 from inferra.project_list import Listed, folder_key, list_projects, read_outside
@@ -48,7 +48,7 @@ NO_CASE = {"note": "", "seen": {}}
 def _read_json(path: Path) -> dict:
     """A small JSON file as a dict; {} when it is missing, unreadable or not an object."""
     try:
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        raw = read_json(path, whole_text=True)
     except (OSError, ValueError):
         log.warning("could not read %s", path)
         return {}
@@ -305,7 +305,7 @@ class Library:
 
     def models(self) -> list[ModelSpec]:
         """Every model: the examples, the models folder's, the added ones and those the projects name by path."""
-        named = [Path(m) for x in self._all() for m in x.project.models if is_path(m) and (Path(m) / MODEL_FILE).is_file()]
+        named = [Path(m) for x in self._all() for m in x.project.models if is_path(m) and holds_model(Path(m))]
         return list_models(self.models_dir, list(dict.fromkeys(added_models(self.data_dir) + named)))
 
     def spec(self, model_id: str) -> ModelSpec:

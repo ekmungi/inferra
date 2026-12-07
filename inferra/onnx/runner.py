@@ -8,13 +8,13 @@ patches' output maps into one, decodes the maps into objects and returns them in
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 
+from inferra.json_files import read_json
 from inferra.onnx.decoding import check_channels, decode_maps
 from inferra.onnx.pixels import pad, resize_area, to_input
 from inferra.onnx.settings import INSTALL, OnnxSettings, read_settings
@@ -88,7 +88,7 @@ class OnnxModel:
     def load(self, folder: Path, device: str, options: dict | None = None) -> None:
         """Read model.json's "onnx" block and open the network. Raises ValueError or RuntimeError with the reason."""
         folder = Path(folder)
-        card = json.loads((folder / MODEL_FILE).read_text(encoding="utf-8"))
+        card = read_json(folder / MODEL_FILE, whole_text=True)  # the class names as the model list has them
         self.settings = read_settings(card, folder, tuple(card.get("classes", ["object"])))
         try:
             import onnxruntime

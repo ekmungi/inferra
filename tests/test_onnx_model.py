@@ -130,6 +130,13 @@ def test_a_folder_with_only_model_json_and_an_onnx_file_is_listed_and_runs(tmp_p
 
 
 @needs_runtime
+def test_a_class_name_with_half_a_character_is_the_same_in_the_list_and_in_a_run(tmp_path):
+    folder = onnx_folder(tmp_path, {}, classes=("sp\ud800ot",))
+    assert read_spec("net", folder).classes == ("sp?ot",)
+    assert places(run(folder, picture(spots=[(10, 20)]))) == {("sp?ot", 10, 20)}
+
+
+@needs_runtime
 def test_centre_map_keeps_peaks_above_the_threshold(tmp_path):
     image = picture(spots=[(10, 20)])
     image[40, 50] = (100, 0, 0)  # 100 / 255 is below the threshold of 0.5
