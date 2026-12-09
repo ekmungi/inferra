@@ -16,7 +16,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -252,8 +252,10 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     # ---- The page ------------------------------------------------------------------------------------
 
     @app.get("/")
-    def page() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+    def page() -> HTMLResponse:
+        """The page, with Inferra's version written under its name."""
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace("{{version}}", __version__))
 
     @app.get("/api/version")
     def version() -> dict:
