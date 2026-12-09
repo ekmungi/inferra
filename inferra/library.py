@@ -25,6 +25,7 @@ from fastapi import HTTPException
 
 from inferra import project_actions
 from inferra.annotation_sets import SetIndex, find_set, index_set, new_set, read_document
+from inferra.case_files import CASE_SUFFIX, sidecar
 from inferra.file_lock import held
 from inferra.json_files import read_json
 from inferra.media import open_media
@@ -41,7 +42,6 @@ log = logging.getLogger(__name__)
 LOADED_MODELS = 4  # models kept in memory: one per pane
 OPEN_MEDIA = 3  # the file on screen and the two opened before it stay open
 THUMBNAIL_FOLDER = ".thumbnails"
-CASE_SUFFIX = ".case.json"
 SEEN = ("seen", "not seen", "may have been seen")  # the only wordings a case file may use
 SCAN_SECONDS = 5.0  # how long one scan of the projects is reused; new files show up within this time
 NO_CASE = {"note": "", "seen": {}}
@@ -62,11 +62,6 @@ def read_case(path: Path) -> dict:
     raw = _read_json(path)
     seen = raw.get("seen") if isinstance(raw.get("seen"), dict) else {}
     return {"note": str(raw.get("note", ""))[:400], "seen": {str(k)[:80].lower(): v for k, v in seen.items() if v in SEEN}}
-
-
-def sidecar(path: Path, suffix: str) -> Path:
-    """The file beside a media file that holds its case: clip.mp4 -> clip.case.json."""
-    return path.with_name(path.stem + suffix)
 
 
 class Library:
