@@ -16,7 +16,7 @@ from datetime import date
 from pathlib import Path
 
 from inferra.__main__ import HOME
-from inferra.handover_project import Outcome, create, find_project
+from inferra.handover_project import Outcome, create, find_project, is_unchanged, unchanged, update
 from inferra.handover_read import Handed, Refusal, read_handed, readable_models
 
 log = logging.getLogger(__name__)
@@ -66,9 +66,12 @@ def run(argv: list[str], clock: Callable[[], date] = date.today) -> tuple[int, d
         models, left_out = readable_models(handed)
         data_dir = Path(args.data).resolve()
         project = find_project(data_dir, handed.export_id)
-        if project is not None:
-            raise NotImplementedError("updating a project is not built yet")
-        outcome = create(data_dir, handed, models, left_out, clock())
+        if project is None:
+            outcome = create(data_dir, handed, models, left_out, clock())
+        elif is_unchanged(project, handed):
+            outcome = unchanged(project, handed, models, left_out)
+        else:
+            outcome = update(project, handed, models, left_out)
     except Refusal as refusal:
         return REFUSED, {"ok": False, "reason": str(refusal)}
     except Exception as error:  # any other failure still answers in JSON, and the traceback goes to the error stream

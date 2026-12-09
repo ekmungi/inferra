@@ -4,6 +4,10 @@ The project of an export is found by the export id in its hand-over record (infe
 its path. A new project is built in a hidden folder of the data folder and renamed to its final name under the
 data folder's lock, so the project list never shows half a project and a new project gets a code no other
 project holds. A stopped build leaves only a hidden folder, which a later run removes once it is an hour old.
+
+An update changes only what the record says the command wrote: the pictures, the reference set, and the models
+that joined or left the manifest. It is planned before the project's lock and planned again on the file as it is
+on disk under the lock, so a change the app made in between is kept.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
@@ -26,7 +30,7 @@ from inferra.handover_record import Handover
 from inferra.objects import shape_of
 from inferra.project_file import Entries, Project, SetEntry, as_entry, new_code, read_project, write_project
 from inferra.project_list import IMAGES_FOLDER, data_folders, folder_key, known_codes, read_outside
-from inferra.projects import check_project_name
+from inferra.projects import ENTRIES_MAX, check_project_name, is_path
 from inferra.scoring import read_marks
 
 log = logging.getLogger(__name__)
@@ -196,3 +200,99 @@ def create(data_dir: Path, handed: Handed, models: tuple[Model, ...], left_out: 
                               handover=record(handed, images, reference.path, left_out)))
         os.rename(build, final)
     return Outcome("created", read_project(final), tuple(m.id for m in models), warnings(left_out))
+
+
+def _key(entry: str) -> str:
+    """An entry as the system compares it: a full path resolved, and in one case on Windows; a model id as it is."""
+    return folder_key(Path(entry)) if is_path(entry) else entry
+
+
+def _planned_models(project: Project, handed: Handed, readable: dict[str, Model],
+                    left_now: dict[str, str]) -> tuple[tuple[str, ...], dict[str, str], tuple[str, ...], tuple[str, ...]]:
+    """The project's model entries after the update, the models left out, the manifest's ids of the models listed,
+    and the warnings. A model that left the manifest is removed; one whose folder moved is replaced where it is
+    listed; one new in the manifest, or left out last time, is added when it reads now. The others stay as the file
+    has them, so a model a person removed stays removed, and a listed model that cannot be read now stays listed."""
+    stored, manifest = project.handover, {m.id: m for m in handed.models}
+    recorded = dict(stored.models)
+    gone = {_key(path) for model, path in recorded.items() if model not in manifest}
+    moved = {_key(recorded[m]): str(manifest[m].folder) for m in manifest if m in recorded}
+    entries = [moved.get(_key(entry), entry) for entry in project.models if _key(entry) not in gone]
+    keys, left_out = {_key(entry) for entry in entries}, {}
+    for model in handed.models:
+        if model.id in recorded and model.id not in stored.left_out:
+            continue
+        if model.id not in readable:
+            left_out[model.id] = left_now.get(model.id, "Inferra cannot read it")
+        elif _key(str(model.folder)) not in keys:
+            entries.append(str(model.folder))
+            keys.add(_key(str(model.folder)))
+    listed = tuple(m.id for m in handed.models if _key(str(m.folder)) in keys)
+    stays = tuple(f'model "{m}" stays listed, but {left_now[m]}' for m in listed if m in left_now)
+    return tuple(entries), left_out, listed, warnings(left_out) + stays
+
+
+def _planned(project: Project, handed: Handed, images: tuple[str, ...], reference: SetEntry,
+             readable: dict[str, Model], left_now: dict[str, str]) -> Outcome:
+    """The project after the update, as an outcome: the recorded pictures and reference set replaced by the new
+    ones, keeping the person's label for the set, the models planned, and a new record."""
+    stored = project.handover
+    old_images, new_keys = {_key(e) for e in stored.images}, {_key(e) for e in images}
+    kept = tuple(e for e in project.external.images if _key(e) not in old_images and _key(e) not in new_keys)
+    sets = list(project.external.annotations)
+    at = next((i for i, s in enumerate(sets) if stored.annotations and _key(s.path) == _key(stored.annotations)), None)
+    if at is None:
+        sets.insert(0, reference)
+    else:
+        sets[at] = replace(reference, label=sets[at].label or REFERENCE_LABEL)
+    models, left_out, listed, said = _planned_models(project, handed, readable, left_now)
+    changed = replace(project, models=models, handover=record(handed, images, reference.path, left_out),
+                      external=replace(project.external, images=images + kept, annotations=tuple(sets)))
+    return Outcome("updated", changed, listed, said)
+
+
+def _too_many(project: Project) -> str:
+    """Why the project would list more than ENTRIES_MAX entries in a list, which Inferra would cut without a
+    word when it reads the file; "" when it would not."""
+    for what, items in (("files", project.external.images), ("annotation sets", project.external.annotations),
+                        ("models", project.models)):
+        if len(items) > ENTRIES_MAX:
+            return (f"the update would give the project {project.name} {len(items)} {what}, with the ones a person "
+                    f"added; a project lists at most {ENTRIES_MAX}")
+    return ""
+
+
+def is_unchanged(project: Project, handed: Handed) -> bool:
+    """Whether the project needs no update: the same revision, the same hand-over folder, and no model left out."""
+    stored = project.handover
+    return (stored is not None and stored.revision == handed.revision and not stored.left_out
+            and folder_key(Path(stored.folder)) == folder_key(handed.folder))
+
+
+def unchanged(project: Project, handed: Handed, models: tuple[Model, ...], left_out: dict[str, str]) -> Outcome:
+    """The outcome of a run that writes nothing: the models the project lists, and a warning for each of those
+    that cannot be read now."""
+    _, _, listed, said = _planned_models(project, handed, {m.id: m for m in models}, left_out)
+    return Outcome("unchanged", project, listed, said)
+
+
+def update(project: Project, handed: Handed, models: tuple[Model, ...], left_out: dict[str, str]) -> Outcome:
+    """Bring the project made from the export up to date, changing only what the command wrote.
+
+    Raises Refusal when the update would pass a list's limit, before any lock. Under the project's lock the file
+    is read again; raises RuntimeError when it no longer holds this export's record or would pass the limit now.
+    """
+    images, reference, readable = picture_entries(handed), reference_set(handed), {m.id: m for m in models}
+    reason = _too_many(_planned(project, handed, images, reference, readable, left_out).project)
+    if reason:
+        raise Refusal(reason)
+    with held(project.folder, project.name):
+        fresh = read_project(project.folder)
+        if fresh.error or fresh.id != project.id or fresh.handover is None or fresh.handover.export_id != handed.export_id:
+            raise RuntimeError(f"the project {project.name} changed while the command ran; run the command again")
+        plan = _planned(fresh, handed, images, reference, readable, left_out)
+        reason = _too_many(plan.project)
+        if reason:
+            raise RuntimeError(reason)
+        write_project(plan.project)
+    return replace(plan, project=read_project(project.folder))
