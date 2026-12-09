@@ -17,6 +17,9 @@
   --status: 30px; /* the status bar's height, which the main area leaves free */
 }
 * { box-sizing: border-box; }
+/* Thin scroll bars, grey on a transparent track, in place of the browser's wide light default. The grey
+   has a contrast of 3.2 to 1 with the side panel's background, the least a control needs to be found. */
+* { scrollbar-width: thin; scrollbar-color: #66666c transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 [hidden] { display: none !important; }
@@ -116,6 +119,9 @@ main { display: flex; height: calc(100% - 55px - var(--status)); }
 .card { position: absolute; right: 10px; bottom: 10px; z-index: 6; width: max-content; max-width: min(470px, calc(100% - 20px));
   max-height: calc(100% - 54px); overflow-y: auto; background: rgba(20, 20, 21, 0.92); border: 1px solid var(--line);
   border-radius: 10px; }
+/* The card and the tool row sit inside the picture area, which sets the region's move, resize and drawing
+   pointers. They set their own normal pointer, because a drag on them does nothing; their buttons keep the hand. */
+.card, .pane-tools { cursor: default; }
 .card-top { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: baseline; width: 100%;
   text-align: left; background: transparent; border: 0; border-radius: 10px; padding: 9px 12px; }
 .card-top:hover:not(:disabled) { background: rgba(255, 255, 255, 0.04); }
