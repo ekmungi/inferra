@@ -200,3 +200,30 @@ def test_a_missing_external_folder_opens_with_its_internal_pictures(tmp_path):
     (listed,) = library(tmp_path).projects()
     assert listed["files"] == 1 and listed["error"] == ""
     assert listed["problems"] == [{"section": "external", "kind": "images", "path": str(unplugged)}]
+
+
+@pytest.mark.parametrize("save", ["settings", "files", "model", "new set", "updated set"])
+def test_every_app_save_keeps_the_handover_record(tmp_path, save):
+    from conftest import write_model
+    from handover_kit import write_handover_project
+    from inferra.handover_record import Handover
+    from inferra.project_file import SetEntry, read_project
+
+    record = Handover(str(tmp_path / "h"), "plates-k3x9q2", "b" * 64, images=(str(tmp_path / "h" / "p1.png"),),
+                      annotations=str(tmp_path / "h" / "ground-truth") + "/",
+                      models=(("unet", str(tmp_path / "far" / "unet")),))
+    folder = write_handover_project(tmp_path / "data" / "Plates", "20261209a", record)
+    lib = library(tmp_path)
+    if save == "settings":
+        lib.save_settings("20261209a", "Plates 2", "A note.", None, [])
+    elif save == "files":
+        lib.add_files("20261209a", [small_picture(tmp_path / "elsewhere" / "w1.png")])
+    elif save == "model":
+        lib.add_model_to("20261209a", write_model(tmp_path / "far" / "other", {"adapter": "builtin:onnx"}))
+    elif save == "new set":
+        lib.add_set("20261209a", "Mine", "marks", None)
+    else:
+        lib.update_set("20261209a", SetEntry("annotations/mine/", "Mine", classes=("plaque",)))
+    raw = json.loads((folder / file_name("20261209a")).read_text("utf-8"))
+    assert raw["format"] == 3 and read_project(folder).handover == record
+    assert raw != {} and (save != "settings" or raw["name"] == "Plates 2")

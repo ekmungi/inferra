@@ -11,6 +11,10 @@ project of that date uses, such as 20261206a. It is made once and is the project
 A SET is {"path", "label", "format", "shape", "classes", "made_from"}. Internal paths are relative to the
 project folder, with forward slashes; external paths are full paths. Both sections and every list are
 optional. A file that cannot be read is shown with its reason and never overwritten.
+
+A project made by the project command also holds a "handover" record (inferra.handover_record), and its file
+is format 3, so an Inferra that does not know the record refuses the file instead of dropping the record.
+Every other project file stays format 2.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from inferra.handover_record import Handover, read_record
 from inferra.json_files import positive_number, read_json
 from inferra.projects import ENTRIES_MAX, NOTE_MAX, PROJECT_NAME_MAX, clean_layout, is_path, project_name
 from inferra.safe_write import write_text_safely
@@ -32,6 +37,7 @@ from inferra.safe_write import write_text_safely
 log = logging.getLogger(__name__)
 
 FORMAT = 2
+HANDOVER_FORMAT = 3  # the format of a project file that holds a hand-over record
 FILE_PATTERN = "project_inferra_*.json"
 SET_FORMATS = ("marks", "csv", "coco", "geojson", "masks")  # where a set's annotations came from
 SHAPES = ("points", "boxes", "outlines", "mixed")
@@ -107,13 +113,15 @@ class Project:
     external: Entries = Entries()
     models: tuple[str, ...] = ()  # model ids, or full paths of model folders kept elsewhere
     layout: dict = field(default_factory=dict)
+    handover: Handover | None = None  # what the project command wrote, for a project it made
     error: str = ""  # why the project file could not be read; such a project is shown but never written
 
     def to_json(self) -> dict:
-        """The fields the project file stores."""
-        return {"format": FORMAT, "id": self.id, "name": self.name, "note": self.note, "mpp": self.mpp,
-                "internal": self.internal.to_json(), "external": self.external.to_json(),
-                "models": list(self.models), "layout": self.layout}
+        """The fields the project file stores: format 3 with the hand-over record when there is one."""
+        out = {"format": FORMAT, "id": self.id, "name": self.name, "note": self.note, "mpp": self.mpp,
+               "internal": self.internal.to_json(), "external": self.external.to_json(),
+               "models": list(self.models), "layout": self.layout}
+        return {**out, "format": HANDOVER_FORMAT, "handover": self.handover.to_json()} if self.handover else out
 
 
 def new_code(day: date, taken: Iterable[str]) -> str:
@@ -205,7 +213,7 @@ def _entries(raw: object) -> Entries:
 
 
 def _parsed(path: Path) -> dict:
-    """The format 2 object a project file holds. Raises ValueError with a plain sentence when it holds none."""
+    """The format 2 or 3 object a project file holds. Raises ValueError with a plain sentence when it holds none."""
     try:
         raw = read_json(path)
     except (OSError, ValueError) as error:
@@ -213,12 +221,28 @@ def _parsed(path: Path) -> dict:
     if not isinstance(raw, dict):
         raise ValueError(f"The project file {path.name} does not hold a JSON object.")
     version = raw.get("format")
-    if isinstance(version, int) and not isinstance(version, bool) and version > FORMAT:
+    if isinstance(version, int) and not isinstance(version, bool) and version > HANDOVER_FORMAT:
         raise ValueError(f"The project file {path.name} was written by a newer Inferra (format {version}). "
                          "Update Inferra to open it.")
-    if version != FORMAT:
-        raise ValueError(f"The project file {path.name} does not say it is format {FORMAT}.")
+    if version not in (FORMAT, HANDOVER_FORMAT):
+        raise ValueError(f"The project file {path.name} does not say it is format {FORMAT} or {HANDOVER_FORMAT}.")
     return raw
+
+
+def _handover(path: Path, raw: dict) -> Handover | None:
+    """The hand-over record of a format 3 file; None for format 2, which never holds one.
+
+    Raises ValueError when a format 3 file has no record or a damaged one, because reading it as a plain
+    project would lose the link to its export, and the next run of the command would make a second project.
+    """
+    if raw.get("format") != HANDOVER_FORMAT:
+        return None
+    if "handover" not in raw:
+        raise ValueError(f"The project file {path.name} is format 3 but holds no hand-over record.")
+    try:
+        return read_record(raw["handover"])
+    except ValueError as error:
+        raise ValueError(f"The project file {path.name} has a damaged hand-over record: {error}.") from None
 
 
 def read_project(folder: Path) -> Project:
@@ -240,6 +264,7 @@ def read_project(folder: Path) -> Project:
         return shown_with_error(folder, f"The project file {path.name} has no project code in its name.")
     try:
         raw = _parsed(path)
+        handover = _handover(path, raw)
     except ValueError as error:
         log.warning("cannot read %s: %s", path, error)
         return shown_with_error(folder, str(error))
@@ -247,7 +272,7 @@ def read_project(folder: Path) -> Project:
     return Project(folder, code, _text(raw.get("name"), PROJECT_NAME_MAX) or project_name(folder.name),
                    note=_text(raw.get("note"), NOTE_MAX), mpp=positive_number(raw.get("mpp")),
                    internal=_entries(raw.get("internal")), external=_entries(raw.get("external")), models=models,
-                   layout=clean_layout(raw.get("layout")))
+                   layout=clean_layout(raw.get("layout")), handover=handover)
 
 
 def write_project(project: Project) -> Path:

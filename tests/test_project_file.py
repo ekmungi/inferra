@@ -9,6 +9,8 @@ import pytest
 from inferra.project_file import (Entries, Problem, Project, SetEntry, as_entry, code_of, fallback_id, file_name,
                                   internal_path, is_code, new_code, project_files, read_project, shown_with_error,
                                   with_entries, with_set, write_project)
+from handover_kit import write_handover_project
+from inferra.handover_record import EXPORT_ID, Handover, is_model_id, read_record
 from inferra.projects import project_name
 
 
@@ -115,7 +117,7 @@ def test_an_unreadable_or_newer_project_file_is_shown_with_its_reason_and_never_
 
 
 def test_a_newer_project_file_says_so(tmp_path):
-    write_raw(tmp_path, "20261206a", {"format": 3, "name": "X"})
+    write_raw(tmp_path, "20261206a", {"format": 4, "name": "X"})
     assert "newer" in read_project(tmp_path).error
 
 
@@ -179,3 +181,77 @@ def test_images_entries_are_added_to_their_section_once(tmp_path):
     assert with_entries(grown, "internal", ["images/", "sub/"]).internal.images == ("images/", "sub/")
     with pytest.raises(ValueError):
         with_entries(project, "elsewhere", ["x"])
+
+
+# ---- Format 3: the hand-over record ----------------------------------------------------------------------
+
+
+def a_record(tmp_path):
+    """A hand-over record as the project command writes it, with one picture and one model."""
+    return Handover(str(tmp_path / "h"), "plates-k3x9q2", "a" * 64,
+                    images=(str(tmp_path / "h" / "images" / "p1.png"),),
+                    annotations=str(tmp_path / "h" / "ground-truth") + "/",
+                    models=(("unet", str(tmp_path / "models" / "unet")),), unchecked=("unet",))
+
+
+def test_a_project_with_a_handover_record_is_format_3_and_reads_back(tmp_path):
+    record = a_record(tmp_path)
+    folder = write_handover_project(tmp_path / "p", "20261209a", record)
+    raw = json.loads((folder / file_name("20261209a")).read_text("utf-8"))
+    assert raw["format"] == 3 and raw["handover"]["models"] == [{"id": "unet", "folder": record.models[0][1]}]
+    assert read_project(folder).handover == record
+
+
+def test_a_project_without_a_record_stays_format_2(tmp_path):
+    write_project(Project(tmp_path, "20261209a", "Plates"))
+    raw = json.loads((tmp_path / file_name("20261209a")).read_text("utf-8"))
+    assert raw["format"] == 2 and "handover" not in raw
+    assert read_project(tmp_path).handover is None
+
+
+def test_a_format_4_file_is_refused_as_written_by_a_newer_inferra(tmp_path):
+    write_raw(tmp_path, "20261209a", {"format": 4, "id": "20261209a", "name": "X",
+                                      "handover": a_record(tmp_path).to_json()})
+    assert "newer Inferra (format 4)" in read_project(tmp_path).error
+
+
+def test_a_format_3_file_without_a_record_is_shown_with_an_error(tmp_path):
+    path = write_raw(tmp_path, "20261209a", {"format": 3, "id": "20261209a", "name": "X"})
+    project = read_project(tmp_path)
+    assert "hand-over record" in project.error and not is_code(project.id)
+    with pytest.raises(ValueError):
+        write_project(project)
+    assert json.loads(path.read_text("utf-8"))["format"] == 3
+
+
+@pytest.mark.parametrize("damage", [[], {"export_id": "Plates"}, {"revision": "abc"},
+                                    {"models": [{"id": "marks", "folder": "x"}]}])
+def test_a_format_3_file_with_a_damaged_record_is_shown_with_an_error(tmp_path, damage):
+    record = damage if isinstance(damage, list) else {**a_record(tmp_path).to_json(), **damage}
+    write_raw(tmp_path, "20261209a", {"format": 3, "id": "20261209a", "name": "X", "handover": record})
+    project = read_project(tmp_path)
+    assert "hand-over record" in project.error and project.handover is None
+
+
+def test_a_format_2_file_with_a_handover_key_reads_without_a_record(tmp_path):
+    write_raw(tmp_path, "20261209a", {"format": 2, "id": "20261209a", "name": "X",
+                                      "handover": a_record(tmp_path).to_json()})
+    project = read_project(tmp_path)
+    assert project.error == "" and project.handover is None
+
+
+def test_a_record_with_a_relative_folder_or_a_bad_list_is_refused(tmp_path):
+    good = a_record(tmp_path).to_json()
+    assert read_record(good) == a_record(tmp_path)
+    for damage in ({"folder": "h"}, {"folder": ""}, {"images": "p1.png"}, {"images": [3]},
+                   {"unchecked": ["Unet"]}, {"left_out": "unet"}, {"models": [{"id": "unet"}]},
+                   {"annotations": 4}, {"images": ["x"] * 501}):
+        with pytest.raises(ValueError):
+            read_record({**good, **damage})
+
+
+def test_model_ids_follow_the_contract():
+    assert is_model_id("unet") and is_model_id("plaque-finder.v2_1") and is_model_id("a" * 80)
+    for bad in ("marks", "Unet", "-unet", "a" * 81, "", "un et", 3):
+        assert not is_model_id(bad)
+    assert EXPORT_ID.fullmatch("plaque-study-plates-k3x9q2") and not EXPORT_ID.fullmatch("Plates")
