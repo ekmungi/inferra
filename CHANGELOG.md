@@ -1,4 +1,13 @@
 # Changelog
+## 0.3.5 (2026-12-09)
+
+- **The results card and a pane's zoom, fit and move buttons keep the normal pointer.** Over a region, or
+  while drawing one, the pointer showed the region's move, resize or drawing shape on top of the card and the
+  buttons too, though a drag there does nothing. Buttons still show the hand.
+- **Scroll bars follow Inferra's dark style.** Every scrolling area, such as the side panel, the file
+  thumbnails, the results card and the project window, showed the browser's wide light scroll bar. They now
+  show a thin grey one on a transparent track.
+
 ## 0.3.4 (2026-12-09)
 
 - **A model card may name its format.** `model.json` can carry `"format": 1`. A card without it is read as
