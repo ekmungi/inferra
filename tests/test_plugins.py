@@ -93,3 +93,27 @@ def test_a_model_names_its_projects_and_the_old_field_still_works(tmp_path):
     old = write_model(tmp_path / "old", {"adapter": "detector.py:Detector", "use_cases": ["Traffic"]}, TWO_ARGUMENT_LOAD)
     assert read_spec("new", new).projects == ("traffic",) == read_spec("old", old).projects
     assert read_spec("new", new).public()["projects"] == ["traffic"]
+
+
+def test_a_card_without_a_format_number_reads_as_format_1(tmp_path):
+    folder = write_model(tmp_path / "m", {"adapter": "detector.py:Detector"}, TWO_ARGUMENT_LOAD)
+    assert read_spec("m", folder).available
+
+
+def test_a_card_of_format_1_is_read(tmp_path):
+    folder = write_model(tmp_path / "m", {"format": 1, "adapter": "detector.py:Detector"}, TWO_ARGUMENT_LOAD)
+    assert read_spec("m", folder).available
+
+
+def test_a_card_from_a_newer_inferra_is_listed_with_both_numbers(tmp_path):
+    write_model(tmp_path / "new", {"format": 2}, TWO_ARGUMENT_LOAD)  # no adapter: a later format may rename it
+    spec = next(s for s in list_models(tmp_path) if s.id == "new")
+    assert not spec.available
+    assert "format 2" in spec.error and "format 1" in spec.error and "update Inferra" in spec.error
+
+
+@pytest.mark.parametrize("value", [True, 0, -1, 1.5, "1", None])
+def test_a_format_that_is_not_a_whole_number_of_1_or_more_is_refused(tmp_path, value):
+    write_model(tmp_path / "odd", {"format": value, "adapter": "detector.py:Detector"}, TWO_ARGUMENT_LOAD)
+    spec = next(s for s in list_models(tmp_path) if s.id == "odd")
+    assert not spec.available and "format must be a whole number of 1 or more" in spec.error

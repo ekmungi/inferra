@@ -34,6 +34,9 @@ log = logging.getLogger(__name__)
 
 EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"  # the example models that ship with Inferra
 MODEL_FILE = "model.json"
+# The model.json format this Inferra reads. A card without "format" is format 1, so cards written before the
+# number existed keep working; a later Inferra that changes the card's fields raises it.
+MODEL_FORMAT = 1
 RESERVED_ID = "marks"  # the page's choice that shows a file's marks, so no model may take it as its id
 # The page names a choice of annotation set with a colon (such as "marks:<set id>"), so model ids never hold one
 SET_CHOICE_MARK = ":"
@@ -111,11 +114,26 @@ def _python_adapter(card: dict, folder: Path) -> tuple[str | None, str]:
     return str(weights), "" if found else f"the weights file {weights} is not in the model folder"
 
 
+def _card_format(card: dict) -> int:
+    """The format number a model card names, 1 when it names none.
+
+    Raises ValueError when the number is not a whole number of 1 or more, or is higher than this Inferra reads.
+    """
+    found = card.get("format", 1)
+    # JSON true reads as the number 1 in Python, so a bool is refused before the integer check
+    if isinstance(found, bool) or not isinstance(found, int) or found < 1:
+        raise ValueError("format must be a whole number of 1 or more")
+    if found > MODEL_FORMAT:
+        raise ValueError(f"this model card is format {found}; this Inferra reads format {MODEL_FORMAT}; update Inferra")
+    return found
+
+
 def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
     """A model's spec from its folder. Raises ValueError, KeyError or TypeError when model.json is not valid."""
     card = read_json(Path(folder) / MODEL_FILE, whole_text=True)
     if not isinstance(card, dict):
         raise ValueError("model.json must hold one JSON object")
+    _card_format(card)  # before any other field, because a later format may rename them
     adapter = card["adapter"]
     classes = _strings(card.get("classes", ["object"]), "classes")
     targets = _strings(card["target_classes"], "target_classes") if "target_classes" in card else classes

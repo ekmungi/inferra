@@ -278,7 +278,9 @@ when left out). `projects` (Inferra 0.1 called it `use_cases`) is read only once
 the projects of an Inferra 0.1 data folder into project files; after that, each project file lists its
 own models. `weights` names a file in the folder; the model
 is listed as unable to run until that file is there. `mpp` (micrometres per pixel) is for microscopy
-models: Inferra then rescales each region to the resolution the model was trained at.
+models: Inferra then rescales each region to the resolution the model was trained at. `format` is the
+card's format number, 1 today. A card without it is read as format 1, and a card written for a newer
+Inferra is listed as unable to run, with the reason.
 
 `detector.py`:
 
