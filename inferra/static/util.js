@@ -32,3 +32,12 @@ async function api(path, body) {
 function itemOf(viewer) {
   return viewer.world.getItemCount() ? viewer.world.getItemAt(0) : null;
 }
+
+/** A model's name as the page's model menus show it: marked when it cannot run, and when the exporter that handed
+ * it over did not check it, in that order. */
+function modelLabel(model) {
+  return model.name + (model.available === false ? " (cannot run)" : "")
+    + (model.unchecked ? " (not checked by the exporter)" : "");
+}
+
+if (typeof module !== "undefined") module.exports = { modelLabel }; // for the tests, which run in Node

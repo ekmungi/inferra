@@ -41,8 +41,13 @@ function setModels(models) {
 }
 
 const currentProject = () => state.projects.find((u) => u.id === state.project) || {};
-/** The models the open project offers, in the order its project file lists them. */
-const projectModels = () => [].concat(currentProject().models || []).map((id) => state.models[id]).filter(Boolean);
+/** The models the open project offers, in the order its project file lists them; a model the exporter did not
+ * check is a copy marked unchecked, for this project only. */
+const projectModels = () => {
+  const unchecked = new Set(currentProject().unchecked || []);
+  return [].concat(currentProject().models || []).map((id) => state.models[id]).filter(Boolean)
+    .map((m) => (unchecked.has(m.id) ? { ...m, unchecked: true } : m));
+};
 /** The open file's human annotation sets, in the project's order: none for a video or when no file is open. */
 const fileSets = () => (state.file ? state.file.sets : []);
 const projectLayout = () => currentProject().layout || {};

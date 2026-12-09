@@ -16,6 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from inferra.annotation_sets import SetIndex
+from inferra.case_keys import KEY_MAX, key_map
 from inferra.file_lock import DATA_FOLDER, held
 from inferra.move_v1 import MoveFailed, move_project, undo_journal
 from inferra.plugins import ModelSpec, model_id
@@ -61,15 +62,26 @@ def _set_json(index: SetIndex) -> dict:
             "section": index.section, "classes": list(entry.classes)}
 
 
+def _unchecked(project: Project, specs: list[ModelSpec]) -> list[str]:
+    """The models the project's hand-over record says the exporter did not check, by the ids Inferra lists them
+    under; [] for a project without a record."""
+    if project.handover is None:
+        return []
+    keys = key_map(project, specs)
+    found = (keys.get(model[:KEY_MAX].lower()) for model in project.handover.unchecked)
+    return [model for model in found if model is not None]
+
+
 def describe(listed: Listed, specs: list[ModelSpec], models_dir: Path | None) -> dict:
-    """A project as the page's project list shows it, with its problems and the models it names that are missing."""
+    """A project as the page's project list shows it, with its problems, the models it names that are missing, and
+    the models its hand-over record says the exporter did not check, by Inferra's ids."""
     project = listed.project
     problems = [*listed.problems, *model_problems(project, {spec.id for spec in specs}, models_dir)]
     return {"id": project.id, "name": project.name, "note": project.note, "folder": str(project.folder),
             "mpp": project.mpp, "files": len(listed.media), "kinds": dict(Counter(m.kind for m in listed.media)),
             "models": offered(project, specs), "layout": project.layout, "error": project.error,
             "sets": [_set_json(index) for index in listed.sets], "problems": [p.to_json() for p in problems],
-            "inside_data": listed.inside_data}
+            "inside_data": listed.inside_data, "unchecked": _unchecked(project, specs)}
 
 
 def _same(a: Path, b: Path) -> bool:

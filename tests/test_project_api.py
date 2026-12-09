@@ -224,10 +224,13 @@ def settings_place(demo_data, tmp_path):
 
 
 def add_on_disk(folder, model):
-    """Add a model to the project file on disk directly, as another program would."""
+    """Add a model to the project file on disk directly, as another program would: through a temporary file, so
+    the app's background scan never reads half a file."""
+    from inferra.safe_write import write_text_safely
+
     (path,) = folder.glob("project_inferra_*.json")
     raw = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(json.dumps({**raw, "models": [*raw["models"], model]}), encoding="utf-8")
+    write_text_safely(path, json.dumps({**raw, "models": [*raw["models"], model]}))
 
 
 def test_settings_keep_a_model_another_program_added(demo_data, tmp_path):
@@ -261,3 +264,22 @@ def test_a_save_that_waits_too_long_for_another_program_says_so(demo_data, tmp_p
     monkeypatch.setattr(library, "held", busy)
     saved = client.post("/api/projects/settings", json={"project": demo, "name": "Demo", "models": []})
     assert saved.status_code == 409 and "Demo is being changed by another program" in saved.json()["detail"]
+
+
+def test_api_projects_lists_unchecked_models_by_inferras_id(tmp_path):
+    """A model the exporter did not check is offered, and /api/projects names it in unchecked by the id Inferra
+    gave its folder; a project without a record lists none."""
+    from test_server import _handed_over_app
+
+    client, project, exported = _handed_over_app(tmp_path, packaged=False)
+    listed = {p["id"]: p for p in client.get("/api/projects").json()}
+    assert listed[project]["unchecked"] == [exported] and exported in listed[project]["models"]
+    assert all(p["unchecked"] == [] for key, p in listed.items() if key != project)
+
+
+def test_a_checked_model_is_not_listed_as_unchecked(tmp_path):
+    """A model whose packaged is true is not named in unchecked."""
+    from test_server import _handed_over_app
+
+    client, project, _ = _handed_over_app(tmp_path)
+    assert next(p for p in client.get("/api/projects").json() if p["id"] == project)["unchecked"] == []

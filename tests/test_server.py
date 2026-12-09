@@ -286,3 +286,52 @@ def test_the_page_has_a_status_bar(client):
     assert 'id="status"' in page and 'id="status-list"' in page and "/static/status.js" in page
     assert page.index("/static/status.js") < page.index("/static/app.js")
     assert client.get("/static/status.js").status_code == 200
+
+
+def _handed_over_app(tmp_path, packaged=True):
+    """The app on a project made by the project command, with a models folder holding its own "unet", so the
+    exported "unet" gets a suffixed id; returns the client, the project's id and that suffixed id."""
+    import json as _json
+
+    from conftest import write_model
+    from handover_kit import make_handover
+    from inferra.project_command import run
+
+    handover = make_handover(tmp_path, packaged=packaged)
+    write_model(tmp_path / "models" / "unet", {"adapter": "detector.py:Detector"}, "class Detector: pass")
+    code, answer = run([str(handover), "--data", str(tmp_path / "data")])
+    assert code == 0, _json.dumps(answer)
+    client = TestClient(create_app(tmp_path / "data", tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    exported = [m["id"] for m in client.get("/api/models").json() if m["id"].startswith("unet-")]
+    assert len(exported) == 1
+    return client, answer["project"], exported[0]
+
+
+def test_a_suffixed_model_shows_its_seen_and_used_as_through_the_record(tmp_path):
+    """The case files say "unet"; the exported model is listed as unet-<4 hex>; both routes give the case under it."""
+    client, project, exported = _handed_over_app(tmp_path)
+    pictures = client.get("/api/media", params={"project": project}).json()
+    assert len(pictures) == 3
+    for picture in pictures:
+        assert picture["case"]["seen"] == {exported: "not seen"} and picture["case"]["used_as"] == {exported: "test"}
+    one = client.get(f"/api/media/{pictures[0]['id']}").json()
+    assert one["case"]["seen"] == {exported: "not seen"} and one["case"]["used_as"] == {exported: "test"}
+
+
+def test_projects_without_a_record_serve_case_files_as_before(tmp_path):
+    """A project the command did not make: the case file's keys are matched to Inferra's own ids, unchanged."""
+    import json as _json
+
+    from conftest import small_picture, write_model
+    from inferra.project_file import Entries, Project, write_project
+
+    folder = tmp_path / "data" / "Plates"
+    small_picture(folder / "images" / "plate.png")
+    (folder / "images" / "plate.case.json").write_text(_json.dumps(
+        {"note": "from the lab", "seen": {"UNet": "seen"}, "used_as": {"UNet": "training"}}), encoding="utf-8")
+    write_project(Project(folder, "20261209a", "Plates", internal=Entries(images=("images/",))))
+    write_model(tmp_path / "models" / "unet", {"adapter": "detector.py:Detector"}, "class Detector: pass")
+    client = TestClient(create_app(tmp_path / "data", tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    (picture,) = client.get("/api/media", params={"project": "20261209a"}).json()
+    assert picture["case"] == {"note": "from the lab", "seen": {"unet": "seen"}, "used_as": {"unet": "training"}}
+    assert client.get(f"/api/media/{picture['id']}").json()["case"] == picture["case"]

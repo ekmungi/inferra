@@ -122,8 +122,15 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
 
     @app.get("/api/media")
     def media(project: str | None = None) -> list[dict]:
+        keys: dict[str | None, dict[str, str]] = {}  # each project's case keys, found once in this request
+
+        def keys_of(project_id: str | None) -> dict[str, str]:
+            if project_id not in keys:
+                keys[project_id] = library.keys_for(project_id)
+            return keys[project_id]
+
         return [{"id": m.id, "name": m.name, "kind": m.kind, "project": m.project,
-                 "marked": library.is_marked(m.id), "case": library.case(m.id)}
+                 "marked": library.is_marked(m.id), "case": library.case(m.id, keys_of(m.project))}
                 for m in library.media(project).values()]
 
     @app.get("/api/media/{media_id}")

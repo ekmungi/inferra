@@ -128,7 +128,7 @@ class Pane {
     this.models = models;
     fillSelect(this.select, [
       ...humanSets.paneOptions(fileSets),
-      ...models.map((m) => ({ value: m.id, text: m.available ? m.name : `${m.name} (cannot run)`, disabled: !m.available,
+      ...models.map((m) => ({ value: m.id, text: modelLabel(m), disabled: !m.available,
         title: m.available ? m.description : m.error })),
     ]);
     const usable = humanSets.isSetChoice(this.wanted) ? humanSets.usableChoice(this.wanted, fileSets)

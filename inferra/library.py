@@ -5,7 +5,9 @@ the computer. The list holds every folder in the data folder and the outside fol
 (inferra.project_list); at start, format 1 projects move to format 2 (inferra.migration). A picture's human
 annotations are in the project's annotation sets (inferra.annotation_sets), found by the picture's name. Only
 the last few media opened are kept open, and each thumbnail is made once and kept in a hidden folder of the
-data folder. Beside a file may sit its case file ("<file>.case.json", which models saw it in training).
+data folder. Beside a file may sit its case file ("<file>.case.json": for each model, whether the file shaped it
+and what its run used the file for); a project the project command made matches the case file's model keys to
+Inferra's ids through its hand-over record (inferra.case_keys).
 What the page does to projects is in inferra.project_actions.
 """
 
@@ -26,6 +28,7 @@ from fastapi import HTTPException
 from inferra import project_actions
 from inferra.annotation_sets import SetIndex, find_set, index_set, new_set, read_document
 from inferra.case_files import CASE_SUFFIX, sidecar
+from inferra.case_keys import key_map, translated
 from inferra.file_lock import held
 from inferra.json_files import read_json
 from inferra.media import open_media
@@ -42,9 +45,13 @@ log = logging.getLogger(__name__)
 LOADED_MODELS = 4  # models kept in memory: one per pane
 OPEN_MEDIA = 3  # the file on screen and the two opened before it stay open
 THUMBNAIL_FOLDER = ".thumbnails"
-SEEN = ("seen", "not seen", "may have been seen")  # the only wordings a case file may use
+# Whether a picture shaped a model, by training it or by choosing it (when training stopped, which round was kept):
+# the only wordings a case file's "seen" may use
+SEEN = ("seen", "not seen", "may have been seen")
+# What a model's run used a picture for: the only wordings a case file's "used_as" may use
+USED_AS = ("training", "validation", "test", "training or validation")
 SCAN_SECONDS = 5.0  # how long one scan of the projects is reused; new files show up within this time
-NO_CASE = {"note": "", "seen": {}}
+NO_CASE = {"note": "", "seen": {}, "used_as": {}}
 
 
 def _read_json(path: Path) -> dict:
@@ -57,11 +64,18 @@ def _read_json(path: Path) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def _wordings(raw: object, allowed: tuple[str, ...]) -> dict[str, str]:
+    """{model id: wording} from a case file's object, keys cut to 80 characters in lowercase; unknown wordings and
+    anything but an object are dropped."""
+    found = raw if isinstance(raw, dict) else {}
+    return {str(k)[:80].lower(): v for k, v in found.items() if isinstance(v, str) and v in allowed}
+
+
 def read_case(path: Path) -> dict:
-    """A case file's note and {model id: SEEN wording}; unknown wordings are dropped."""
+    """A case file's note, {model id: SEEN wording} and {model id: USED_AS wording}."""
     raw = _read_json(path)
-    seen = raw.get("seen") if isinstance(raw.get("seen"), dict) else {}
-    return {"note": str(raw.get("note", ""))[:400], "seen": {str(k)[:80].lower(): v for k, v in seen.items() if v in SEEN}}
+    return {"note": str(raw.get("note", ""))[:400], "seen": _wordings(raw.get("seen"), SEEN),
+            "used_as": _wordings(raw.get("used_as"), USED_AS)}
 
 
 class Library:
@@ -254,10 +268,21 @@ class Library:
             partial.unlink(missing_ok=True)
         return picture
 
-    def case(self, media_id: str) -> dict:
-        """The file's case file, or empty fields when it has none."""
-        path = sidecar(self.info(media_id).path, CASE_SUFFIX)
-        return read_case(path) if path.is_file() else NO_CASE
+    def keys_for(self, project_id: str | None) -> dict[str, str]:
+        """{case file key: Inferra's model id} for a project the project command made; {} for any other project."""
+        project = next((x.project for x in self._all() if x.project.id == project_id), None)
+        if project is None or project.handover is None:
+            return {}
+        return key_map(project, self.models())
+
+    def case(self, media_id: str, keys: dict[str, str] | None = None) -> dict:
+        """The file's case file, or empty fields when it has none, with its model keys matched to Inferra's ids
+        through keys, which are found from the file's project when not given."""
+        item = self.info(media_id)
+        path = sidecar(item.path, CASE_SUFFIX)
+        case = read_case(path) if path.is_file() else NO_CASE
+        keys = self.keys_for(item.project) if keys is None else keys
+        return translated(case, keys) if keys else case
 
     # ---- Annotation sets -------------------------------------------------------------------------
 

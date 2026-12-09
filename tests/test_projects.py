@@ -90,7 +90,7 @@ def test_every_project_in_the_data_folder_is_listed_by_its_code_and_name(tmp_pat
     assert [(p["name"], p["inside_data"]) for p in lib.projects()] == [("Apples", True), ("Demo", True)]
     assert all(is_code(p["id"]) for p in lib.projects())
     assert set(lib.projects()[0]) == {"id", "name", "note", "folder", "mpp", "files", "kinds", "models", "layout",
-                                      "error", "sets", "problems", "inside_data"}
+                                      "error", "sets", "problems", "inside_data", "unchecked"}
 
 
 def test_format_1_projects_move_on_start_and_keep_their_annotations(tmp_path):
