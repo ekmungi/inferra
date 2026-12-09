@@ -1,4 +1,14 @@
 # Changelog
+## 0.3.4 (2026-12-09)
+
+- **A model card may name its format.** `model.json` can carry `"format": 1`. A card without it is read as
+  format 1, so every model folder keeps working, and a card written for a newer Inferra is listed as unable
+  to run, with a reason that names both numbers.
+- **The export contract.** A new document, [docs/export-contract.md](docs/export-contract.md), describes the
+  hand-over folder another program writes so that Inferra can open a research project's pictures, ground
+  truth and models. It also lists every model card key with its type, default and check, and fixes the
+  output of a model check that comes in a later version.
+
 ## 0.3.3 (2026-12-09)
 - The toolbar **shows Inferra's version in small type under its name**, so a screenshot shows which version
   made it.
