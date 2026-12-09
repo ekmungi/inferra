@@ -16,7 +16,8 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -24,12 +25,13 @@ from fastapi import HTTPException
 
 from inferra import project_actions
 from inferra.annotation_sets import SetIndex, find_set, index_set, new_set, read_document
+from inferra.file_lock import held
 from inferra.json_files import read_json
 from inferra.media import open_media
 from inferra.migration import prepare_projects
 from inferra.plugins import ModelSpec, holds_model, list_models, load_detector
 from inferra.project_actions import offered
-from inferra.project_file import Project, SetEntry, with_set, write_project
+from inferra.project_file import Project, SetEntry, read_project, with_set, write_project
 from inferra.project_list import Listed, folder_key, list_projects, read_outside
 from inferra.projects import is_path
 from inferra.sources import Added, MediaInfo, added_models
@@ -80,7 +82,8 @@ class Library:
         self._lock = threading.Lock()
         self._model_lock = threading.Lock()
         self._scan_lock = threading.Lock()
-        # Held from reading a project file to writing it back, so two requests at once cannot lose a change
+        # Held from reading a project file to writing it back, so two requests at once cannot lose a change;
+        # another program, such as the project command, is kept out by the project folder's lock (changing)
         self._write_lock = threading.Lock()
         self._failures: dict[Path, str] = {}  # folders that could not be prepared or opened, with the reason
         self._pictures: dict = {}  # the picture each set file names, read again only when the file changes
@@ -149,20 +152,36 @@ class Library:
         """Take a project off the list (inferra.project_actions.close)."""
         project_actions.close(self, project_id)
 
+    @contextmanager
+    def changing(self, project_id: str) -> Iterator[Project]:
+        """Hold a project for a change: yield it as its file reads on disk now, under both locks.
+
+        The in-process lock keeps out this app's other requests, and the project folder's lock keeps out
+        another program, so the file is changed as it is now, not as the last scan saw it. Raises
+        HTTPException 404 for an unknown id, LockTimeout when another program holds the project too long, and
+        ValueError when the file cannot be read now or names another project.
+        """
+        with self._write_lock:
+            listed = self.listing(project_id).project
+            with held(listed.folder, listed.name):
+                project = read_project(listed.folder)
+                if project.error:
+                    raise ValueError(f"{listed.name}: {project.error}")
+                if project.id != project_id:
+                    raise ValueError(f"{listed.name}: the project file changed on disk. Try again.")
+                yield project
+
     def save_settings(self, project_id: str, name: str, note: str, mpp: float | None, models: list[str]) -> None:
         """Store a project's settings (inferra.project_actions.save_settings)."""
-        with self._write_lock:
-            project_actions.save_settings(self, project_id, name, note, mpp, models)
+        project_actions.save_settings(self, project_id, name, note, mpp, models)
 
     def add_files(self, project_id: str, paths: list[Path]) -> Added:
         """Add files and folders to a project (inferra.project_actions.add_files)."""
-        with self._write_lock:
-            return project_actions.add_files(self, project_id, paths)
+        return project_actions.add_files(self, project_id, paths)
 
     def add_model_to(self, project_id: str, folder: Path) -> None:
         """Offer a model folder in a project (inferra.project_actions.add_model)."""
-        with self._write_lock:
-            project_actions.add_model(self, project_id, folder)
+        project_actions.add_model(self, project_id, folder)
 
     def release(self, media_ids: set[str]) -> None:
         """Close these media and unload the models no listed project offers; a run using them keeps its own."""
@@ -287,19 +306,18 @@ class Library:
     def add_set(self, project_id: str, label: str, format: str, made_from) -> SetIndex:
         """Make a new internal set: its folder, and its entry in the project file. Raises ValueError for a label
         or format that cannot be one, or a project file that cannot be written."""
-        with self._write_lock:  # the listing is scanned again after each write, so the project read here is current
-            project = self.project(project_id)
+        with self.changing(project_id) as project:
             entry = new_set(project, label, format, made_from)
             updated = with_set(project, entry)
             write_project(updated)
-            self.forget_scan()
+        self.forget_scan()
         return index_set(updated, "internal", entry, self._pictures)
 
     def update_set(self, project_id: str, entry: SetEntry) -> None:
         """Store a changed internal set entry, such as its classes, in the project file."""
-        with self._write_lock:
-            write_project(with_set(self.project(project_id), entry))
-            self.forget_scan()
+        with self.changing(project_id) as project:
+            write_project(with_set(project, entry))
+        self.forget_scan()
 
     # ---- Models ----------------------------------------------------------------------------------
 

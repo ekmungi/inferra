@@ -227,3 +227,71 @@ def test_every_app_save_keeps_the_handover_record(tmp_path, save):
     raw = json.loads((folder / file_name("20261209a")).read_text("utf-8"))
     assert raw["format"] == 3 and read_project(folder).handover == record
     assert raw != {} and (save != "settings" or raw["name"] == "Plates 2")
+
+
+def holding(folder, seconds):
+    """A thread that holds the shared lock in folder for seconds, as another program would; returned once held."""
+    import threading
+    import time
+
+    from inferra.file_lock import held
+
+    taken = threading.Event()
+
+    def run():
+        with held(folder, "Another program"):
+            taken.set()
+            time.sleep(seconds)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    assert taken.wait(5)
+    return thread
+
+
+def test_an_app_save_reads_the_file_again_under_the_lock(tmp_path):
+    lib = library(tmp_path)
+    code = lib.create_project("Plates")
+    lib.projects()  # the scan is now cached for a few seconds
+    path = tmp_path / "data" / "Plates" / file_name(code)
+    raw = json.loads(path.read_text("utf-8"))
+    path.write_text(json.dumps({**raw, "note": "Written by another program."}), encoding="utf-8")
+    lib.add_files(code, [small_picture(tmp_path / "elsewhere" / "w1.png")])
+    saved = json.loads(path.read_text("utf-8"))
+    assert saved["note"] == "Written by another program." and len(saved["external"]["images"]) == 1
+
+
+def test_an_app_save_waits_for_another_programs_lock(tmp_path):
+    import time
+
+    lib = library(tmp_path)
+    code = lib.create_project("Plates")
+    started = time.monotonic()
+    thread = holding(tmp_path / "data" / "Plates", 0.3)
+    lib.add_files(code, [small_picture(tmp_path / "elsewhere" / "w1.png")])
+    assert time.monotonic() - started >= 0.25
+    thread.join()
+    raw = json.loads((tmp_path / "data" / "Plates" / file_name(code)).read_text("utf-8"))
+    assert len(raw["external"]["images"]) == 1
+
+
+def test_creating_a_project_waits_for_the_data_folder_lock(tmp_path):
+    import time
+
+    lib = library(tmp_path)
+    started = time.monotonic()
+    thread = holding(tmp_path / "data", 0.3)
+    code = lib.create_project("Plates")
+    assert time.monotonic() - started >= 0.25 and code == "20261206a"
+    thread.join()
+
+
+def test_a_start_with_nothing_to_prepare_creates_no_lock_file(tmp_path):
+    from inferra.file_lock import LOCK_NAME
+    from inferra.project_file import Project
+
+    (tmp_path / "data" / "Plates").mkdir(parents=True)
+    write_project(Project(tmp_path / "data" / "Plates", "20261201a", "Plates"))
+    library(tmp_path)
+    library(tmp_path)
+    assert not list((tmp_path / "data").rglob(LOCK_NAME))

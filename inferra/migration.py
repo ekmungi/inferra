@@ -15,6 +15,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
+from inferra.file_lock import DATA_FOLDER, held
 from inferra.json_files import read_json
 from inferra.move_files import MoveFailed
 from inferra.move_journal import undo_journal
@@ -120,38 +121,50 @@ def _put_back(folders: list[Path]) -> dict[Path, str]:
     return failures
 
 
-def _move_all(folders: list[Path], day: date, taken: frozenset[str],
+def _move_all(data_dir: Path, folders: list[Path], day: date, taken: frozenset[str],
               failures: dict[Path, str]) -> tuple[dict[Path, str], frozenset[str]]:
     """Move every format 1 folder to format 2 with a new code; returns the failures with the folders that failed
-    added, and the codes taken now. A folder that fails stays as it was, and the others are moved still."""
+    added, and the codes taken now. A folder that fails stays as it was, and the others are moved still.
+
+    The data folder's lock is held while codes are given, and only when there is a folder to move, so a start
+    with nothing to prepare makes no lock file.
+    """
     failures = dict(failures)
-    for folder in folders:
-        if folder in failures or not is_format_1(folder):
-            continue
-        try:
-            code = new_code(day, taken)
-            taken = taken | {code}  # a code given to a move that fails is not given again
-            move_project(folder, code)
-        except (MoveFailed, OSError, ValueError) as error:  # MoveRefused is a ValueError
-            log.error("%s stays in the old layout: %s", folder, error)
-            failures[folder] = str(error)
+    todo = [folder for folder in folders if folder not in failures and is_format_1(folder)]
+    if not todo:
+        return failures, taken
+    with held(data_dir, DATA_FOLDER):
+        taken = taken | known_codes(data_folders(data_dir))  # a project the project command has just made
+        for folder in todo:
+            try:
+                code = new_code(day, taken)
+                taken = taken | {code}  # a code given to a move that fails is not given again
+                move_project(folder, code)
+            except (MoveFailed, OSError, ValueError) as error:  # MoveRefused is a ValueError
+                log.error("%s stays in the old layout: %s", folder, error)
+                failures[folder] = str(error)
     return failures, taken
 
 
 def _adopt_plain(data_dir: Path, day: date, taken: frozenset[str], failures: dict[Path, str]) -> dict[Path, str]:
     """Give every data-folder folder that holds no project file of either format a format 2 file covering the
-    whole folder, moving nothing; returns the failures with the folders that could not be given one added."""
+    whole folder, moving nothing; returns the failures with the folders that could not be given one added.
+    Like _move_all, it holds the data folder's lock only when there is a folder to handle."""
     failures = dict(failures)
-    for folder in data_folders(data_dir):
-        if folder in failures or (folder / PROJECT_FILE).exists() or project_files(folder):
-            continue
-        try:
-            code = new_code(day, taken)
-            taken = taken | {code}
-            adopt_folder(folder, code)
-        except (OSError, ValueError) as error:  # FileExistsError is an OSError
-            log.error("could not make %s a project: %s", folder, error)
-            failures[folder] = str(error)
+    todo = [folder for folder in data_folders(data_dir)
+            if folder not in failures and not (folder / PROJECT_FILE).exists() and not project_files(folder)]
+    if not todo:
+        return failures
+    with held(data_dir, DATA_FOLDER):
+        taken = taken | known_codes(data_folders(data_dir))
+        for folder in todo:
+            try:
+                code = new_code(day, taken)
+                taken = taken | {code}
+                adopt_folder(folder, code)
+            except (OSError, ValueError) as error:  # FileExistsError is an OSError
+                log.error("could not make %s a project: %s", folder, error)
+                failures[folder] = str(error)
     return failures
 
 
@@ -197,7 +210,7 @@ def prepare_projects(data_dir: Path, specs: list[ModelSpec], day: date) -> dict[
         if gathered:
             log.info("gathered Inferra 0.1's projects into project.json: %s", ", ".join(gathered))
     own = data_folders(data_dir)
-    failures, taken = _move_all(own, day, frozenset(known_codes([*own, *outside])), failures)
+    failures, taken = _move_all(data_dir, own, day, frozenset(known_codes([*own, *outside])), failures)
     failures = _adopt_plain(data_dir, day, taken, failures)
     if _list_needs_writing(data_dir):
         write_outside(data_dir, read_outside(data_dir))
