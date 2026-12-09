@@ -13,7 +13,7 @@ CONTRACT = ROOT / "docs" / "export-contract.md"
 CARD_READERS = (ROOT / "inferra" / "plugins.py", ROOT / "inferra" / "onnx" / "settings.py")
 # card.get("key"...), card["key"] and "key" in card: every way the code reads a top-level key of a model card
 CARD_KEY = re.compile(r'card(?:\.get\(|\[)"(\w+)"|"(\w+)" in card')
-CARD_SECTION = re.compile(r"^## 5\. .*?(?=^## 6\. )", re.S | re.M)
+CARD_SECTION = re.compile(r"^## 5\. .*?(?=^## 6\. )", re.DOTALL | re.MULTILINE)
 
 
 def _card_section() -> str:

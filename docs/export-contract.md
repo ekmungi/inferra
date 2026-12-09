@@ -31,6 +31,9 @@ part of this contract, because only Inferra writes and reads it.
 
 ## 2. The hand-over folder (folder format 1)
 
+Written by the exporter; read by Inferra. Inferra reads the case files and marks files today, and the rest
+of the folder with the project command that comes in a later version.
+
 ```
 <hand-over folder>/
     manifest.json
@@ -113,8 +116,9 @@ These pictures were exported from a research project's datasets. Each dataset ke
 
 ## 3. The manifest (manifest format 1)
 
-`manifest.json` sits at the top of the hand-over folder: one JSON object in UTF-8. Inferra's project
-command, which reads it, comes in a later version.
+Written by the exporter; read by Inferra's project command, which comes in a later version.
+
+`manifest.json` sits at the top of the hand-over folder: one JSON object in UTF-8.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -140,18 +144,19 @@ Every `sha256` is the SHA-256 checksum of the file, as 64 lowercase hexadecimal 
 file; `name` at most 60 characters; class names at most 80 characters. The exporter refuses early, and
 Inferra's project command refuses too.
 
-**Model ids** are lowercase and match `^[a-z0-9][a-z0-9._-]*$`, and none is `marks`. Inferra names a model
-by its folder's name in lowercase and renames a folder called `marks`, so any other id would not match the
-case files' `seen` keys.
+**Model ids** are lowercase, at most 80 characters long, match `^[a-z0-9][a-z0-9._-]*$`, and are never `marks`.
+Inferra names a model by its folder's name in lowercase, renames a folder called `marks`, and cuts a case
+file's `seen` keys to 80 characters, so any other id would not match the case files' `seen` keys.
 
 ### The revision
 
 The revision is the SHA-256 checksum of the manifest in a fixed form:
 
-1. Leave out `built`, `producer`, `revision` and `exporter`.
+1. Leave out the top-level fields `built`, `producer`, `revision` and `exporter`. A model's own `revision`,
+   inside `models`, stays, so that a changed model changes the manifest's revision.
 2. Put every list in a fixed order: a list of strings by Unicode code point, and a list of objects by the
-   first of the keys `name`, `file`, `dataset` and `id` that every entry carries. A list of objects that
-   all carry none of them keeps its written order.
+   first of the keys `name`, `file`, `dataset` and `id` that every entry carries. Entries with the same
+   value keep their written order, and any other list keeps its written order.
 3. Write it as JSON with the keys sorted at every level of nesting, no spaces (the separators `,` and `:`),
    and every other character as itself, in UTF-8, except the escapes JSON requires, written as Python's
    `json` module writes them.
@@ -285,10 +290,15 @@ Inferra's models folder and gets a short suffix. This comes with the project com
 
 ## 5. `model.json` format 1
 
+Written by the exporter, or by a person writing a card by hand; read by Inferra today.
+
 A model folder holds `model.json`, and the network file or Python file it names. A packaged model uses the
 built-in ONNX runner, so its folder holds `model.json`, the `.onnx` file and any provenance file of the
 exporter's; Inferra ignores files it does not know. When a card is not valid, Inferra lists the model as
-unable to run, with a reason that names the key.
+unable to run, with a reason that names the key. Inferra ignores a top-level key it does not know, so an
+exporter may add its own; inside the `onnx` block, an unknown setting is refused.
+
+A **whole number** below is a JSON integer, written without a decimal point: `1`, not `1.0`.
 
 | Key | Type | Required | Default | Check |
 |---|---|---|---|---|
@@ -296,12 +306,12 @@ unable to run, with a reason that names the key.
 | `adapter` | string | yes | | `"builtin:onnx"` for the built-in runner, or `"<file>.py:<ClassName>"` for a Python file inside the folder |
 | `name` | string | no | the model's id | cut to 80 characters |
 | `description` | string | no | `""` | cut to 400 characters |
-| `classes` | list of non-empty strings | no | `["object"]` | at most 64 are read, each cut to 80 characters |
-| `target_classes` | list of strings | no | the same as `classes` | the classes the headline count uses |
+| `classes` | list of non-empty strings | no | `["object"]` | at most 64 are read, each cut to 80 characters; anything else makes the model unable to run |
+| `target_classes` | list of non-empty strings | no | the same as `classes` | the classes the headline count uses; at most 64 are read, each cut to 80 characters; anything else makes the model unable to run |
 | `colors` | object from class to `"#rrggbb"` | no | `{}` | entries that are not a colour are dropped |
 | `count_label` | string | no | `""` | cut to 40 characters |
-| `mpp` | positive number | no | none | the micrometres per pixel the model expects |
-| `options` | object | no | `{}` | passed to a Python model's `load` |
+| `mpp` | positive number | no | none | the micrometres per pixel the model expects; anything else makes the model unable to run |
+| `options` | object | no | `{}` | passed to a Python model's `load`; anything else makes the model unable to run |
 | `weights` | string | no | none | a Python model's weights file inside the folder; the model cannot run until it is there |
 | `projects` | list of non-empty strings | no | `[]` | at most 64, each cut to 80 characters and read in lowercase; anything else makes the model unable to run. Used only when an Inferra 0.1 data folder is gathered into projects. `use_cases`, the name Inferra 0.1 read, is still read when `projects` is missing |
 | `onnx` | object | when `adapter` is `"builtin:onnx"` | | the settings below |
@@ -315,7 +325,7 @@ A setting the runner does not know is refused.
 | Setting | Type | Default | Check |
 |---|---|---|---|
 | `file` | string | required | names an `.onnx` file inside the model folder |
-| `scale` | number | 1 | above 0; the picture enters the network at this size, shrunk by averaging pixels |
+| `scale` | number | 1 | above 0; the picture enters the network at this size, resized as PyTorch's area resize does: averaging pixels to shrink it, repeating them to enlarge it |
 | `patch` | whole number | the whole picture at once | at least 1; square patches of this many pixels; a multiple of `pad_multiple` |
 | `overlap` | whole number | 0 | at least 0 and smaller than `patch`; needs `patch` |
 | `pad_multiple` | whole number | 1 | at least 1; the picture is padded at the bottom and right up to a multiple of it |
@@ -329,7 +339,7 @@ A setting the runner does not know is refused.
 
 The runner swaps the colour order when `channels` asks, divides by 255 when `pixels` is `"0-1"`, then
 subtracts `mean` and divides by `std`. The network takes one input shaped `(1, 3, height, width)` in 32-bit
-or 16-bit floats and gives one output shaped `(1, channels, height, width)` at the input's own size. A
+or 16-bit floats, and the output the runner reads is shaped `(1, channels, height, width)` at the input's own size. A
 network that takes a fixed size needs `patch` set to that size.
 
 ### The `decode` entries
@@ -344,7 +354,7 @@ network that takes a fixed size needs `patch` set to that size.
 | `min_distance` | `centre_map` | whole number | 1 | at least 1; network pixels within which a stronger peak hides a weaker one |
 | `area_channel` | `centre_map` | whole number | none | at least 0; the channel whose map gives each peak its area, and so a box |
 | `area_activation` | `centre_map` | as `activation` | the entry's own `activation` | needs `area_channel` |
-| `area_threshold` | `centre_map` | number | 0.5 | needs `area_channel` |
+| `area_threshold` | `centre_map` | number | 0.5 | needs `area_channel`; from 0 to below 1 when the area activation is not `"none"` |
 | `min_area` | `mask` | whole number | 1 | at least 1; the smallest piece kept, in network pixels |
 | `box` | `mask` | `"pixels"` or `"circle"` | `"pixels"` | the rectangle around the piece, or the square around a circle of its area |
 
@@ -352,7 +362,8 @@ A setting that does not belong to the entry's `decoding` is refused.
 
 ## 6. The model check's output (format 1)
 
-The model check comes in a later version. It runs a model folder as Inferra would, on a folder of
+Written by Inferra; read by the exporter. The model check comes in a later version. It runs a model folder
+as Inferra would, on a folder of
 pictures:
 
 ```
