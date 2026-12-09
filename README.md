@@ -220,6 +220,9 @@ Files beside a picture, slide or video add to it. For a picture named `cells.png
 | `cells.case.json` | Whether each model saw this file in training, shown on its pane: `{"note": "...", "seen": {"my-model": "seen"}}`, with `seen`, `not seen` or `may have been seen`. Videos may have one too. |
 | `cells.png.json` | The picture's resolution in micrometres per pixel: `{"mpp": 0.25}`. It lets the card give an area and a density. Slides usually carry their own. |
 
+Another program can prepare a research project's pictures, ground truth and models for Inferra in a
+hand-over folder; [docs/export-contract.md](docs/export-contract.md) describes it.
+
 **Importing annotations.** Part 2 of the New project and Project settings window takes over annotations
 made with other tools: Inferra's own `.marks.json` files, CSV files of points, COCO JSON, QuPath GeoJSON,
 and instance masks (PNG or TIFF pictures where 0 is background and each object has its own number). Add a
@@ -281,6 +284,7 @@ is listed as unable to run until that file is there. `mpp` (micrometres per pixe
 models: Inferra then rescales each region to the resolution the model was trained at. `format` is the
 card's format number, 1 today. A card without it is read as format 1, and a card written for a newer
 Inferra is listed as unable to run, with the reason.
+[docs/export-contract.md](docs/export-contract.md) lists every key with its type, default and check.
 
 `detector.py`:
 
