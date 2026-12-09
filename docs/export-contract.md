@@ -303,7 +303,7 @@ unable to run, with a reason that names the key.
 | `mpp` | positive number | no | none | the micrometres per pixel the model expects |
 | `options` | object | no | `{}` | passed to a Python model's `load` |
 | `weights` | string | no | none | a Python model's weights file inside the folder; the model cannot run until it is there |
-| `projects` | list of strings | no | `[]` | read only when an Inferra 0.1 data folder is gathered into projects |
+| `projects` | list of non-empty strings | no | `[]` | at most 64, each cut to 80 characters and read in lowercase; anything else makes the model unable to run. Used only when an Inferra 0.1 data folder is gathered into projects. `use_cases`, the name Inferra 0.1 read, is still read when `projects` is missing |
 | `onnx` | object | when `adapter` is `"builtin:onnx"` | | the settings below |
 
 A model's id is not in the card: it is the folder's name in lowercase.
