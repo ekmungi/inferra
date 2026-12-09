@@ -1,4 +1,7 @@
 # Changelog
+## 0.3.3 (2026-12-09)
+- The toolbar **shows Inferra's version in small type under its name**, so a screenshot shows which version
+  made it.
 
 ## 0.3.2 (2026-12-07)
 

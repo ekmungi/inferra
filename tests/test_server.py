@@ -54,6 +54,13 @@ def test_the_page_and_its_scripts_are_served_fresh(client):
     assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
 
 
+def test_the_page_shows_the_version_under_the_name(client):
+    page = client.get("/").text
+    assert f'<span class="version">v{__version__}</span>' in page
+    assert page.index("<h1>Inferra</h1>") < page.index('class="version"') < page.index('class="tag"')
+    assert "{{version}}" not in page
+
+
 def test_projects_files_and_models_are_listed(client):
     projects = client.get("/api/projects").json()
     assert [u["name"] for u in projects] == ["Demo"] and projects[0]["files"] == 2

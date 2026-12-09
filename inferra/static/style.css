@@ -32,6 +32,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .logo rect { fill: var(--text); }
 .logo circle { fill: none; stroke: var(--bg); stroke-width: 2.6; }
 h1 { margin: 0; font: 600 17px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.01em; }
+/* The version sits small under the name, so a screenshot shows which Inferra made it. */
+.name { display: flex; flex-direction: column; gap: 3px; }
+.version { color: var(--muted); font-size: 10.5px; line-height: 1; font-variant-numeric: tabular-nums; }
 .tag { color: var(--muted); font-size: 12px; }
 .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
 .field { display: flex; align-items: center; gap: 7px; color: var(--muted); }
