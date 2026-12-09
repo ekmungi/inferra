@@ -2,7 +2,9 @@
 // videos and slides, and its models. Paths are chosen in the server's own dialog; the page only keeps the
 // ids the server gives each choice, and sends those ids when the project is created or saved.
 
-const pw = { mode: "new", place: null, files: [], modelFolders: [], order: [], extra: [], annotations: [], preview: null };
+// shown holds the models ticked when the window opened, so the server applies only the person's changes
+const pw = { mode: "new", place: null, files: [], modelFolders: [], order: [], shown: [], extra: [], annotations: [],
+  preview: null };
 const DEFAULT_SET_LABEL = "Human annotations"; // the set imported annotations go into unless another is named
 
 /** Open the window to make a new project ("new") or to change the open one ("settings"). */
@@ -11,7 +13,7 @@ function openProjectWindow(mode) {
   const project = mode === "settings" ? currentProject() : null;
   if (mode === "settings" && !project.id) return;
   Object.assign(pw, { mode, place: null, files: [], modelFolders: [], extra: [], annotations: [], preview: null,
-    order: project ? [].concat(project.models || []) : [] });
+    order: project ? [].concat(project.models || []) : [], shown: project ? [].concat(project.models || []) : [] });
   $("pw-title").textContent = project ? `Project settings: ${project.name}` : "New project";
   $("pw-save").textContent = project ? "Save" : "Create the project";
   $("pw-name").value = project ? project.name : "";
@@ -152,7 +154,7 @@ async function saveProjectWindow() {
   try {
     result = pw.mode === "new"
       ? await api("/api/projects", { ...body, place: pw.place })
-      : await api("/api/projects/settings", { ...body, project: state.project });
+      : await api("/api/projects/settings", { ...body, project: state.project, shown_models: pw.shown });
   } catch (error) {
     $("pw-error").textContent = error.message;
     return;

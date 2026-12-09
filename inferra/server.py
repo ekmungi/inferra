@@ -24,6 +24,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from inferra import __version__, sources
 from inferra.detection import detect_frames, detect_region, frame_numbers
+from inferra.file_lock import LockTimeout
 from inferra.library import Library
 from inferra.plugins import ModelSpec
 from inferra.project_routes import choose, project_routes
@@ -109,6 +110,11 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     @app.exception_handler(StarletteHTTPException)
     async def refused(_request, error: StarletteHTTPException) -> Answer:
         return Answer({"detail": error.detail}, error.status_code, error.headers)  # a reason can name a broken file
+
+    @app.exception_handler(LockTimeout)
+    async def busy(_request, error: LockTimeout) -> Answer:
+        # Another program, such as the project command, held the project longer than a save waits
+        return Answer({"detail": str(error)}, 409)
 
     # ---- Projects and media ---------------------------------------------------------------------
 

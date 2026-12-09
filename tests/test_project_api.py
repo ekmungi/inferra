@@ -207,3 +207,57 @@ def test_the_set_records_the_shape_imported(place, monkeypatch):
     assert stored_shape() == "mixed"  # a.png now holds points, b.png still outlines
     assert import_into_set(outlines["import"]) == {"written": 2, "skipped": 0}
     assert stored_shape() == "outlines"  # every picture of the set was replaced
+
+
+def settings_place(demo_data, tmp_path):
+    """The app on a copy of the demo data with three more models; returns (client, demo id, demo folder)."""
+    from conftest import write_model
+
+    data = tmp_path / "data"
+    shutil.copytree(demo_data, data)
+    for name in ("alpha", "beta", "gamma"):
+        write_model(tmp_path / "models" / name, {"adapter": "builtin:onnx"})
+    client = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    demo = next(p for p in client.get("/api/projects").json() if p["name"] == "Demo")
+    folder = next(f for f in data.iterdir() if f.is_dir() and list(f.glob("project_inferra_*.json")))
+    return client, demo["id"], folder
+
+
+def add_on_disk(folder, model):
+    """Add a model to the project file on disk directly, as another program would."""
+    (path,) = folder.glob("project_inferra_*.json")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**raw, "models": [*raw["models"], model]}), encoding="utf-8")
+
+
+def test_settings_keep_a_model_another_program_added(demo_data, tmp_path):
+    client, demo, folder = settings_place(demo_data, tmp_path)
+    assert client.post("/api/projects/settings", json={"project": demo, "name": "Demo",
+                                                       "models": ["blob-finder", "alpha"]}).status_code == 200
+    client.get("/api/projects")  # the scan is now cached, with blob-finder and alpha
+    add_on_disk(folder, "beta")
+    saved = client.post("/api/projects/settings", json={"project": demo, "name": "Demo", "models": ["blob-finder"],
+                                                        "shown_models": ["blob-finder", "alpha"]})
+    assert saved.status_code == 200 and project_json(folder)["models"] == ["blob-finder", "beta"]
+
+
+def test_settings_without_a_shown_list_replace_the_models_as_before(demo_data, tmp_path):
+    client, demo, folder = settings_place(demo_data, tmp_path)
+    client.post("/api/projects/settings", json={"project": demo, "name": "Demo", "models": ["blob-finder", "alpha"]})
+    add_on_disk(folder, "beta")
+    saved = client.post("/api/projects/settings", json={"project": demo, "name": "Demo", "models": ["blob-finder"]})
+    assert saved.status_code == 200 and project_json(folder)["models"] == ["blob-finder"]
+
+
+def test_a_save_that_waits_too_long_for_another_program_says_so(demo_data, tmp_path, monkeypatch):
+    import inferra.library as library
+    from inferra.file_lock import LockTimeout
+
+    client, demo, folder = settings_place(demo_data, tmp_path)
+
+    def busy(folder, what, wait=10.0):
+        raise LockTimeout(f"{what} is being changed by another program. Try again in a moment.")
+
+    monkeypatch.setattr(library, "held", busy)
+    saved = client.post("/api/projects/settings", json={"project": demo, "name": "Demo", "models": []})
+    assert saved.status_code == 409 and "Demo is being changed by another program" in saved.json()["detail"]

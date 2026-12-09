@@ -171,9 +171,10 @@ class Library:
                     raise ValueError(f"{listed.name}: the project file changed on disk. Try again.")
                 yield project
 
-    def save_settings(self, project_id: str, name: str, note: str, mpp: float | None, models: list[str]) -> None:
+    def save_settings(self, project_id: str, name: str, note: str, mpp: float | None, models: list[str],
+                      shown_models: list[str] | None = None) -> None:
         """Store a project's settings (inferra.project_actions.save_settings)."""
-        project_actions.save_settings(self, project_id, name, note, mpp, models)
+        project_actions.save_settings(self, project_id, name, note, mpp, models, shown_models)
 
     def add_files(self, project_id: str, paths: list[Path]) -> Added:
         """Add files and folders to a project (inferra.project_actions.add_files)."""

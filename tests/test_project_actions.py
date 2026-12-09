@@ -295,3 +295,29 @@ def test_a_start_with_nothing_to_prepare_creates_no_lock_file(tmp_path):
     library(tmp_path)
     library(tmp_path)
     assert not list((tmp_path / "data").rglob(LOCK_NAME))
+
+
+def test_merged_models_keeps_the_persons_order_when_nothing_changed_underneath():
+    from inferra.project_actions import merged_models
+
+    got = merged_models(("a", "D:/far/b"), ["a", "b"], ["a", "b"], ["b", "a"], lambda m: {"b": "D:/far/b"}.get(m, m))
+    assert got == ("D:/far/b", "a")
+
+
+def test_merged_models_keeps_a_model_another_program_added():
+    from inferra.project_actions import merged_models
+
+    assert merged_models(("a", "b", "D:/far/c"), ["a", "b", "c"], ["a", "b"], ["a"], str.upper) == ("a", "D:/far/c")
+
+
+def test_merged_models_appends_a_model_the_person_ticked():
+    from inferra.project_actions import merged_models
+
+    got = merged_models(("a", "b", "c"), ["a", "b", "c"], ["a", "b"], ["a", "b", "d"], lambda m: f"id:{m}")
+    assert got == ("a", "b", "c", "id:d")
+
+
+def test_merged_models_leaves_out_a_model_removed_underneath():
+    from inferra.project_actions import merged_models
+
+    assert merged_models(("a",), ["a"], ["a", "b"], ["a", "b"], str) == ("a",)

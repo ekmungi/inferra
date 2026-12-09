@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -198,11 +199,33 @@ def close(library, project_id: str) -> None:
     library.release({m.id for m in listed.media})
 
 
-def save_settings(library, project_id: str, name: str, note: str, mpp: float | None, models: list[str]) -> None:
+def merged_models(on_disk: tuple[str, ...], disk_ids: list[str], shown: list[str], wanted: list[str],
+                  entry_for: Callable[[str], str]) -> tuple[str, ...]:
+    """The model entries to store when a person changed the ticks from shown to wanted.
+
+    on_disk are the entries in the file now and disk_ids their ids. When the file still holds the models the
+    window showed, wanted is stored in the person's order. Otherwise another program changed the list while the
+    window was open, so only the person's changes are applied to it: each entry on disk stays, in its order,
+    unless the person unticked it, and each newly ticked model is added at the end. entry_for gives the entry
+    to store for a model id.
+    """
+    if set(disk_ids) == set(shown):
+        return tuple(entry_for(m) for m in wanted)
+    unticked = set(shown) - set(wanted)
+    kept = tuple(entry for entry, model in zip(on_disk, disk_ids) if model not in unticked)
+    added = tuple(entry_for(m) for m in wanted if m not in shown and m not in disk_ids)
+    return kept + added
+
+
+def save_settings(library, project_id: str, name: str, note: str, mpp: float | None, models: list[str],
+                  shown_models: list[str] | None = None) -> None:
     """Store a project's name, note, resolution and models, as Project settings shows them.
 
-    Model folders the project names by full path are kept unless their model was unticked. Raises
-    HTTPException 404 for an unknown project and ValueError for an empty name or a damaged file.
+    Model folders the project names by full path are kept unless their model was unticked. shown_models are the
+    models the window showed ticked when it opened: with them, only the person's changes are applied to the
+    models on disk now (merged_models), so a model another program added meanwhile stays. Without them, as from
+    a page opened before Inferra 0.4, the list is replaced. Raises HTTPException 404 for an unknown project and
+    ValueError for an empty name or a damaged file.
     """
     name = name.strip()
     if not name:
@@ -211,8 +234,14 @@ def save_settings(library, project_id: str, name: str, note: str, mpp: float | N
     with library.changing(project_id) as project:
         # A ticked model that the project names by a folder's path keeps that path, so the folder stays found
         by_id = {offered(replace(project, models=(m,)), specs)[0]: m for m in project.models if is_path(m)}
-        entries = tuple(by_id.get(m, m) for m in known_models(models, {spec.id for spec in specs} | set(by_id)))
-        write_project(replace(project, name=name, note=note.strip(), mpp=mpp, models=entries))
+        wanted = known_models(models, {spec.id for spec in specs} | set(by_id))
+        if shown_models is None:
+            entries = tuple(by_id.get(m, m) for m in wanted)
+        else:
+            disk_ids = [offered(replace(project, models=(m,)), specs)[0] for m in project.models]
+            entries = merged_models(project.models, disk_ids, list(_ids(shown_models)), list(wanted),
+                                    lambda m: by_id.get(m, m))
+        write_project(replace(project, name=name, note=note.strip(), mpp=mpp, models=entries[:ENTRIES_MAX]))
     library.forget_scan()
 
 

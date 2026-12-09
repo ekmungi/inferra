@@ -62,6 +62,8 @@ class SettingsRequest(BaseModel):
     mpp: float | None = Field(default=None, gt=0, le=1000)
     files: list[str] = Field(default_factory=list, max_length=50)
     models: list[str] = Field(default_factory=list, max_length=100)
+    # The models ticked when the window opened; a page opened before Inferra 0.4 sends none
+    shown_models: list[str] | None = Field(default=None, max_length=500)
     model_folders: list[str] = Field(default_factory=list, max_length=20)
     imports: list[str] = Field(default_factory=list, max_length=10)
     distance: float = Field(default=10.0, gt=0, le=10_000)
@@ -221,7 +223,8 @@ def project_routes(library, runs) -> APIRouter:
     @router.post("/api/projects/settings")
     def save_settings(request: SettingsRequest) -> dict:
         try:
-            library.save_settings(request.project, request.name, request.note, request.mpp, request.models)
+            library.save_settings(request.project, request.name, request.note, request.mpp, request.models,
+                                  request.shown_models)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
         refused = add_parts(request.project, request.files, request.model_folders)
