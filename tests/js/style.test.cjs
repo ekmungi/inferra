@@ -60,3 +60,11 @@ test("every scroll bar is thin and grey on a transparent track, set by one rule 
   assert.deepEqual(Object.fromEntries(declarations(setters[0].body)),
     { "scrollbar-width": "thin", "scrollbar-color": "#66666c transparent" });
 });
+
+test("the badge for an unknown set is grey, and the badge's tooltip has its own rule", () => {
+  const rules = allRules();
+  const unknown = rules.filter((r) => r.selectors.some((s) => styles(s, ".seen-unknown")));
+  assert.ok(unknown.length, "no .seen-unknown rule");
+  assert.ok(unknown.some((r) => declarations(r.body).some(([name, value]) => name === "color" && value === "var(--muted)")));
+  assert.ok(rules.some((r) => r.selectors.some((s) => styles(s, ".badge-tip"))), "no .badge-tip rule");
+});

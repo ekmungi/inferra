@@ -335,3 +335,10 @@ def test_projects_without_a_record_serve_case_files_as_before(tmp_path):
     (picture,) = client.get("/api/media", params={"project": "20261209a"}).json()
     assert picture["case"] == {"note": "from the lab", "seen": {"unet": "seen"}, "used_as": {"unet": "training"}}
     assert client.get(f"/api/media/{picture['id']}").json()["case"] == picture["case"]
+
+
+def test_the_page_loads_the_badge_module_before_the_panes(client):
+    """pane.js uses badge.js, so the page loads it first, and the server serves it."""
+    page = client.get("/").text
+    assert "/static/badge.js" in page and page.index("/static/badge.js") < page.index("/static/pane.js")
+    assert client.get("/static/badge.js").status_code == 200
