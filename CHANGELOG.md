@@ -1,4 +1,32 @@
 # Changelog
+## 0.4.0 (2026-12-10)
+
+- **`inferra project` makes a project from a hand-over folder.** Run `inferra project <hand-over folder>
+  [--data <folder>]` and Inferra checks the whole folder another program exported, then lists its pictures,
+  ground truth and models as a project, copying nothing. Ground truth becomes an annotation set labelled
+  "Reference standard". A second run finds the same project by the export's id, writes nothing when nothing
+  changed, and otherwise replaces only what it wrote, so your note, your own files, sets and models, and a
+  model you removed stay as they are. The command answers with one line of JSON and exits with 0, with 2 when
+  it refuses the folder, or with 1. The README and [docs/export-contract.md](docs/export-contract.md)
+  describe both.
+- **Project file format 3.** A project the command made carries a record of its export, and its file says
+  format 3. Other projects keep format 2. Inferra 0.3 shows a format 3 project with a message that a newer
+  Inferra wrote it, and opens every other project as before.
+- **Saves are safe beside a second program.** Inferra and the command take the same lock file,
+  `.inferra.lock`, before they write, and read the project file again once they hold it. Neither loses the
+  other's change, and two projects made at the same moment get different codes. A save that waits more than
+  10 seconds for the other program says so and changes nothing.
+- **Project settings keeps models another program added.** Saving the window applies only the models you
+  ticked or unticked, so a model the command added while the window was open stays in the project.
+- **The badge names each picture's set for the pane's model.** A case file may now say what each model's run
+  used the picture for, in `used_as`. The badge reads it with `seen` and shows Training set, Training or
+  validation set, Validation set, Test set, Held out from this model or Set unknown. Red, amber, green and the
+  new grey each have their own icon, so the badge reads without telling the colours apart. Pointing at the
+  badge, or reaching it with the Tab key, shows what it means at once, with the case file's note below.
+- **A model the exporter did not check is marked.** It is offered like any other, with "not checked by the
+  exporter" beside its name in the pane's model menu, the side panel and Project settings. The case file's
+  model names follow the export's record to each model, even when Inferra gave a model a different id.
+
 ## 0.3.5 (2026-12-09)
 
 - **The results card and a pane's zoom, fit and move buttons keep the normal pointer.** Over a region, or
