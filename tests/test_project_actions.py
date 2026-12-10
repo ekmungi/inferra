@@ -200,3 +200,124 @@ def test_a_missing_external_folder_opens_with_its_internal_pictures(tmp_path):
     (listed,) = library(tmp_path).projects()
     assert listed["files"] == 1 and listed["error"] == ""
     assert listed["problems"] == [{"section": "external", "kind": "images", "path": str(unplugged)}]
+
+
+@pytest.mark.parametrize("save", ["settings", "files", "model", "new set", "updated set"])
+def test_every_app_save_keeps_the_handover_record(tmp_path, save):
+    from conftest import write_model
+    from handover_kit import write_handover_project
+    from inferra.handover_record import Handover
+    from inferra.project_file import SetEntry, read_project
+
+    record = Handover(str(tmp_path / "h"), "plates-k3x9q2", "b" * 64, images=(str(tmp_path / "h" / "p1.png"),),
+                      annotations=str(tmp_path / "h" / "ground-truth") + "/",
+                      models=(("unet", str(tmp_path / "far" / "unet")),))
+    folder = write_handover_project(tmp_path / "data" / "Plates", "20261209a", record)
+    lib = library(tmp_path)
+    if save == "settings":
+        lib.save_settings("20261209a", "Plates 2", "A note.", None, [])
+    elif save == "files":
+        lib.add_files("20261209a", [small_picture(tmp_path / "elsewhere" / "w1.png")])
+    elif save == "model":
+        lib.add_model_to("20261209a", write_model(tmp_path / "far" / "other", {"adapter": "builtin:onnx"}))
+    elif save == "new set":
+        lib.add_set("20261209a", "Mine", "marks", None)
+    else:
+        lib.update_set("20261209a", SetEntry("annotations/mine/", "Mine", classes=("plaque",)))
+    raw = json.loads((folder / file_name("20261209a")).read_text("utf-8"))
+    assert raw["format"] == 3 and read_project(folder).handover == record
+    assert raw != {} and (save != "settings" or raw["name"] == "Plates 2")
+
+
+def holding(folder, seconds):
+    """A thread that holds the shared lock in folder for seconds, as another program would; returned once held."""
+    import threading
+    import time
+
+    from inferra.file_lock import held
+
+    taken = threading.Event()
+
+    def run():
+        with held(folder, "Another program"):
+            taken.set()
+            time.sleep(seconds)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    assert taken.wait(5)
+    return thread
+
+
+def test_an_app_save_reads_the_file_again_under_the_lock(tmp_path):
+    lib = library(tmp_path)
+    code = lib.create_project("Plates")
+    lib.projects()  # the scan is now cached for a few seconds
+    path = tmp_path / "data" / "Plates" / file_name(code)
+    raw = json.loads(path.read_text("utf-8"))
+    path.write_text(json.dumps({**raw, "note": "Written by another program."}), encoding="utf-8")
+    lib.add_files(code, [small_picture(tmp_path / "elsewhere" / "w1.png")])
+    saved = json.loads(path.read_text("utf-8"))
+    assert saved["note"] == "Written by another program." and len(saved["external"]["images"]) == 1
+
+
+def test_an_app_save_waits_for_another_programs_lock(tmp_path):
+    import time
+
+    lib = library(tmp_path)
+    code = lib.create_project("Plates")
+    started = time.monotonic()
+    thread = holding(tmp_path / "data" / "Plates", 0.3)
+    lib.add_files(code, [small_picture(tmp_path / "elsewhere" / "w1.png")])
+    assert time.monotonic() - started >= 0.25
+    thread.join()
+    raw = json.loads((tmp_path / "data" / "Plates" / file_name(code)).read_text("utf-8"))
+    assert len(raw["external"]["images"]) == 1
+
+
+def test_creating_a_project_waits_for_the_data_folder_lock(tmp_path):
+    import time
+
+    lib = library(tmp_path)
+    started = time.monotonic()
+    thread = holding(tmp_path / "data", 0.3)
+    code = lib.create_project("Plates")
+    assert time.monotonic() - started >= 0.25 and code == "20261206a"
+    thread.join()
+
+
+def test_a_start_with_nothing_to_prepare_creates_no_lock_file(tmp_path):
+    from inferra.file_lock import LOCK_NAME
+    from inferra.project_file import Project
+
+    (tmp_path / "data" / "Plates").mkdir(parents=True)
+    write_project(Project(tmp_path / "data" / "Plates", "20261201a", "Plates"))
+    library(tmp_path)
+    library(tmp_path)
+    assert not list((tmp_path / "data").rglob(LOCK_NAME))
+
+
+def test_merged_models_keeps_the_persons_order_when_nothing_changed_underneath():
+    from inferra.project_actions import merged_models
+
+    got = merged_models(("a", "D:/far/b"), ["a", "b"], ["a", "b"], ["b", "a"], lambda m: {"b": "D:/far/b"}.get(m, m))
+    assert got == ("D:/far/b", "a")
+
+
+def test_merged_models_keeps_a_model_another_program_added():
+    from inferra.project_actions import merged_models
+
+    assert merged_models(("a", "b", "D:/far/c"), ["a", "b", "c"], ["a", "b"], ["a"], str.upper) == ("a", "D:/far/c")
+
+
+def test_merged_models_appends_a_model_the_person_ticked():
+    from inferra.project_actions import merged_models
+
+    got = merged_models(("a", "b", "c"), ["a", "b", "c"], ["a", "b"], ["a", "b", "d"], lambda m: f"id:{m}")
+    assert got == ("a", "b", "c", "id:d")
+
+
+def test_merged_models_leaves_out_a_model_removed_underneath():
+    from inferra.project_actions import merged_models
+
+    assert merged_models(("a",), ["a"], ["a", "b"], ["a", "b"], str) == ("a",)

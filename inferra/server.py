@@ -24,6 +24,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from inferra import __version__, sources
 from inferra.detection import detect_frames, detect_region, frame_numbers
+from inferra.file_lock import LockTimeout
 from inferra.library import Library
 from inferra.plugins import ModelSpec
 from inferra.project_routes import choose, project_routes
@@ -110,14 +111,26 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     async def refused(_request, error: StarletteHTTPException) -> Answer:
         return Answer({"detail": error.detail}, error.status_code, error.headers)  # a reason can name a broken file
 
+    @app.exception_handler(LockTimeout)
+    async def busy(_request, error: LockTimeout) -> Answer:
+        # Another program, such as the project command, held the project longer than a save waits
+        return Answer({"detail": str(error)}, 409)
+
     # ---- Projects and media ---------------------------------------------------------------------
 
     app.include_router(project_routes(library, runs))
 
     @app.get("/api/media")
     def media(project: str | None = None) -> list[dict]:
+        keys: dict[str | None, dict[str, str]] = {}  # each project's case keys, found once in this request
+
+        def keys_of(project_id: str | None) -> dict[str, str]:
+            if project_id not in keys:
+                keys[project_id] = library.keys_for(project_id)
+            return keys[project_id]
+
         return [{"id": m.id, "name": m.name, "kind": m.kind, "project": m.project,
-                 "marked": library.is_marked(m.id), "case": library.case(m.id)}
+                 "marked": library.is_marked(m.id), "case": library.case(m.id, keys_of(m.project))}
                 for m in library.media(project).values()]
 
     @app.get("/api/media/{media_id}")

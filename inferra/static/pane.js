@@ -3,13 +3,6 @@
 
 const MARKS = "marks"; // the choice a layout.json names for the human annotations (inferra.plugins.RESERVED_ID); sets.js names each set
 const SMALL_PICTURE = 2048; // a picture no larger than this may be enlarged further than a slide
-const SEEN_TEXT = { "seen": "Seen in training", "not seen": "Not seen in training", "may have been seen": "May have been seen" };
-const SEEN_TITLE = {
-  "seen": "This model learned from this file, so its results here are not a fair test.",
-  "not seen": "This model never trained on this file.",
-  "may have been seen": "This model may have trained on this file; its training data is not fully known.",
-};
-const SEEN_CLASS = { "seen": "seen-yes", "not seen": "seen-no", "may have been seen": "seen-maybe" };
 const ZOOM_STEP = 1.4; // one press of a zoom button, the same step as one turn of the scroll wheel
 // The pane's own buttons, in its top right corner: [name, tooltip, icon drawn on a 24 x 24 grid].
 const PANE_TOOLS = [
@@ -64,14 +57,13 @@ class Pane {
     this.select = make("select");
     this.select.setAttribute("aria-label", `What pane ${this.index + 1} shows`);
     this.select.addEventListener("change", () => this.hooks.onModel(this, this.select.value));
-    this.seen = make("span", "seen");
-    this.seen.hidden = true;
+    this.buildBadge();
     this.stateText = make("span", "pane-state");
     this.fill = make("div", "fill");
     this.track = make("div", "track");
     this.track.append(this.fill);
     this.track.hidden = true;
-    bar.append(this.select, this.seen, this.stateText, this.track);
+    bar.append(this.select, this.seen, this.stateText, this.track, this.tip);
     this.view = make("div", "pane-view");
     const canvas = make("canvas", "marks-layer");
     this.card = make("div", "card");
@@ -128,7 +120,7 @@ class Pane {
     this.models = models;
     fillSelect(this.select, [
       ...humanSets.paneOptions(fileSets),
-      ...models.map((m) => ({ value: m.id, text: m.available ? m.name : `${m.name} (cannot run)`, disabled: !m.available,
+      ...models.map((m) => ({ value: m.id, text: modelLabel(m), disabled: !m.available,
         title: m.available ? m.description : m.error })),
     ]);
     const usable = humanSets.isSetChoice(this.wanted) ? humanSets.usableChoice(this.wanted, fileSets)
@@ -167,6 +159,7 @@ class Pane {
     this.ready = null;
     this.forget();
     this.seen.hidden = true;
+    this.tip.hidden = true;
     this.viewer.close();
   }
 
@@ -268,13 +261,42 @@ class Pane {
     else { this.layer.clear(); this.card.hidden = true; }
   }
 
-  /** The mark saying whether the pane's model saw this file in training, from its case file. */
+  /**
+   * The badge naming the set the open file belongs to for the pane's model, and its tooltip, which shows at once
+   * when the pointer or the keyboard reaches the badge, in place of the browser's slower light tooltip.
+   */
+  buildBadge() {
+    this.seen = make("span", "seen");
+    this.seen.hidden = true;
+    this.seen.tabIndex = 0;
+    this.tip = make("div", "badge-tip");
+    this.tip.setAttribute("role", "tooltip");
+    this.tip.hidden = true;
+    const show = () => {
+      if (this.seen.hidden) return;
+      this.tip.style.left = `${this.seen.offsetLeft}px`;
+      this.tip.hidden = false;
+    };
+    const hide = () => { this.tip.hidden = true; };
+    this.seen.addEventListener("mouseenter", show);
+    this.seen.addEventListener("focus", show);
+    this.seen.addEventListener("mouseleave", hide);
+    this.seen.addEventListener("blur", hide);
+    this.seen.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); });
+  }
+
+  /** The badge for the pane's model and the open file, from the file's case file (badge.js chooses it). */
   showSeen() {
-    const said = humanSets.isSetChoice(this.shown) ? "" : ((this.file.case.seen || {})[this.shown] || "");
-    this.seen.hidden = !said;
-    this.seen.textContent = SEEN_TEXT[said] || "";
-    this.seen.className = `seen ${SEEN_CLASS[said] || ""}`;
-    this.seen.title = said ? `${SEEN_TITLE[said]} ${this.file.case.note || ""}`.trim() : "";
+    const shown = badge.choose(this.file.case, this.shown, humanSets.isSetChoice(this.shown));
+    this.tip.hidden = true;
+    this.seen.hidden = !shown;
+    if (!shown) return;
+    this.seen.className = `seen ${shown.cls}`;
+    // The icon is badge.js's own drawing; the text is set as text, never as HTML
+    this.seen.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shown.icon}</svg>`;
+    this.seen.append(shown.text);
+    this.seen.setAttribute("aria-label", `${shown.text}. ${shown.tip}`);
+    this.tip.textContent = shown.tip;
   }
 
   /** Where the results are, for the card's second line. */

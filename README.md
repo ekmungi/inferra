@@ -217,11 +217,51 @@ Files beside a picture, slide or video add to it. For a picture named `cells.png
 
 | File | What it holds |
 | --- | --- |
-| `cells.case.json` | Whether each model saw this file in training, shown on its pane: `{"note": "...", "seen": {"my-model": "seen"}}`, with `seen`, `not seen` or `may have been seen`. Videos may have one too. |
+| `cells.case.json` | For each model, whether this file shaped it and what its run used the file for, shown on the model's pane: `{"note": "...", "seen": {"my-model": "not seen"}, "used_as": {"my-model": "test"}}`. `seen` is `seen` (the file trained the model, or helped choose it, such as when its training stopped), `not seen` or `may have been seen`. `used_as` may be left out. When present it is `training`, `validation`, `test` or `training or validation`. The badge on the pane names the file's set for that model: Training set, Training or validation set, Validation set, Test set, Held out from this model, or Set unknown. Point at it, or reach it with the Tab key, to read what that means and the note. Videos may have one too. |
 | `cells.png.json` | The picture's resolution in micrometres per pixel: `{"mpp": 0.25}`. It lets the card give an area and a density. Slides usually carry their own. |
 
 Another program can prepare a research project's pictures, ground truth and models for Inferra in a
-hand-over folder; [docs/export-contract.md](docs/export-contract.md) describes it.
+hand-over folder; [docs/export-contract.md](docs/export-contract.md) describes it, and `inferra project`
+turns it into a project (below).
+
+### A project from a hand-over folder
+
+```
+uv run inferra project D:/exports/plates/inferra
+```
+
+`inferra project <hand-over folder> [--data <folder>]` makes an Inferra project from a hand-over folder, or
+brings up to date the project it made from that export before. `--data` names the data folder, as when
+Inferra starts. Inferra may be running or not, since the command does not start it. A running Inferra
+picks up the new or updated project within 5 seconds, and the page shows it the next time it loads the list
+of projects.
+
+It checks the whole folder before it writes anything: the manifest, the limits, the names and paths, and
+that every picture, case file and marks file is there with its listed size. A folder that fails a check is
+refused with the reason, and nothing is written. The project lists the pictures and the model folders where
+they are, and the ground truth as an annotation set labelled "Reference standard". Nothing is copied.
+Nothing is written in the hand-over folder or the model folders either. A model folder that is missing, or whose
+`model.json` Inferra cannot read, is left out with a warning and tried again at the next run. A model the
+exporter did not check is offered like any other and marked "not checked by the exporter".
+
+A second run finds the project by the export's id and ignores the path, so the same export copied to
+another drive updates the same project. When nothing changed, it writes nothing. Otherwise it replaces only what it
+wrote: the pictures, the reference set, and the models that joined or left the export. Your note, the
+files, sets and models you added, a new label for the reference set, and a model you removed in Project
+settings all stay as they are. An update that would give a list more than 500 entries is refused.
+
+The command answers with one line of JSON, for example `{"ok": true, "outcome": "created", "project":
+"20261209a", "name": "Plaque study: plates", "folder": "...", "revision": "...", "pictures": 3, "models":
+["unet"], "warnings": []}`, where `outcome` is `created`, `updated` or `unchanged`. It exits with 0 when it
+succeeds and with 2 when it refuses the hand-over folder, giving `"ok": false` and the `"reason"`. Any other
+failure exits with 1. That includes wrong arguments.
+
+It looks for the project among the projects in the data folder and the projects outside it that Inferra
+has open. A project outside the data folder that you closed is not found, so a second run makes a new
+project. Open that folder again with **Open a project folder** first.
+
+A Python model runs its own code when you use it. Treat a hand-over folder from someone else with the same
+care as a model folder from someone else.
 
 **Importing annotations.** Part 2 of the New project and Project settings window takes over annotations
 made with other tools: Inferra's own `.marks.json` files, CSV files of points, COCO JSON, QuPath GeoJSON,
@@ -375,7 +415,8 @@ When a setting is wrong, the model is listed as not usable, with a reason that n
 uv run inferra --data D:/my-data --models D:/my-models --port 8801 --device cpu --no-browser
 ```
 
-`--data` and `--models` choose other folders than `~/.inferra/data` and `~/.inferra/models`. The port
+`--data` and `--models` choose other folders than `~/.inferra/data` and `~/.inferra/models`, and
+`inferra project` takes the same `--data`. The port
 can also be set with the `INFERRA_PORT` environment variable. Inferra answers only on this
 computer (127.0.0.1) and refuses requests from other sites.
 

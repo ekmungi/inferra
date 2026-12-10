@@ -1,4 +1,8 @@
-"""Start Inferra: `uv run inferra` (or `uv run python -m inferra`), then use the browser tab that opens."""
+"""Start Inferra: `uv run inferra` (or `uv run python -m inferra`), then use the browser tab that opens.
+
+`inferra project <hand-over folder>` makes or updates the project of a hand-over folder instead
+(inferra.project_command); it loads none of the server's code, so the server's imports sit in the functions
+that start it."""
 
 from __future__ import annotations
 
@@ -6,13 +10,9 @@ import argparse
 import logging
 import os
 import threading
+import sys
 import webbrowser
 from pathlib import Path
-
-import uvicorn
-
-from inferra.samples import make_demo
-from inferra.server import create_app
 
 HOME = Path.home() / ".inferra"  # outside the code folder, so a fresh clone or an update never touches your files
 DEFAULT_PORT = 8800
@@ -24,6 +24,8 @@ def prepare_data(data_dir: Path) -> bool:
 
     Returns True when it made them. Once made, they are not made again, so deleting the demo folder is for good.
     """
+    from inferra.samples import make_demo
+
     data_dir = Path(data_dir)
     mark = data_dir / DEMO_MARK
     if mark.exists() or (data_dir / "demo").exists():
@@ -46,7 +48,15 @@ def pick_device(requested: str) -> str:
 
 
 def main() -> None:
-    """Parse the command line, build the app and serve it on this computer only."""
+    """Parse the command line, build the app and serve it on this computer only; or run `inferra project`."""
+    if sys.argv[1:2] == ["project"]:
+        from inferra.project_command import main as project_main
+
+        raise SystemExit(project_main(sys.argv[2:]))
+    import uvicorn
+
+    from inferra.server import create_app
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=HOME / "data",
                         help="folder of projects: one folder of pictures, videos or slides each (default: ~/.inferra/data)")

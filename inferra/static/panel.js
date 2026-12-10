@@ -161,7 +161,7 @@ class Panel {
     $("model-count").textContent = number(models.length);
     $("model-list").replaceChildren(...models.map((m) => {
       const item = make("li", m.available ? "" : "off");
-      item.append(make("span", "model-name", m.available ? m.name : `${m.name} (cannot run)`));
+      item.append(make("span", "model-name", modelLabel(m)));
       item.title = m.available ? m.description || m.name : m.error;
       return item;
     }));

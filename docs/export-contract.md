@@ -8,15 +8,20 @@ It also describes the model card that the exporter writes for each model (`model
 Inferra's model check, which the exporter reads, and what Inferra's plugin for Claude Code and the
 exporter say to each other.
 
-Some parts describe Inferra features that come in a later version: the project command that reads the
-hand-over folder, the model check and the plugin. Each such part says so. The model card and the files
-beside a picture are read by Inferra today.
+Some parts describe Inferra features that come in a later version: the model check and the plugin. Each
+such part says so. The hand-over folder is read by Inferra's project command (section 4), and the model
+card and the files beside a picture are read whenever Inferra shows a picture.
 
 ## 1. How the formats are numbered
 
 Each format carries a number. A reader refuses a number higher than it knows, with a message that names
 the number it found and the highest it reads, for example: "this export is folder format 2; this Inferra
 reads folder format 1; update Inferra". A change that alters a format raises its number.
+
+An added key keeps the format number when three things hold: the key is optional, a reader that does not
+know it can ignore it, and a file without it means what it meant before. A reader ignores a case file key
+it does not know. The case file's `used_as` key (section 2) was added this way, so the folder format
+stays 1.
 
 | Format | Number | Where the number is written | Written by | Read by |
 |---|---|---|---|---|
@@ -31,8 +36,8 @@ part of this contract, because only Inferra writes and reads it.
 
 ## 2. The hand-over folder (folder format 1)
 
-Written by the exporter; read by Inferra. Inferra reads the case files and marks files today, and the rest
-of the folder with the project command that comes in a later version.
+Written by the exporter; read by Inferra. Inferra reads the case files and marks files whenever it shows a
+picture, and the whole folder with its project command (section 4).
 
 ```
 <hand-over folder>/
@@ -64,10 +69,59 @@ One per picture, beside it. One JSON object:
 | `source` | string | the name of the dataset the picture comes from |
 | `split` | string | the split the picture comes from, such as `test` |
 | `licence` | string | the dataset's licence terms |
-| `note` | string, at most 400 characters | shown beside the seen state; Inferra cuts a longer note |
-| `seen` | object | for each model id, `"seen"`, `"not seen"` or `"may have been seen"`: whether the model saw this picture in training |
+| `note` | string, at most 400 characters | shown with the picture's set; Inferra cuts a longer note |
+| `seen` | object | for each model id, `"seen"`, `"not seen"` or `"may have been seen"`: whether the picture shaped the model, by training it or by choosing it |
+| `used_as` | object, optional | for each model id, `"training"`, `"validation"`, `"test"` or `"training or validation"`: what that model's run used the picture for |
 
-Inferra shows `note` and `seen` today, and drops a `seen` value that is not one of the three.
+The keys of `seen` and `used_as` are model ids, as section 3 defines them. Inferra cuts each key to 80
+characters and reads it in lowercase.
+
+**What `seen` means.** `seen` says whether the picture shaped the model, by training it or by choosing it:
+
+- `"seen"`: it did, through training or validation;
+- `"not seen"`: it did not;
+- `"may have been seen"`: the exporter does not know.
+
+**What `used_as` means.** Each wording says what that model's run used the picture for:
+
+- `"training"`: the model learned from it;
+- `"validation"`: it decided when training stopped or which round was kept;
+- `"test"`: the run used it only to measure the model, neither to train it nor to decide when training
+  stopped or which round was kept;
+- `"training or validation"`: one of the two, and the exporter does not know which.
+
+**The two go together.** An exporter that writes `used_as` for a model also writes the `seen` wording that
+goes with it:
+
+| `used_as` | `seen` |
+|---|---|
+| `"training"`, `"validation"`, `"training or validation"` | `"seen"` |
+| `"test"` | `"not seen"` |
+
+A model the exporter knows nothing about is left out of `used_as`, and its `seen` is `"may have been seen"`.
+
+**The exporter writes only what it can show, and leaves out the rest.**
+
+1. **From the run's records.** A picture gets `"test"`, with `seen` `"not seen"`, only when the run's own
+   records show that its split was used neither to train the model or any model it started from, nor to
+   decide when training stopped or which round was kept. A split that the run evaluated during training, to stop it or to keep a round, is
+   `"validation"`.
+2. **From a person's statement.** A statement that a person recorded in the exporter's settings also
+   counts. It is meant for a model whose publisher names the data it trained and tested on. Pictures from
+   the stated training data are `"training"`, and pictures from the stated test data are `"test"`. Any
+   other picture of that model is left out of `used_as`, with `seen` `"may have been seen"`. The exporter
+   keeps a copy of the statement in the manifest's `exporter` block, and may name the statement's source
+   in the case file's `note`.
+3. **When the evaluated split cannot be told apart.** Sometimes the exporter knows which split the run
+   evaluated, but cannot tell whether that split also chose or trained the model. The exporter then leaves
+   the model out of `used_as` for that split's pictures and writes `seen` `"may have been seen"`. Pictures
+   of the run's other splits are `"training or validation"`, with `seen` `"seen"`.
+
+**What Inferra shows.** Inferra shows `note` with the picture's set for the model in the pane, and drops a
+`seen` or `used_as` wording that is not one of those above. When it drops a `used_as` wording, it follows
+that model's `seen`. It names a picture's set "Test set" only when `used_as` is `"test"` and `seen` is
+`"not seen"`; when the two disagree, it follows `seen`. An Inferra older than 0.4 ignores
+`used_as` and shows `seen`, which is why the exporter always writes `seen` beside it.
 
 ### The marks file: `ground-truth/<stem>.marks.json`
 
@@ -116,7 +170,7 @@ These pictures were exported from a research project's datasets. Each dataset ke
 
 ## 3. The manifest (manifest format 1)
 
-Written by the exporter; read by Inferra's project command, which comes in a later version.
+Written by the exporter; read by Inferra's project command (section 4).
 
 `manifest.json` sits at the top of the hand-over folder: one JSON object in UTF-8.
 
@@ -132,13 +186,20 @@ Written by the exporter; read by Inferra's project command, which comes in a lat
 | `target` | string or `null` | the target, when the project has several; it matches `^[a-z0-9][a-z0-9-]*$` |
 | `name` | string, at most 60 characters | the name Inferra shows |
 | `split` | string | the split the pictures come from |
-| `pictures` | list | one entry per picture: `name` (`<stem>.png`), `file` (`images/<stem>.png`), `case_file` (`images/<stem>.case.json`), `case_sha256`, `size` (bytes), `sha256`, `dataset`, `width` and `height` (pixels) |
+| `pictures` | list, never empty | one entry per picture: `name` (`<stem>.png`), `file` (`images/<stem>.png`), `case_file` (`images/<stem>.case.json`), `case_sha256`, `size` (bytes), `sha256`, `dataset`, `width` and `height` (pixels) |
 | `ground_truth` | object | `folder` (`ground-truth`), `format` (the label `marks`), `classes` (a sorted list), `files` (a list of `file` and `sha256`) |
 | `licences` | list | one entry per dataset: `dataset`, `licence`, `source` |
-| `models` | list | one entry per model: `id`, `folder` (relative to the hand-over folder, such as `../models/<id>`), `packaged` (true when the folder holds a `model.json` that passed the exporter's checks), `seen` (the model's seen state for the exported split), `run_id` (the training run), `revision` (a fingerprint of the model's network file and `model.json`, made by the exporter; Inferra stores and compares it as a string, like the manifest's revision) |
+| `models` | list | one entry per model: `id`, `folder` (relative to the hand-over folder, such as `../models/<id>`), `packaged` (true when the folder holds a `model.json` that passed the exporter's checks), `seen` (the `seen` state that every exported picture has for this model, or `"may have been seen"` when the pictures differ), `run_id` (the training run, or `null` when the exporter does not know it), `revision` (a fingerprint of the model's network file and `model.json`, made by the exporter; Inferra stores and compares it as a string, like the manifest's revision) |
 | `exporter` | object | belongs to the exporter alone; readers ignore it; outside the revision |
 
 Every `sha256` is the SHA-256 checksum of the file, as 64 lowercase hexadecimal characters.
+
+**Pictures.** The list of pictures is never empty. A picture's `name` is the file name of its `file`,
+because Inferra names a picture after its file. Its `case_file` sits beside it: `images/plate-01.png` has
+the case file `images/plate-01.case.json`, because that is where Inferra reads it.
+
+**Models.** A model whose `packaged` is false is still loaded, and Inferra marks it as not checked by the
+exporter. The exporter's class check in section 2 covers at least the packaged models.
 
 **Limits.** At most 500 pictures and at most 500 models, which is Inferra's limit for each list in a project
 file; `name` at most 60 characters; class names at most 80 characters. The exporter refuses early, and
@@ -146,7 +207,7 @@ Inferra's project command refuses too.
 
 **Model ids** are lowercase, at most 80 characters long, match `^[a-z0-9][a-z0-9._-]*$`, and are never `marks`.
 Inferra names a model by its folder's name in lowercase, renames a folder called `marks`, and cuts a case
-file's `seen` keys to 80 characters, so any other id would not match the case files' `seen` keys.
+file's `seen` and `used_as` keys to 80 characters, so any other id would not match the case files' keys.
 
 ### The revision
 
@@ -282,11 +343,41 @@ is what the code above gives for this manifest.
 }
 ```
 
-## 4. Model ids and seen states
+## 4. How Inferra's project command uses a hand-over folder
 
-Inferra matches a case file's `seen` keys to the model folder that the manifest names, even when Inferra's
-own model list gives that folder a different id, for example because a folder of the same name also sits in
-Inferra's models folder and gets a short suffix. This comes with the project command.
+`inferra project <hand-over folder> [--data <folder>]` makes an Inferra project from a hand-over folder,
+or brings up to date the project it made from that export before. `--data` names Inferra's data folder,
+as it does when Inferra starts. The command does not start Inferra, and it works whether Inferra is
+running or not.
+
+- **It checks everything before it writes.** It reads the manifest first and checks each field's type, the
+  limits, the names and paths, and that every listed picture, case file and marks file is there and that
+  each picture has its listed `size`. It never computes a checksum or the revision, and it ignores a key it
+  does not know. A folder that fails a check is refused, with the reason in plain words, and nothing is
+  written, deleted or locked.
+- **One project per export.** It finds the project by `export_id`, never by path. The same export given
+  from another path, for example from another drive letter, updates the same project, and the project's
+  entries move to the new path. A new project's folder is named after the manifest's `name`.
+- **It reads the folder where it is.** Each picture is listed by its full path, so its name in Inferra is
+  its file name, which is what the marks files' `picture` field gives. The `ground-truth` folder becomes an
+  annotation set labelled "Reference standard", with the manifest's classes. Each model folder is listed by
+  its full path. Nothing is copied, and nothing is written in the hand-over folder or the model folders.
+- **Models.** A model `folder` given as a full path is refused. A model folder that is missing, or whose
+  `model.json` Inferra cannot read, is left out with a warning and tried again at the next run. A model
+  whose `packaged` is false is offered like any other and marked "not checked by the exporter".
+- **Updates.** When the `revision` and the folder's path are unchanged, and no model was left out at the
+  last run, the command writes nothing. Otherwise it replaces only what it wrote: the pictures, the
+  reference set, and the models that joined or left the manifest. Whatever a person added in Inferra stays,
+  and a model that a person removed stays removed.
+- **Its answer.** One JSON object on standard output: `ok`, `outcome` (`created`, `updated` or `unchanged`),
+  `project`, `name`, `folder`, `revision`, `pictures` (how many), `models` (the manifest's ids of the
+  models the project now lists) and `warnings`. It exits with code 0 when it succeeds, with code 2 when it
+  refuses the hand-over folder, with `ok` false and `reason`, and with code 1 for any other failure.
+
+**Model ids in case files.** Inferra matches a case file's `seen` and `used_as` keys to the model folder
+that the manifest names, even when Inferra's own model list gives that folder a different id, for example
+because a folder of the same name also sits in Inferra's models folder and gets a short suffix. In a
+project that the project command did not make, the keys are matched to Inferra's own model ids.
 
 ## 5. `model.json` format 1
 

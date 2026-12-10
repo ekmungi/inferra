@@ -5,7 +5,9 @@ the computer. The list holds every folder in the data folder and the outside fol
 (inferra.project_list); at start, format 1 projects move to format 2 (inferra.migration). A picture's human
 annotations are in the project's annotation sets (inferra.annotation_sets), found by the picture's name. Only
 the last few media opened are kept open, and each thumbnail is made once and kept in a hidden folder of the
-data folder. Beside a file may sit its case file ("<file>.case.json", which models saw it in training).
+data folder. Beside a file may sit its case file ("<file>.case.json": for each model, whether the file shaped it
+and what its run used the file for); a project the project command made matches the case file's model keys to
+Inferra's ids through its hand-over record (inferra.case_keys).
 What the page does to projects is in inferra.project_actions.
 """
 
@@ -16,7 +18,8 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -24,12 +27,15 @@ from fastapi import HTTPException
 
 from inferra import project_actions
 from inferra.annotation_sets import SetIndex, find_set, index_set, new_set, read_document
+from inferra.case_files import CASE_SUFFIX, sidecar
+from inferra.case_keys import key_map, translated
+from inferra.file_lock import held
 from inferra.json_files import read_json
 from inferra.media import open_media
 from inferra.migration import prepare_projects
 from inferra.plugins import ModelSpec, holds_model, list_models, load_detector
 from inferra.project_actions import offered
-from inferra.project_file import Project, SetEntry, with_set, write_project
+from inferra.project_file import Project, SetEntry, read_project, with_set, write_project
 from inferra.project_list import Listed, folder_key, list_projects, read_outside
 from inferra.projects import is_path
 from inferra.sources import Added, MediaInfo, added_models
@@ -39,10 +45,13 @@ log = logging.getLogger(__name__)
 LOADED_MODELS = 4  # models kept in memory: one per pane
 OPEN_MEDIA = 3  # the file on screen and the two opened before it stay open
 THUMBNAIL_FOLDER = ".thumbnails"
-CASE_SUFFIX = ".case.json"
-SEEN = ("seen", "not seen", "may have been seen")  # the only wordings a case file may use
+# Whether a picture shaped a model, by training it or by choosing it (when training stopped, which round was kept):
+# the only wordings a case file's "seen" may use
+SEEN = ("seen", "not seen", "may have been seen")
+# What a model's run used a picture for: the only wordings a case file's "used_as" may use
+USED_AS = ("training", "validation", "test", "training or validation")
 SCAN_SECONDS = 5.0  # how long one scan of the projects is reused; new files show up within this time
-NO_CASE = {"note": "", "seen": {}}
+NO_CASE = {"note": "", "seen": {}, "used_as": {}}
 
 
 def _read_json(path: Path) -> dict:
@@ -55,16 +64,18 @@ def _read_json(path: Path) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def _wordings(raw: object, allowed: tuple[str, ...]) -> dict[str, str]:
+    """{model id: wording} from a case file's object, keys cut to 80 characters in lowercase; unknown wordings and
+    anything but an object are dropped."""
+    found = raw if isinstance(raw, dict) else {}
+    return {str(k)[:80].lower(): v for k, v in found.items() if isinstance(v, str) and v in allowed}
+
+
 def read_case(path: Path) -> dict:
-    """A case file's note and {model id: SEEN wording}; unknown wordings are dropped."""
+    """A case file's note, {model id: SEEN wording} and {model id: USED_AS wording}."""
     raw = _read_json(path)
-    seen = raw.get("seen") if isinstance(raw.get("seen"), dict) else {}
-    return {"note": str(raw.get("note", ""))[:400], "seen": {str(k)[:80].lower(): v for k, v in seen.items() if v in SEEN}}
-
-
-def sidecar(path: Path, suffix: str) -> Path:
-    """The file beside a media file that holds its case: clip.mp4 -> clip.case.json."""
-    return path.with_name(path.stem + suffix)
+    return {"note": str(raw.get("note", ""))[:400], "seen": _wordings(raw.get("seen"), SEEN),
+            "used_as": _wordings(raw.get("used_as"), USED_AS)}
 
 
 class Library:
@@ -80,7 +91,8 @@ class Library:
         self._lock = threading.Lock()
         self._model_lock = threading.Lock()
         self._scan_lock = threading.Lock()
-        # Held from reading a project file to writing it back, so two requests at once cannot lose a change
+        # Held from reading a project file to writing it back, so two requests at once cannot lose a change;
+        # another program, such as the project command, is kept out by the project folder's lock (changing)
         self._write_lock = threading.Lock()
         self._failures: dict[Path, str] = {}  # folders that could not be prepared or opened, with the reason
         self._pictures: dict = {}  # the picture each set file names, read again only when the file changes
@@ -149,20 +161,37 @@ class Library:
         """Take a project off the list (inferra.project_actions.close)."""
         project_actions.close(self, project_id)
 
-    def save_settings(self, project_id: str, name: str, note: str, mpp: float | None, models: list[str]) -> None:
-        """Store a project's settings (inferra.project_actions.save_settings)."""
+    @contextmanager
+    def changing(self, project_id: str) -> Iterator[Project]:
+        """Hold a project for a change: yield it as its file reads on disk now, under both locks.
+
+        The in-process lock keeps out this app's other requests, and the project folder's lock keeps out
+        another program, so the file is changed as it is now, not as the last scan saw it. Raises
+        HTTPException 404 for an unknown id, LockTimeout when another program holds the project too long, and
+        ValueError when the file cannot be read now or names another project.
+        """
         with self._write_lock:
-            project_actions.save_settings(self, project_id, name, note, mpp, models)
+            listed = self.listing(project_id).project
+            with held(listed.folder, listed.name):
+                project = read_project(listed.folder)
+                if project.error:
+                    raise ValueError(f"{listed.name}: {project.error}")
+                if project.id != project_id:
+                    raise ValueError(f"{listed.name}: the project file changed on disk. Try again.")
+                yield project
+
+    def save_settings(self, project_id: str, name: str, note: str, mpp: float | None, models: list[str],
+                      shown_models: list[str] | None = None) -> None:
+        """Store a project's settings (inferra.project_actions.save_settings)."""
+        project_actions.save_settings(self, project_id, name, note, mpp, models, shown_models)
 
     def add_files(self, project_id: str, paths: list[Path]) -> Added:
         """Add files and folders to a project (inferra.project_actions.add_files)."""
-        with self._write_lock:
-            return project_actions.add_files(self, project_id, paths)
+        return project_actions.add_files(self, project_id, paths)
 
     def add_model_to(self, project_id: str, folder: Path) -> None:
         """Offer a model folder in a project (inferra.project_actions.add_model)."""
-        with self._write_lock:
-            project_actions.add_model(self, project_id, folder)
+        project_actions.add_model(self, project_id, folder)
 
     def release(self, media_ids: set[str]) -> None:
         """Close these media and unload the models no listed project offers; a run using them keeps its own."""
@@ -239,10 +268,21 @@ class Library:
             partial.unlink(missing_ok=True)
         return picture
 
-    def case(self, media_id: str) -> dict:
-        """The file's case file, or empty fields when it has none."""
-        path = sidecar(self.info(media_id).path, CASE_SUFFIX)
-        return read_case(path) if path.is_file() else NO_CASE
+    def keys_for(self, project_id: str | None) -> dict[str, str]:
+        """{case file key: Inferra's model id} for a project the project command made; {} for any other project."""
+        project = next((x.project for x in self._all() if x.project.id == project_id), None)
+        if project is None or project.handover is None:
+            return {}
+        return key_map(project, self.models())
+
+    def case(self, media_id: str, keys: dict[str, str] | None = None) -> dict:
+        """The file's case file, or empty fields when it has none, with its model keys matched to Inferra's ids
+        through keys, which are found from the file's project when not given."""
+        item = self.info(media_id)
+        path = sidecar(item.path, CASE_SUFFIX)
+        case = read_case(path) if path.is_file() else NO_CASE
+        keys = self.keys_for(item.project) if keys is None else keys
+        return translated(case, keys) if keys else case
 
     # ---- Annotation sets -------------------------------------------------------------------------
 
@@ -287,19 +327,18 @@ class Library:
     def add_set(self, project_id: str, label: str, format: str, made_from) -> SetIndex:
         """Make a new internal set: its folder, and its entry in the project file. Raises ValueError for a label
         or format that cannot be one, or a project file that cannot be written."""
-        with self._write_lock:  # the listing is scanned again after each write, so the project read here is current
-            project = self.project(project_id)
+        with self.changing(project_id) as project:
             entry = new_set(project, label, format, made_from)
             updated = with_set(project, entry)
             write_project(updated)
-            self.forget_scan()
+        self.forget_scan()
         return index_set(updated, "internal", entry, self._pictures)
 
     def update_set(self, project_id: str, entry: SetEntry) -> None:
         """Store a changed internal set entry, such as its classes, in the project file."""
-        with self._write_lock:
-            write_project(with_set(self.project(project_id), entry))
-            self.forget_scan()
+        with self.changing(project_id) as project:
+            write_project(with_set(project, entry))
+        self.forget_scan()
 
     # ---- Models ----------------------------------------------------------------------------------
 

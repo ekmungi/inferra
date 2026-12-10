@@ -80,3 +80,38 @@ def test_inferras_files_are_written_past_a_stale_temporary_file(tmp_path):
     write_marks({"note": "", "distance": 10, "marks": []}, folder / "a.marks.json")
     assert read_project(folder) == project and read_outside(folder) == [(tmp_path / "far").resolve()]
     assert names(folder) == sorted([file_name("20261206a"), LIST_FILE, "a.marks.json"])
+
+
+def refusing_replace(monkeypatch, times):
+    """Make os.replace refuse with PermissionError the first times calls (every call when times is None)."""
+    import inferra.safe_write as safe_write
+
+    real, calls = os.replace, []
+
+    def replace(src, dst):
+        calls.append(dst)
+        if times is None or len(calls) <= times:
+            raise PermissionError(13, "The file is being used by another process")
+        real(src, dst)
+
+    monkeypatch.setattr(safe_write.os, "replace", replace)
+    return calls
+
+
+def test_a_refused_rename_is_tried_again(tmp_path, monkeypatch):
+    target = tmp_path / "a.json"
+    target.write_bytes(b"old")
+    calls = refusing_replace(monkeypatch, 2)
+    write_file_safely(target, b"new")
+    assert target.read_bytes() == b"new" and len(calls) == 3 and names(tmp_path) == ["a.json"]
+
+
+def test_a_rename_refused_every_time_fails_and_keeps_the_old_file(tmp_path, monkeypatch):
+    from inferra.safe_write import RENAME_TRIES
+
+    target = tmp_path / "a.json"
+    target.write_bytes(b"old")
+    calls = refusing_replace(monkeypatch, None)
+    with pytest.raises(PermissionError):
+        write_file_safely(target, b"new")
+    assert target.read_bytes() == b"old" and len(calls) == RENAME_TRIES and names(tmp_path) == ["a.json"]

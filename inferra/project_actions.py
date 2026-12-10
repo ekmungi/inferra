@@ -2,17 +2,22 @@
 description for the project list.
 
 The Library holds the shared state (the listing, the open media and the loaded models); these functions change
-project files and the list of outside folders through it, and tell it to scan again afterwards.
+project files and the list of outside folders through it, and tell it to scan again afterwards. A change to a
+project's file happens under Library.changing, and a new code is given under the data folder's lock, because
+the project command may write at the same moment.
 """
 
 from __future__ import annotations
 
 import logging
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 from inferra.annotation_sets import SetIndex
+from inferra.case_keys import KEY_MAX, key_map
+from inferra.file_lock import DATA_FOLDER, held
 from inferra.move_v1 import MoveFailed, move_project, undo_journal
 from inferra.plugins import ModelSpec, model_id
 from inferra.project_checks import model_problems
@@ -57,15 +62,26 @@ def _set_json(index: SetIndex) -> dict:
             "section": index.section, "classes": list(entry.classes)}
 
 
+def _unchecked(project: Project, specs: list[ModelSpec]) -> list[str]:
+    """The models the project's hand-over record says the exporter did not check, by the ids Inferra lists them
+    under; [] for a project without a record."""
+    if project.handover is None:
+        return []
+    keys = key_map(project, specs)
+    found = (keys.get(model[:KEY_MAX].lower()) for model in project.handover.unchecked)
+    return [model for model in found if model is not None]
+
+
 def describe(listed: Listed, specs: list[ModelSpec], models_dir: Path | None) -> dict:
-    """A project as the page's project list shows it, with its problems and the models it names that are missing."""
+    """A project as the page's project list shows it, with its problems, the models it names that are missing, and
+    the models its hand-over record says the exporter did not check, by Inferra's ids."""
     project = listed.project
     problems = [*listed.problems, *model_problems(project, {spec.id for spec in specs}, models_dir)]
     return {"id": project.id, "name": project.name, "note": project.note, "folder": str(project.folder),
             "mpp": project.mpp, "files": len(listed.media), "kinds": dict(Counter(m.kind for m in listed.media)),
             "models": offered(project, specs), "layout": project.layout, "error": project.error,
             "sets": [_set_json(index) for index in listed.sets], "problems": [p.to_json() for p in problems],
-            "inside_data": listed.inside_data}
+            "inside_data": listed.inside_data, "unchecked": _unchecked(project, specs)}
 
 
 def _same(a: Path, b: Path) -> bool:
@@ -73,10 +89,18 @@ def _same(a: Path, b: Path) -> bool:
     return folder_key(a) == folder_key(b)
 
 
-def _taken(library) -> frozenset[str]:
-    """Every code a known project uses: those listed, and those in the names of project files that cannot be read."""
+def _taken(library, listed: list[Listed]) -> frozenset[str]:
+    """Every code a known project uses: those listed, and those in the names of the project files on disk now,
+    readable or not, which include a project another program has just made."""
     folders = [*data_folders(library.data_dir), *read_outside(library.data_dir)]
-    return frozenset({x.project.id for x in library.listed()} | known_codes(folders))
+    return frozenset({x.project.id for x in listed} | known_codes(folders))
+
+
+def _giving_codes(library):
+    """The data folder's lock, held from choosing a new code to writing its project file, so a project the
+    project command makes at the same moment cannot get the same code."""
+    library.data_dir.mkdir(parents=True, exist_ok=True)
+    return held(library.data_dir, DATA_FOLDER)
 
 
 def _remember(library, folder: Path) -> None:
@@ -94,9 +118,11 @@ def create(library, name: str, parent: Path | None = None, note: str = "", mpp: 
     FileExistsError when a folder of that name, in any mix of capitals, exists already.
     """
     ids = known_models(models, {spec.id for spec in library.models()})  # checked before anything is made
-    code = new_code(library.clock(), _taken(library))
-    project = new_project_folder(Path(parent) if parent else library.data_dir, name, code, note=note, mpp=mpp,
-                                 models=ids)
+    listed = library.listed()  # scanned before the lock, because a scan reads every project
+    with _giving_codes(library):
+        code = new_code(library.clock(), _taken(library, listed))
+        project = new_project_folder(Path(parent) if parent else library.data_dir, name, code, note=note, mpp=mpp,
+                                     models=ids)
     _remember(library, project.folder)
     library.forget_scan()
     return project.id
@@ -126,11 +152,13 @@ def _make_project(library, folder: Path) -> str | None:
     before it is tried again."""
     try:
         undo_journal(folder)
-        code = new_code(library.clock(), _taken(library))
-        if (folder / PROJECT_FILE).exists():
-            move_project(folder, code)
-        else:
-            adopt_folder(folder, code)
+        listed = library.listed()
+        with _giving_codes(library):
+            code = new_code(library.clock(), _taken(library, listed))
+            if (folder / PROJECT_FILE).exists():
+                move_project(folder, code)
+            else:
+                adopt_folder(folder, code)
     except (MoveFailed, OSError, ValueError) as error:  # MoveRefused is a ValueError
         log.error("could not open %s as a project: %s", folder, error)
         return str(error)
@@ -183,21 +211,49 @@ def close(library, project_id: str) -> None:
     library.release({m.id for m in listed.media})
 
 
-def save_settings(library, project_id: str, name: str, note: str, mpp: float | None, models: list[str]) -> None:
+def merged_models(on_disk: tuple[str, ...], disk_ids: list[str], shown: list[str], wanted: list[str],
+                  entry_for: Callable[[str], str]) -> tuple[str, ...]:
+    """The model entries to store when a person changed the ticks from shown to wanted.
+
+    on_disk are the entries in the file now and disk_ids their ids. When the file still holds the models the
+    window showed, wanted is stored in the person's order. Otherwise another program changed the list while the
+    window was open, so only the person's changes are applied to it: each entry on disk stays, in its order,
+    unless the person unticked it, and each newly ticked model is added at the end. entry_for gives the entry
+    to store for a model id.
+    """
+    if set(disk_ids) == set(shown):
+        return tuple(entry_for(m) for m in wanted)
+    unticked = set(shown) - set(wanted)
+    kept = tuple(entry for entry, model in zip(on_disk, disk_ids) if model not in unticked)
+    added = tuple(entry_for(m) for m in wanted if m not in shown and m not in disk_ids)
+    return kept + added
+
+
+def save_settings(library, project_id: str, name: str, note: str, mpp: float | None, models: list[str],
+                  shown_models: list[str] | None = None) -> None:
     """Store a project's name, note, resolution and models, as Project settings shows them.
 
-    Model folders the project names by full path are kept unless their model was unticked. Raises
-    HTTPException 404 for an unknown project and ValueError for an empty name or a damaged file.
+    Model folders the project names by full path are kept unless their model was unticked. shown_models are the
+    models the window showed ticked when it opened: with them, only the person's changes are applied to the
+    models on disk now (merged_models), so a model another program added meanwhile stays. Without them, as from
+    a page opened before Inferra 0.4, the list is replaced. Raises HTTPException 404 for an unknown project and
+    ValueError for an empty name or a damaged file.
     """
-    project = library.project(project_id)
     name = name.strip()
     if not name:
         raise ValueError("Give the project a name.")
-    specs = library.models()
-    # A ticked model that the project names by a folder's path keeps that path, so the folder stays found
-    by_id = {offered(replace(project, models=(m,)), specs)[0]: m for m in project.models if is_path(m)}
-    entries = tuple(by_id.get(m, m) for m in known_models(models, {spec.id for spec in specs} | set(by_id)))
-    write_project(replace(project, name=name, note=note.strip(), mpp=mpp, models=entries))
+    specs = library.models()  # read before the lock, because it reads every model card
+    with library.changing(project_id) as project:
+        # A ticked model that the project names by a folder's path keeps that path, so the folder stays found
+        by_id = {offered(replace(project, models=(m,)), specs)[0]: m for m in project.models if is_path(m)}
+        wanted = known_models(models, {spec.id for spec in specs} | set(by_id))
+        if shown_models is None:
+            entries = tuple(by_id.get(m, m) for m in wanted)
+        else:
+            disk_ids = [offered(replace(project, models=(m,)), specs)[0] for m in project.models]
+            entries = merged_models(project.models, disk_ids, list(_ids(shown_models)), list(wanted),
+                                    lambda m: by_id.get(m, m))
+        write_project(replace(project, name=name, note=note.strip(), mpp=mpp, models=entries[:ENTRIES_MAX]))
     library.forget_scan()
 
 
@@ -230,19 +286,24 @@ def add_files(library, project_id: str, paths: list[Path]) -> Added:
             internal.append(as_entry(path.resolve().relative_to(home).as_posix(), path.is_dir()))
         else:
             external.append(as_entry(str(path.resolve()), path.is_dir()))
-    updated = with_entries(with_entries(project, "internal", internal), "external", external)
-    if updated == project:
+    if not internal and not external:
         return Added(0, refused)
-    write_project(updated)
+    with library.changing(project_id) as fresh:
+        updated = with_entries(with_entries(fresh, "internal", internal), "external", external)
+        if updated == fresh:
+            return Added(0, refused)
+        write_project(updated)
     library.forget_scan()
     return Added(len({m.id for m in list_media(updated)} - {m.id for m in listed.media}), refused)
 
 
 def add_model(library, project_id: str, folder: Path) -> None:
     """Offer a model folder in a project: by id when it sits in the models folder, otherwise by its full path."""
-    project, folder = library.project(project_id), Path(folder).resolve()
+    folder = Path(folder).resolve()
     inside = library.models_dir is not None and folder.parent == Path(library.models_dir).resolve()
     entry = model_id(folder.name) if inside else str(folder)
-    if entry not in project.models:
+    with library.changing(project_id) as project:
+        if entry in project.models:
+            return
         write_project(replace(project, models=(*project.models, entry)[:ENTRIES_MAX]))
-        library.forget_scan()
+    library.forget_scan()
