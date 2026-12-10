@@ -43,3 +43,16 @@ def test_the_contract_lists_every_onnx_setting():
     section = _card_section()
     names = set(SETTINGS) | {n for keys in DECODER_SETTINGS.values() for n in keys}
     assert [n for n in sorted(names) if f"`{n}`" not in section] == []
+
+
+CASE_SECTION = re.compile(r"^## 2\. .*?(?=^## 3\. )", re.DOTALL | re.MULTILINE)
+
+
+def test_section_2_lists_every_seen_and_used_as_wording():
+    """Section 2, on the hand-over folder and its case files, names every wording Inferra keeps in a case file's
+    seen and used_as, in double quotes; the search stays in section 2, so a word elsewhere cannot stand in."""
+    from inferra.library import SEEN, USED_AS
+
+    found = CASE_SECTION.search(CONTRACT.read_text(encoding="utf-8"))
+    assert found, "the contract has no section 2 followed by a section 3"
+    assert [w for w in (*SEEN, *USED_AS) if f'"{w}"' not in found.group(0)] == []
