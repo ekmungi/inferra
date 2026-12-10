@@ -12,13 +12,14 @@ on disk under the lock, so a change the app made in between is kept.
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import re
 import shutil
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -178,11 +179,20 @@ def clean_build_folders(data_dir: Path, now: float) -> None:
             log.warning("could not remove the stopped build folder %s: %s", folder, error)
 
 
+class Appeared(Exception):
+    """Another run made the export's project while this run waited for the data folder's lock."""
+
+    def __init__(self, project: Project):
+        super().__init__(f"the project {project.name} was made from this export while this run waited")
+        self.project = project
+
+
 def create(data_dir: Path, handed: Handed, models: tuple[Model, ...], left_out: dict[str, str], day: date) -> Outcome:
     """Make the project of a hand-over folder in data_dir, listing the readable models, and return the outcome.
 
     The slow reads happen before the data folder's lock; under it the project gets a code no project holds, its
-    file is written in a hidden build folder, and that folder is renamed to the project's folder.
+    file is written in a hidden build folder, and that folder is renamed to the project's folder. Raises Appeared
+    when, under the lock, the export already has a project, which another run made meanwhile.
     """
     data_dir = Path(data_dir)
     images, reference = picture_entries(handed), reference_set(handed)
@@ -192,6 +202,11 @@ def create(data_dir: Path, handed: Handed, models: tuple[Model, ...], left_out: 
     for sub in (IMAGES_FOLDER, SETS_FOLDER):
         (build / sub).mkdir(parents=True)
     with held(data_dir, DATA_FOLDER):
+        # Two runs on one export both find no project before the lock; the second must not make another
+        made = find_project(data_dir, handed.export_id)
+        if made is not None:
+            shutil.rmtree(build, ignore_errors=True)
+            raise Appeared(made)
         code = new_code(day, known_codes([*data_folders(data_dir), *read_outside(data_dir)]))
         final = data_dir / folder_name(handed.name, handed.export_id, (p.name for p in data_dir.iterdir()))
         write_project(Project(build, code, handed.name, internal=Entries(images=(f"{IMAGES_FOLDER}/",)),
@@ -207,45 +222,53 @@ def _key(entry: str) -> str:
     return folder_key(Path(entry)) if is_path(entry) else entry
 
 
-def _planned_models(project: Project, handed: Handed, readable: dict[str, Model],
-                    left_now: dict[str, str]) -> tuple[tuple[str, ...], dict[str, str], tuple[str, ...], tuple[str, ...]]:
+def _remembered() -> Callable[[str], str]:
+    """_key with a memory for one update, so the plan made under the project's lock reuses the paths resolved for
+    the plan made before it, and resolves only entries that changed in between: resolving is slow on a synced
+    drive, and the app's saves wait for the lock."""
+    return functools.lru_cache(maxsize=None)(_key)
+
+
+def _planned_models(project: Project, handed: Handed, readable: dict[str, Model], left_now: dict[str, str],
+                    key: Callable[[str], str] = _key) -> tuple[tuple[str, ...], dict[str, str], tuple[str, ...],
+                                                            tuple[str, ...]]:
     """The project's model entries after the update, the models left out, the manifest's ids of the models listed,
     and the warnings. A model that left the manifest is removed; one whose folder moved is replaced where it is
     listed; one new in the manifest, or left out last time, is added when it reads now. The others stay as the file
     has them, so a model a person removed stays removed, and a listed model that cannot be read now stays listed."""
     stored, manifest = project.handover, {m.id: m for m in handed.models}
     recorded = dict(stored.models)
-    gone = {_key(path) for model, path in recorded.items() if model not in manifest}
-    moved = {_key(recorded[m]): str(manifest[m].folder) for m in manifest if m in recorded}
-    entries = [moved.get(_key(entry), entry) for entry in project.models if _key(entry) not in gone]
-    keys, left_out = {_key(entry) for entry in entries}, {}
+    gone = {key(path) for model, path in recorded.items() if model not in manifest}
+    moved = {key(recorded[m]): str(manifest[m].folder) for m in manifest if m in recorded}
+    entries = [moved.get(key(entry), entry) for entry in project.models if key(entry) not in gone]
+    keys, left_out = {key(entry) for entry in entries}, {}
     for model in handed.models:
         if model.id in recorded and model.id not in stored.left_out:
             continue
         if model.id not in readable:
             left_out[model.id] = left_now.get(model.id, "Inferra cannot read it")
-        elif _key(str(model.folder)) not in keys:
+        elif key(str(model.folder)) not in keys:
             entries.append(str(model.folder))
-            keys.add(_key(str(model.folder)))
-    listed = tuple(m.id for m in handed.models if _key(str(m.folder)) in keys)
+            keys.add(key(str(model.folder)))
+    listed = tuple(m.id for m in handed.models if key(str(m.folder)) in keys)
     stays = tuple(f'model "{m}" stays listed, but {left_now[m]}' for m in listed if m in left_now)
     return tuple(entries), left_out, listed, warnings(left_out) + stays
 
 
 def _planned(project: Project, handed: Handed, images: tuple[str, ...], reference: SetEntry,
-             readable: dict[str, Model], left_now: dict[str, str]) -> Outcome:
+             readable: dict[str, Model], left_now: dict[str, str], key: Callable[[str], str] = _key) -> Outcome:
     """The project after the update, as an outcome: the recorded pictures and reference set replaced by the new
     ones, keeping the person's label for the set, the models planned, and a new record."""
     stored = project.handover
-    old_images, new_keys = {_key(e) for e in stored.images}, {_key(e) for e in images}
-    kept = tuple(e for e in project.external.images if _key(e) not in old_images and _key(e) not in new_keys)
+    old_images, new_keys = {key(e) for e in stored.images}, {key(e) for e in images}
+    kept = tuple(e for e in project.external.images if key(e) not in old_images and key(e) not in new_keys)
     sets = list(project.external.annotations)
-    at = next((i for i, s in enumerate(sets) if stored.annotations and _key(s.path) == _key(stored.annotations)), None)
+    at = next((i for i, s in enumerate(sets) if stored.annotations and key(s.path) == key(stored.annotations)), None)
     if at is None:
         sets.insert(0, reference)
     else:
         sets[at] = replace(reference, label=sets[at].label or REFERENCE_LABEL)
-    models, left_out, listed, said = _planned_models(project, handed, readable, left_now)
+    models, left_out, listed, said = _planned_models(project, handed, readable, left_now, key)
     changed = replace(project, models=models, handover=record(handed, images, reference.path, left_out),
                       external=replace(project.external, images=images + kept, annotations=tuple(sets)))
     return Outcome("updated", changed, listed, said)
@@ -283,14 +306,15 @@ def update(project: Project, handed: Handed, models: tuple[Model, ...], left_out
     is read again; raises RuntimeError when it no longer holds this export's record or would pass the limit now.
     """
     images, reference, readable = picture_entries(handed), reference_set(handed), {m.id: m for m in models}
-    reason = _too_many(_planned(project, handed, images, reference, readable, left_out).project)
+    key = _remembered()
+    reason = _too_many(_planned(project, handed, images, reference, readable, left_out, key).project)
     if reason:
         raise Refusal(reason)
     with held(project.folder, project.name):
         fresh = read_project(project.folder)
         if fresh.error or fresh.id != project.id or fresh.handover is None or fresh.handover.export_id != handed.export_id:
             raise RuntimeError(f"the project {project.name} changed while the command ran; run the command again")
-        plan = _planned(fresh, handed, images, reference, readable, left_out)
+        plan = _planned(fresh, handed, images, reference, readable, left_out, key)
         reason = _too_many(plan.project)
         if reason:
             raise RuntimeError(reason)

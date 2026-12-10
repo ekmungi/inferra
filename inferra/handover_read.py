@@ -27,7 +27,7 @@ FOLDER_FORMAT = 1  # the hand-over folder format this Inferra reads
 NAME_MAX = 60  # characters in the name Inferra shows
 CLASS_MAX = 80  # characters in a class name, as a marks file allows
 NAMED_MAX = 5  # missing or changed files named in one refusal; the rest are counted
-REVISION = re.compile(r"[0-9a-f]{64}")  # lowercase, as the project file's hand-over record stores it
+REVISION = re.compile(r"[0-9a-fA-F]{64}")  # read in either case, and kept in lowercase, as the record stores it
 REBUILT = "this export is being rebuilt, or a rebuild stopped; run the export again"
 SYNCING = "a folder on Google Drive may still be syncing; let it finish syncing and run the command again"
 
@@ -135,7 +135,7 @@ def _manifest(folder: Path) -> dict:
             raise Refusal(f"this hand-over folder is {label} {found}; this Inferra reads {reads} {known}; update Inferra")
     _check_fields(manifest, _TOP, "the manifest")
     if not REVISION.fullmatch(manifest["revision"]):
-        raise Refusal("the manifest's revision must be 64 lowercase hexadecimal characters")
+        raise Refusal("the manifest's revision must be 64 hexadecimal characters")
     for n, entry in enumerate(manifest["pictures"], 1):
         _check_fields(entry, _PICTURE, f"picture {n} of the manifest")
     _check_fields(manifest["ground_truth"], _GROUND_TRUTH, "the manifest's ground_truth")
@@ -247,7 +247,7 @@ def read_handed(folder: Path) -> Handed:
     marks_folder = _inside(folder, truth["folder"], "the ground-truth folder")
     marks = tuple(_inside(folder, entry["file"], "the ground-truth file") for entry in truth["files"])
     _missing(manifest, pictures, marks)
-    return Handed(folder=folder, export_id=manifest["export_id"], revision=manifest["revision"], name=manifest["name"],
+    return Handed(folder=folder, export_id=manifest["export_id"], revision=manifest["revision"].lower(), name=manifest["name"],
                   pictures=pictures, marks_folder=marks_folder, marks_files=marks, classes=tuple(truth["classes"]),
                   models=_models(folder, manifest["models"]))
 

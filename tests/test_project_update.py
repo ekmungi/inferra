@@ -194,3 +194,35 @@ def test_a_persons_label_for_the_reference_set_is_kept(tmp_path):
     new_revision(handover)
     updated(handover, data)
     assert [s.label for s in read_project(folder).external.annotations] == ["Gold standard"]
+
+
+def test_the_update_resolves_no_path_under_the_projects_lock(tmp_path, monkeypatch):
+    """Resolving a path can be slow on a synced drive, and the app's saves wait for the lock, so the plan made under
+    the lock reuses the paths resolved just before it: when the file did not change between the two reads, no path
+    is resolved while the lock is held."""
+    from contextlib import contextmanager
+
+    import inferra.handover_project as handover_project
+
+    handover, data, _ = made(tmp_path, pictures=5)
+    new_revision(handover)
+    state = {"locked": False, "resolved": 0}
+    real_held, real_key = handover_project.held, handover_project.folder_key
+
+    @contextmanager
+    def watched(folder, what, wait=10.0):
+        with real_held(folder, what, wait):
+            state["locked"] = True
+            try:
+                yield
+            finally:
+                state["locked"] = False
+
+    def counted(path):
+        state["resolved"] += state["locked"]
+        return real_key(path)
+
+    monkeypatch.setattr(handover_project, "held", watched)
+    monkeypatch.setattr(handover_project, "folder_key", counted)
+    updated(handover, data)
+    assert state["resolved"] == 0

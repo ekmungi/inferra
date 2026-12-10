@@ -56,7 +56,6 @@ BAD = {
     "folder format 2": (manifest(lambda m: m.update(folder_format=2)), ("folder format 2", "update Inferra")),
     "format true": (manifest(lambda m: m.update(format=True)), ("format",)),
     "format missing": (manifest(lambda m: m.pop("format")), ("format",)),
-    "revision in capitals": (manifest(lambda m: m.update(revision="A" * 64)), ("revision",)),
     "revision too short": (manifest(lambda m: m.update(revision="a" * 63)), ("revision",)),
     "name not text": (manifest(lambda m: m.update(name=7)), ("name",)),
     "no pictures": (manifest(lambda m: m.update(pictures=[])), ("no pictures",)),
@@ -130,6 +129,14 @@ def test_a_refusal_names_at_most_five_missing_files(tmp_path):
     reason = str(refused.value)
     assert sum(f"plate-0{n}.png" in reason for n in range(1, 8)) == 5
     assert "2 more" in reason
+
+
+def test_a_revision_in_capitals_is_read_in_lowercase(tmp_path):
+    """The contract allows any 64 hexadecimal characters, so capitals are read, and stored in lowercase so that the
+    same revision written either way compares equal."""
+    folder = make_handover(tmp_path)
+    change_manifest(folder, lambda m: m.update(revision="AB" * 32))
+    assert read_handed(folder).revision == "ab" * 32
 
 
 def test_a_good_handover_folder_is_read(tmp_path):

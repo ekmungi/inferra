@@ -101,3 +101,23 @@ def test_a_project_created_in_the_app_while_the_command_creates_one_gets_another
             client.post("/api/projects", json={"name": f"App project {number}"})), spread)
         assert made[0].status_code == 200, made[0].text
         assert answer["outcome"] == "created" and answer["project"] != made[0].json()["id"], (answer, made[0].json())
+
+
+def test_two_runs_on_one_export_at_the_same_moment_make_one_project(tmp_path):
+    """Both runs find no project before the data folder's lock; the one that takes the lock second finds the first
+    one's project under it and answers for that project, so the export never gets a second project."""
+    handover, data = make_handover(tmp_path), tmp_path / "data"
+    data.mkdir()
+    answers = []
+    with held(data, "the test"):
+        runs = [threading.Thread(target=lambda: answers.append(run([str(handover), "--data", str(data)])))
+                for _ in range(2)]
+        for one in runs:
+            one.start()
+        time.sleep(1.5)  # both runs have looked for the project and now wait for the data folder's lock
+    for one in runs:
+        one.join(timeout=60)
+    assert sorted(code for code, _ in answers) == [0, 0], answers
+    assert sorted(answer["outcome"] for _, answer in answers) == ["created", "unchanged"], answers
+    assert answers[0][1]["project"] == answers[1][1]["project"]
+    assert [f.name for f in data.iterdir() if f.is_dir()] == ["Plaque study plates"]

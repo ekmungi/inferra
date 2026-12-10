@@ -16,8 +16,9 @@ from datetime import date
 from pathlib import Path
 
 from inferra.__main__ import HOME
-from inferra.handover_project import Outcome, create, find_project, is_unchanged, unchanged, update
-from inferra.handover_read import Handed, Refusal, read_handed, readable_models
+from inferra.handover_project import Appeared, Outcome, create, find_project, is_unchanged, unchanged, update
+from inferra.handover_read import Handed, Model, Refusal, read_handed, readable_models
+from inferra.project_file import Project
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +54,13 @@ def _answer(outcome: Outcome, handed: Handed) -> dict:
             "models": list(outcome.models), "warnings": list(outcome.warnings)}
 
 
+def _existing(project: Project, handed: Handed, models: tuple[Model, ...], left_out: dict[str, str]) -> Outcome:
+    """The outcome for an export that has its project: unchanged, or updated where it changed."""
+    if is_unchanged(project, handed):
+        return unchanged(project, handed, models, left_out)
+    return update(project, handed, models, left_out)
+
+
 def run(argv: list[str], clock: Callable[[], date] = date.today) -> tuple[int, dict]:
     """Run the command on its arguments and return the exit code and the answer; clock dates a new project's code."""
     try:
@@ -67,11 +75,12 @@ def run(argv: list[str], clock: Callable[[], date] = date.today) -> tuple[int, d
         data_dir = Path(args.data).resolve()
         project = find_project(data_dir, handed.export_id)
         if project is None:
-            outcome = create(data_dir, handed, models, left_out, clock())
-        elif is_unchanged(project, handed):
-            outcome = unchanged(project, handed, models, left_out)
+            try:
+                outcome = create(data_dir, handed, models, left_out, clock())
+            except Appeared as appeared:  # another run made the project meanwhile: bring that one up to date
+                outcome = _existing(appeared.project, handed, models, left_out)
         else:
-            outcome = update(project, handed, models, left_out)
+            outcome = _existing(project, handed, models, left_out)
     except Refusal as refusal:
         return REFUSED, {"ok": False, "reason": str(refusal)}
     except Exception as error:  # any other failure still answers in JSON, and the traceback goes to the error stream

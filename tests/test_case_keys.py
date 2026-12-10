@@ -50,8 +50,14 @@ def test_key_map_follows_the_record_to_the_folder_inferra_lists(tmp_path):
     assert key_map(replace(project, handover=None), specs) == {}
 
 
-def test_a_recorded_model_inferra_does_not_list_is_not_mapped(tmp_path):
-    """A recorded model whose folder Inferra does not list, such as one left out, keeps its key as it is."""
+def test_the_key_of_a_recorded_model_inferra_does_not_list_is_dropped(tmp_path):
+    """A recorded model whose folder Inferra does not list, such as one left out or removed, loses its keys, so a
+    model of the same name from the models folder never shows the exported model's set."""
+    local = write_model(tmp_path / "models" / "unet", CARD, CODE)
+    specs = list_models(tmp_path / "models")
     record = Handover(folder=str(tmp_path), export_id="plates", revision="a" * 64,
                       models=(("unet", str(tmp_path / "gone")),))
-    assert key_map(Project(tmp_path, "20261209a", "Plates", handover=record), list_models(None)) == {}
+    keys = key_map(Project(tmp_path, "20261209a", "Plates", handover=record), specs)
+    assert [s.id for s in specs if s.folder.resolve() == local.resolve()] == ["unet"]
+    case = {"note": "n", "seen": {"unet": "not seen", "own": "seen"}, "used_as": {"unet": "test"}}
+    assert translated(case, keys) == {"note": "n", "seen": {"own": "seen"}, "used_as": {}}
