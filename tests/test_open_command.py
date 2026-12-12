@@ -360,3 +360,19 @@ def test_a_name_that_only_the_other_data_folder_lists_twice_still_needs_a_restar
     new_project_folder(other, "Wells B", "20261201d")
     code, answer, _ = opening(tmp_path, "wells", "--port", port, "--data", other)
     assert (code, answer["outcome"]) == (2, "needs_restart")
+
+
+def test_a_changed_export_is_updated_and_the_running_inferra_shows_it_when_the_command_returns(tmp_path, running):
+    port, _ = running
+    handover = make_handover(tmp_path / "artifacts", pictures=3)
+    first = opening(tmp_path, handover, "--port", port, "--link-only")[1]
+
+    def two_pictures(manifest):
+        manifest["pictures"] = manifest["pictures"][:2]
+        manifest["revision"] = "b" * 64
+
+    change_manifest(handover, two_pictures)
+    code, answer, _ = opening(tmp_path, handover, "--port", port, "--link-only")
+    assert (code, answer["update"], answer["project"]) == (0, "updated", first["project"])
+    status, body = open_command._get(port, f"/api/media?project={answer['project']}", 5)
+    assert status == 200 and len(json.loads(body)) == 2

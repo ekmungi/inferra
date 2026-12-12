@@ -160,6 +160,10 @@ def test_update_and_open_pass_on_the_inferra_command_s_answer_with_the_folders_b
     code, answer = helper.run(["update", str(handover)], environ, tmp_path)
     assert (code, answer["outcome"]) == (0, "created")
     assert Path(answer["folder"]).parent == root / "data"
+    assert helper.run(["update", str(handover)], environ, tmp_path)[1]["outcome"] == "unchanged"
+    (handover / "manifest.json").write_text("{half", encoding="utf-8")
+    code, answer = helper.run(["update", str(handover)], environ, tmp_path)
+    assert (code, answer["ok"]) == (2, False) and answer["reason"]  # the project command's refusal, passed on
     new_project_folder(root / "data", "Colonies", "20261201b")
     (root / "models").mkdir()
     port = free_port()
