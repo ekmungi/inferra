@@ -66,7 +66,14 @@ def held(folder: Path, what: str, wait: float = WAIT_SECONDS) -> Iterator[None]:
     what names the thing being changed, such as the project's name, for the message of LockTimeout, which is
     raised when the wait runs out. Raises OSError when the lock file cannot be made.
     """
-    descriptor = os.open(Path(folder) / LOCK_NAME, _FLAGS, 0o644)
+    with held_file(Path(folder) / LOCK_NAME, what, wait):
+        yield
+
+
+@contextmanager
+def held_file(path: Path, what: str, wait: float = WAIT_SECONDS) -> Iterator[None]:
+    """Hold the lock of the file at path, made when missing, while the block runs; as held, for any lock file."""
+    descriptor = os.open(Path(path), _FLAGS, 0o644)
     try:
         deadline = time.monotonic() + wait
         while not _try_lock(descriptor):
