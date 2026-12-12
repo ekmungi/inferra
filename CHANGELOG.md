@@ -1,4 +1,35 @@
 # Changelog
+## 0.5.0 (2026-12-12)
+
+- **`inferra open` shows one project, starting Inferra when needed.** Give it a hand-over folder, a folder
+  that holds hand-over folders, a project's folder, or a project's id or name. It finds the project (making
+  or updating it from a hand-over folder first), starts Inferra in a minimised window of its own when nothing
+  answers on the port, waits until Inferra lists the project, and opens it in a new browser tab. On Windows
+  the started Inferra keeps running after the command ends. It answers with one line of JSON and exits with
+  0, with 2 for an answer the caller can act on, or with 1. The README and section 8 of
+  [docs/export-contract.md](docs/export-contract.md) describe it.
+- **A link opens the page on one project.** `http://127.0.0.1:8800/?project=<id>` opens that project, then
+  tidies the address bar. An id Inferra does not list opens the page as before, with a notice.
+- **A running Inferra says which data folder it uses.** `/api/version` now also gives `data` and `pid`, and
+  `/api/projects?fresh=1` scans the data folder again instead of reusing the last scan.
+- **`inferra model check` runs a model folder on whole pictures.** It loads the model as Inferra does, runs
+  it on every PNG picture of a folder without the page's size limit, and writes the objects found to one
+  JSON file. It exits with 2 when the model is at fault and with 1 when the check could not run, and writes
+  nothing else, not even a compiled copy of the model's Python file.
+- **A Claude Code plugin.** `/plugin marketplace add ekmungi/inferra`, then `/plugin install
+  inferra@inferra`. "Open this project in Inferra" and "export this project to Inferra" then work from
+  Claude Code. Its setup reads and writes only the `INFERRA_DIR` line of `~/.env_claude`, on your yes, and
+  offers to install the `inferra` command with uv.
+- **`--pause-on-error`** keeps Inferra's window open after an error until a key is pressed, so the reason can
+  be read.
+- **Fixed: an import could make a second set with the label of a set outside the project.** In a project made
+  from an export, importing annotations under "Reference standard" made a second set of that name in the
+  project folder. The window and the import now refuse the label, with a message.
+- **Fixed: a project on a drive that is away was made a second time.** Inferra now remembers each outside
+  project's code and export. While that project's drive is unplugged, `inferra project` refuses its export
+  with a message to connect the drive, instead of making a second project, and no new project takes its
+  code. A folder Inferra lists that it cannot reach and knows nothing about gives a warning.
+
 ## 0.4.0 (2026-12-10)
 
 - **`inferra project` makes a project from a hand-over folder.** Run `inferra project <hand-over folder>
