@@ -53,6 +53,10 @@ def main() -> None:
         from inferra.project_command import main as project_main
 
         raise SystemExit(project_main(sys.argv[2:]))
+    if sys.argv[1:3] == ["model", "check"]:
+        from inferra.model_check import main as check_main
+
+        raise SystemExit(check_main(sys.argv[3:]))
     import uvicorn
 
     from inferra.server import create_app
