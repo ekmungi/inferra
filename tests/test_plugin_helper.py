@@ -186,3 +186,47 @@ def test_the_helper_runs_through_uv_outside_any_project_and_prints_one_line(tmp_
     assert done.returncode == 0 and len(lines) == 1, done.stderr.decode("utf-8", "replace")[-1000:]
     assert json.loads(lines[0])["inferra_dir"] == str(tmp_path / ".inferra")
     assert sorted(p.name for p in tmp_path.iterdir()) == []
+
+
+def _attributes(path: Path) -> int:
+    """The file's Windows attributes, or its permission bits elsewhere."""
+    if os.name != "nt":
+        return path.stat().st_mode & 0o777
+    import ctypes
+
+    return ctypes.windll.kernel32.GetFileAttributesW(str(path)) & 0x2  # hidden
+
+
+def test_a_write_keeps_the_settings_file_s_permissions_and_hidden_mark(tmp_path):
+    path = settings_file(tmp_path, f"API_KEY={SECRET}\nINFERRA_DATA_DIR=C:/x\n")
+    if os.name == "nt":
+        import ctypes
+
+        assert ctypes.windll.kernel32.SetFileAttributesW(str(path), 0x2 | 0x20)  # hidden, archive
+    else:
+        path.chmod(0o600)
+    before = _attributes(path)
+    assert helper.run(["rename-key"], environment(), tmp_path)[1]["outcome"] == "renamed"
+    assert _attributes(path) == before and before
+
+
+def test_a_write_that_fails_leaves_no_copy_of_the_file_and_names_it(tmp_path, monkeypatch):
+    path = settings_file(tmp_path, f"API_KEY={SECRET}\nINFERRA_DATA_DIR=C:/x\n")
+
+    def refuse(source, target):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(helper.os, "replace", refuse)
+    code, answer = helper.run(["rename-key"], environment(), tmp_path)
+    assert (code, answer["outcome"]) == (1, "failed") and str(path) in answer["reason"]
+    assert SECRET not in json.dumps(answer)
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".env_claude", ".env_claude.inferra-backup"]
+    assert path.read_text(encoding="utf-8") == f"API_KEY={SECRET}\nINFERRA_DATA_DIR=C:/x\n"
+
+
+def test_a_byte_order_mark_does_not_hide_the_first_line(tmp_path):
+    path = settings_file(tmp_path, "\ufeffINFERRA_DATA_DIR=C:/x\nOTHER=1\n")
+    assert helper.run(["rename-key"], environment(), tmp_path)[1]["outcome"] == "renamed"
+    assert path.read_text(encoding="utf-8") == "\ufeffINFERRA_DIR=C:/x\nOTHER=1\n"
+    settings_file(tmp_path, "\ufeffINFERRA_DIR=C:/x\nINFERRA_DATA_DIR=C:/y\n")
+    assert helper.run(["rename-key"], environment(), tmp_path)[1]["outcome"] == "unchanged"

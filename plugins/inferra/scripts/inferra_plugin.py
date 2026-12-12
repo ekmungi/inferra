@@ -49,7 +49,7 @@ def line_name(line: str) -> str | None:
     """The name a settings line sets: the text before its first "=", without spaces or an "export " in front."""
     if "=" not in line:
         return None
-    words = line.split("=", 1)[0].split()
+    words = line.split("=", 1)[0].lstrip("\ufeff").split()
     if len(words) == 2 and words[0] == "export":
         return words[1]
     return words[0] if len(words) == 1 else None
@@ -141,15 +141,41 @@ def line_ending(text: str) -> str:
     return "\r\n" if first > 0 and text[first - 1] == "\r" else "\n"
 
 
+def _windows_marks(path: Path) -> int | None:
+    """The file's hidden, system and read-only marks on Windows; None elsewhere or when they cannot be read."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    marks = ctypes.windll.kernel32.GetFileAttributesW(str(path))
+    return None if marks == -1 or marks == 0xFFFFFFFF else marks & (0x1 | 0x2 | 0x4)
+
+
 def replace_file(path: Path, text: str, backup: bool) -> Path | None:
     """Write the text to path under a temporary name and rename it into place, after copying the old file to the one
-    backup beside it when backup is true. The backup's path, or None."""
+    backup beside it when backup is true. The new file keeps the old one's permissions and, on Windows, its hidden
+    mark. The backup's path, or None. Raises Stop, leaving no temporary copy behind."""
     copy = path.with_name(BACKUP_NAME) if backup else None
-    if copy is not None:
-        shutil.copy2(path, copy)
     temporary = path.with_name(f"{SETTINGS_NAME}.inferra-writing")
-    temporary.write_bytes(text.encode("utf-8"))
-    os.replace(temporary, path)
+    existed = path.exists()
+    mode = path.stat().st_mode & 0o777 if existed else 0o600
+    marks = _windows_marks(path) if existed else None
+    try:
+        if copy is not None:
+            shutil.copy2(path, copy)
+        handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), mode)
+        with os.fdopen(handle, "wb") as written:
+            written.write(text.encode("utf-8"))
+        if os.name != "nt":
+            os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except OSError as error:
+        temporary.unlink(missing_ok=True)
+        raise Stop(FAILURE, "failed", f"the settings file {path} cannot be written: {error.strerror or error}") from None
+    if marks:
+        import ctypes
+
+        ctypes.windll.kernel32.SetFileAttributesW(str(path), marks | 0x20)  # with the archive mark Windows sets
     return copy
 
 
