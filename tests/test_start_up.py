@@ -86,7 +86,8 @@ def test_a_0_2_data_folder_moves_to_format_2_and_keeps_every_annotation(tmp_path
     for folder in (data / "demo", data / "inflammation", data / "Viral plaques", outside):
         assert (folder / "project.json.v1").is_file() and len(project_files(folder)) == 1
     assert (data / "demo" / "images" / "moving-spots.mp4").is_file() and snapshot(plates) == far_before
-    assert json.loads((data / LIST_FILE).read_text()) == {"outside": [str(outside.resolve())]}
+    assert json.loads((data / LIST_FILE).read_text()) == {"outside": [str(outside.resolve())], "known": {
+        str(outside.resolve()): {"code": listed["Wells"]["id"], "export_id": None}}}
     assert (data / ".thumbnails" / "x.jpg").is_file() and (data / ".demo-made").is_file()
 
 

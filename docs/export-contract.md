@@ -4,13 +4,13 @@ This document describes the folder another program writes so that Inferra can op
 pictures, ground truth and models: the **hand-over folder**. The program that writes it is called **the
 exporter** below. Inferra only reads the folder; it never writes into it.
 
-It also describes the model card that the exporter writes for each model (`model.json`), the result of
-Inferra's model check, which the exporter reads, and what Inferra's plugin for Claude Code and the
-exporter say to each other.
+It also describes the model card that the exporter writes for each model (`model.json`), Inferra's model
+check and its result, which the exporter reads, what Inferra's plugin for Claude Code and the exporter say to
+each other, and how another program opens one project in Inferra.
 
-Some parts describe Inferra features that come in a later version: the model check and the plugin. Each
-such part says so. The hand-over folder is read by Inferra's project command (section 4), and the model
-card and the files beside a picture are read whenever Inferra shows a picture.
+The hand-over folder is read by Inferra's project command (section 4), and the model card and the files beside
+a picture are read whenever Inferra shows a picture. The model check (section 6), the plugin (section 7) and
+the `inferra open` command (section 8) come with Inferra 0.5.
 
 ## 1. How the formats are numbered
 
@@ -451,41 +451,161 @@ network that takes a fixed size needs `patch` set to that size.
 
 A setting that does not belong to the entry's `decoding` is refused.
 
-## 6. The model check's output (format 1)
+## 6. The model check and its output (format 1)
 
-Written by Inferra; read by the exporter. The model check comes in a later version. It runs a model folder
-as Inferra would, on a folder of
-pictures:
+Written by Inferra; read by the exporter. The model check runs a model folder as Inferra runs it for display,
+on a folder of pictures, so the exporter can check a packaged model before it keeps it:
 
 ```
-inferra model check <model folder> --pictures <folder> --out <file>
+inferra model check <model folder> --pictures <folder> --out <file> [--device auto|cuda|cpu]
 ```
 
-- **Success:** exit code 0 and one JSON file in UTF-8 with `format` (1), `inferra` (Inferra's version),
-  `model` (its `name` and `classes` as read from `model.json`) and `pictures`. `pictures` has one entry for
-  every PNG file directly in the `--pictures` folder, that is every file whose name ends in `.png` in upper
-  or lower case, not in a subfolder; other files are ignored. Each entry has `picture` (the file name),
-  `objects` and `warnings`. A
-  picture where nothing is found has an empty `objects` list, so "found nothing" can be told from
+- **What it runs.** It loads the model folder with the code Inferra uses to list and load a model, and runs
+  it on every PNG file directly in the `--pictures` folder, that is every file whose name ends in `.png` in
+  upper or lower case, not in a subfolder; other files are ignored. Each picture is opened as Inferra opens
+  it and decoded whole first, then run as one region that covers it, through the function the page's Run
+  uses, so centres, boxes, outlines and scores are computed and rounded the same way. The page's limit on the
+  size of one run does not apply. Only the picture's own resolution counts (the file beside it, or the
+  picture's own data); a picture without one runs as in a project without a resolution. `--device` is
+  `auto` unless given, as when Inferra starts.
+- **Success:** exit code 0 and one JSON file in UTF-8, written whole, with `format` (1), `inferra`
+  (Inferra's version), `model` (its `name` and `classes` as read from `model.json`) and `pictures`, in name
+  order. Each entry has `picture` (the file name), `objects` and `warnings` (the warnings of that picture's
+  run). A picture where nothing is found has an empty `objects` list, so "found nothing" can be told from
   "skipped", and a missing entry counts as a failed check. Each object has `x`, `y`, `cls` and `score`, and
   optionally `box` and `outline`, with coordinates as section 2 says.
 - **The model is refused:** exit code 2, a one-line reason on the error stream, and no output file. The
-  reasons are no `model.json`, a card that is not valid, an unknown format number, a missing network file,
-  or outputs the runner cannot decode.
-- **Any other failure,** such as a missing pictures folder, a picture that cannot be read or wrong
-  arguments: exit code 1, a reason, and no output file.
+  reasons are no `model.json`, a card that is not valid, an unknown format number, a missing network or
+  weights file, a network file that cannot be opened, outputs the runner cannot decode, and a model that
+  fails while it loads or runs. The exporter leaves such a model out.
+- **The check could not run:** exit code 1, a one-line reason on the error stream, and no output file. The
+  reasons are wrong arguments, a missing pictures folder, a pictures folder without a PNG file, a picture
+  that cannot be decoded, an output path that is a folder or cannot be written, a library that is not
+  installed (the ONNX runtime, or any module whose import fails because it is not found, named in the
+  reason), and memory that runs out. The model may be right, so the exporter may try again.
 
-The command writes nothing but the output file. The exporter deletes any old output file before each run,
-so a file left by an earlier run is never read as a pass.
+The command reads the model folder and the pictures where they are, and writes nothing but the output file,
+not even a compiled copy of the model's Python file. It removes an output file left by an earlier run when it
+starts, before anything can fail, so a file from an earlier run is never read as a pass.
 
 ## 7. Inferra's plugin and the exporter
 
-Inferra's plugin for Claude Code comes in a later version. When a person asks it to open a research project
-in Inferra, it asks the exporter to make the project's hand-over folder current:
+Inferra's plugin for Claude Code, in the `plugins/inferra` folder of this repository, has an export skill.
+When a person says "export this project to Inferra", it asks the exporter to make the research project's
+hand-over folder current, then makes or updates the Inferra project from that folder:
 
-- The plugin passes the research project, as its folder or as the name the person used, and the target when
-  the project has several.
-- The exporter answers with the hand-over folder's full path, its revision and whether it rebuilt the
-  folder, or with a refusal and its reason in plain words, such as a dataset whose licence is not recorded.
-- The plugin never runs the exporter's commands itself, and the exporter never runs Inferra's project
-  command.
+- **How the plugin finds the exporter.** The exporter is a skill of another plugin. The key
+  `INFERRA_EXPORTER_SKILL`, in the environment or in the settings file `~/.env_claude`, names it as
+  `<plugin>:<skill>`. Without the key, the plugin uses the one skill of the session whose description says
+  that it writes an Inferra hand-over folder for a research project. When there is none, or more than one,
+  the plugin says so, names the key, and offers to take the path of a hand-over folder instead.
+- **What the plugin passes.** The research project, as its folder or as the name the person used, and the
+  target when the project has several.
+- **What the exporter answers.** The hand-over folder's full path, its revision and whether it rebuilt the
+  folder, or a refusal and its reason in plain words, such as a dataset whose licence is not recorded. The
+  plugin passes a refusal on and stops.
+- **What the plugin does next.** It runs `inferra project <hand-over folder> --data <root>/data` (section 4),
+  where `<root>` is Inferra's root folder that the key `INFERRA_DIR` names, `~/.inferra` without it, and
+  reports whether the project was created, updated or unchanged. "Open it in Inferra" then shows the project
+  (section 8).
+- **Who does what.** The plugin never runs the exporter's commands, never reads its code, and never writes in
+  a research project's folders, its artifacts or a hand-over folder. The exporter never runs Inferra's
+  project command.
+
+## 8. Opening a project from another program
+
+Any program can show one project in Inferra: the plugin, a dashboard of experiments, or a person in a
+terminal.
+
+**The address.** `http://127.0.0.1:<port>/?project=<id>` opens Inferra's page on one project. `<id>` is the
+project's id, the `project` of the project command's answer, and `<port>` is Inferra's port, 8800 unless
+Inferra was started with another. The page reads the parameter, then removes it from the address bar. An id
+that Inferra does not list opens the page as usual, with a notice that says so.
+
+Two addresses tell a program about a running Inferra. `GET /api/version` answers
+`{"version": "<version>", "data": "<data folder>", "pid": <process id>}`; an Inferra before 0.5 answers with
+`version` only. `GET /api/projects?fresh=1` lists the projects after scanning the data folder again, because
+Inferra otherwise reuses a scan for 5 seconds.
+
+**The command.** It finds the project, starts Inferra when it is not running, and opens the address in a
+new browser tab:
+
+```
+inferra open <what> [--data <folder>] [--models <folder>] [--port <port>] [--link-only]
+```
+
+`<what>` is tried in this order:
+
+1. a hand-over folder, a folder whose `manifest.json` is a JSON object with `folder_format`;
+2. a folder that holds hand-over folders at `exports/inferra/` or `exports/<target>/inferra/`, such as a
+   research project's artifacts folder. With one, that one is used; with several, the command asks which;
+3. the folder of a project Inferra lists;
+4. a folder named `inferra` in an `exports` folder, or one level below it, without its manifest: its export
+   is being rebuilt, or the rebuild stopped;
+5. text: a project's id, else a project's whole name, else part of a name, with capitals ignored.
+
+`--data` names Inferra's data folder; without it, the command uses the running Inferra's data folder, or
+`~/.inferra/data` when none runs. `--models` names the models folder for an Inferra the command starts
+(`~/.inferra/models` without it). `--port` is `INFERRA_PORT` from the environment, or 8800, unless given.
+`--link-only` answers with the address and opens no tab.
+
+**What it does, step by step.**
+
+1. It holds a lock named after the port in the system's temporary folder, so two requests at once start
+   one Inferra. A second request waits up to 120 seconds for the first.
+2. It asks the port's `/api/version`, directly and never through a proxy, waiting up to 5 seconds for the
+   connection and 2 for the answer. A refused connection means Inferra is not running. A port that takes the
+   connection but does not answer is asked again for up to 10 seconds.
+3. It finds the project, reading the list of projects from disk with Inferra's own code, so a name is
+   matched whether Inferra runs or not. A hand-over folder first goes through the project command (section
+   4), whose refusal it passes on word for word.
+4. When Inferra is not running, on Windows it starts
+   `<python> -I -m inferra --data <folder> --models <folder> --port <port> --no-browser --pause-on-error`
+   in a minimised console window of its own, outside the caller's job where Windows allows it, so Inferra
+   keeps running after the command and its caller end. It waits up to 60 seconds for Inferra to answer.
+   Closing that window stops Inferra; after an error the window stays open until a key is pressed, so the
+   reason can be read. On other systems the command answers `not_running` with that command line.
+5. It asks the running Inferra for a fresh list until the project is listed, for up to 15 seconds, then
+   opens the address in a new browser tab, unless `--link-only` was given.
+
+The command never stops a process. A second run with nothing changed writes nothing; the command writes
+only its lock file and what the project command writes.
+
+**Another data folder.** When `--data` names another data folder than the running Inferra's, a hand-over
+folder answers `needs_restart`. A name or folder of a project the running Inferra lists opens there. One that
+only the `--data` folder lists answers `needs_restart`, and one that neither lists answers `not_found` with
+both folders. After `needs_restart`, the person closes the running Inferra's window, which stops any run in
+progress, and asks again.
+
+**Its answer** is one line of JSON on standard output. Every answer has `ok` and `outcome`; an answer with
+`ok` false also has `reason`, in plain words.
+
+| `outcome` | `ok` | Exit code | Other fields |
+|---|---|---|---|
+| `opened` | true | 0 | `project`, `name`, `link`, `started`, `update`, `data`, `warnings` |
+| `ready` (with `--link-only`) | true | 0 | as `opened` |
+| `needs_choice` | false | 2 | `choices` |
+| `not_found` | false | 2 | `data`, `names`, and `running_data` when two folders were searched |
+| `export_not_ready` | false | 2 | `folder` |
+| `refused` | false | 2 | `folder` |
+| `needs_restart` | false | 2 | `data`, `running_data` |
+| `old_inferra` | false | 2 | `version`, `port` |
+| `port_busy`, `port_taken`, `busy` | false | 2 | `port` |
+| `not_running` | false | 2 | `command` |
+| `failed` | false | 1 | none |
+
+`started` says whether the command started Inferra. `update` is the project command's outcome, `created`,
+`updated` or `unchanged`, for a hand-over folder, and null otherwise. `link` is the address above.
+
+**An example.** A dashboard runs `inferra open D:\artifacts\exports\inferra`. Inferra is not running, so a
+window opens, and some seconds later the browser shows the project "Plaque study: plates". The answer is one
+line:
+
+```json
+{"ok": true, "outcome": "opened", "project": "20261212a", "name": "Plaque study: plates", "link": "http://127.0.0.1:8800/?project=20261212a", "started": true, "update": "created", "data": "C:\\Users\\me\\.inferra\\data", "warnings": []}
+```
+
+**A limit.** Windows ends a started Inferra together with its caller only when the caller runs inside a job
+(a group of processes that Windows ends together) that ends its processes and lets none leave it. uv and
+Python's own launchers let processes leave their jobs, so Inferra stays open when the command runs through
+them.

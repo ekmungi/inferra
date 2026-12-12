@@ -30,3 +30,38 @@ def test_a_demo_folder_from_an_earlier_start_is_left_alone(tmp_path):
     (tmp_path / "demo").mkdir()
     assert not prepare_data(tmp_path)
     assert list((tmp_path / "demo").iterdir()) == []
+
+
+def _main_with(monkeypatch, failure, argv=("--pause-on-error",)):
+    """Run main with serve replaced by one that raises failure; whether it paused, and what main raised."""
+    import sys
+
+    import pytest
+
+    import inferra.__main__ as start
+
+    def serve(args):
+        raise failure
+
+    paused = []
+    monkeypatch.setattr(start, "serve", serve)
+    monkeypatch.setattr(start, "pause_for_a_key", lambda: paused.append(True))
+    monkeypatch.setattr(sys, "argv", ["inferra", *argv])
+    with pytest.raises(BaseException) as raised:
+        start.main()
+    return bool(paused), raised.value
+
+
+def test_pause_on_error_keeps_the_window_open_after_an_error_until_a_key(monkeypatch, capsys):
+    paused, raised = _main_with(monkeypatch, RuntimeError("the data folder cannot be made"))
+    assert paused and isinstance(raised, SystemExit) and raised.code == 1
+    assert "the data folder cannot be made" in capsys.readouterr().err
+    paused, raised = _main_with(monkeypatch, SystemExit(1))  # uvicorn's exit when the port is taken
+    assert paused and raised.code == 1
+
+
+def test_pause_on_error_lets_ctrl_c_and_a_clean_end_close_the_window(monkeypatch):
+    assert _main_with(monkeypatch, KeyboardInterrupt())[0] is False
+    assert _main_with(monkeypatch, SystemExit(0))[0] is False
+    paused, raised = _main_with(monkeypatch, RuntimeError("no pause asked"), argv=())
+    assert not paused and isinstance(raised, RuntimeError)

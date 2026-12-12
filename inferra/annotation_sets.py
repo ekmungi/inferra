@@ -225,12 +225,27 @@ def find_set(project: Project, label: str) -> SetEntry | None:
     return next((e for e in project.internal.annotations if _folded(e.label) == wanted), None)
 
 
+def check_not_outside(project: Project, label: str) -> None:
+    """Refuse an import label that an external set of the project has, whatever its capitals and Unicode form.
+
+    A second set of that name, made by hand inside the project, could be read as the outside one, such as the
+    ground truth of an export. Raises ValueError with the reason.
+    """
+    wanted = _folded(str(label).strip())
+    taken = next((e for e in project.external.annotations if _folded(e.label) == wanted), None)
+    if taken is not None:
+        raise ValueError(f'This project already has an annotation set called "{taken.label}" outside the project '
+                         "folder, where Inferra never writes. Choose another label for the imported annotations.")
+
+
 def new_set(project: Project, label: str, format: str, made_from: str | tuple[str, ...] | None) -> SetEntry:
     """Make the folder of a new internal set and return its entry; the caller adds it to the project file.
 
-    Raises ValueError for a label that cannot be one or a format Inferra does not know.
+    Raises ValueError for a label that cannot be one, the label of an external set, or a format Inferra does not
+    know.
     """
     label = check_label(label)
+    check_not_outside(project, label)
     if format not in SET_FORMATS:
         raise ValueError(f"{format!r} is not a format Inferra reads annotations from.")
     parent = Path(project.folder) / SETS_FOLDER

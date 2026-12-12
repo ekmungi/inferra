@@ -7,40 +7,23 @@ it runs whether Inferra is running or not. docs/export-contract.md, section 4, d
 
 from __future__ import annotations
 
-import argparse
-import json
 import logging
-import sys
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
 from inferra.__main__ import HOME
+from inferra.command_line import FAILURE, REFUSED, SUCCESS, Arguments, WrongArguments, print_json
 from inferra.handover_project import Appeared, Outcome, create, find_project, is_unchanged, unchanged, update
 from inferra.handover_read import Handed, Model, Refusal, read_handed, readable_models
 from inferra.project_file import Project
 
 log = logging.getLogger(__name__)
 
-SUCCESS, FAILURE, REFUSED = 0, 1, 2  # the exit codes the export contract gives
 
-
-class _WrongArguments(Exception):
-    """The command line does not say what the command needs."""
-
-
-class _Arguments(argparse.ArgumentParser):
-    """A parser for which wrong arguments are a failure, code 1, where argparse's own code 2 means a refusal here."""
-
-    def error(self, message: str) -> None:  # type: ignore[override]
-        """Print the usage on the error stream and stop parsing with the reason."""
-        self.print_usage(sys.stderr)
-        raise _WrongArguments(message)
-
-
-def _parser() -> _Arguments:
+def _parser() -> Arguments:
     """The command's arguments: the hand-over folder and Inferra's data folder."""
-    parser = _Arguments(prog="inferra project", description="Make or update the Inferra project of a hand-over folder.")
+    parser = Arguments(prog="inferra project", description="Make or update the Inferra project of a hand-over folder.")
     parser.add_argument("folder", type=Path, help="the hand-over folder an exporter wrote")
     parser.add_argument("--data", type=Path, default=HOME / "data",
                         help="Inferra's folder of projects, as when Inferra starts (default: ~/.inferra/data)")
@@ -65,7 +48,7 @@ def run(argv: list[str], clock: Callable[[], date] = date.today) -> tuple[int, d
     """Run the command on its arguments and return the exit code and the answer; clock dates a new project's code."""
     try:
         args = _parser().parse_args(argv)
-    except _WrongArguments as error:
+    except WrongArguments as error:
         return FAILURE, {"ok": False, "reason": str(error)}
     except SystemExit as stop:  # --help printed the help and asked to stop
         return (stop.code if isinstance(stop.code, int) else FAILURE), {}
@@ -89,21 +72,9 @@ def run(argv: list[str], clock: Callable[[], date] = date.today) -> tuple[int, d
     return SUCCESS, _answer(outcome, handed)
 
 
-def _print(answer: dict) -> None:
-    """Print the answer as one line of UTF-8 JSON, whatever the console's own encoding."""
-    text = json.dumps(answer, ensure_ascii=False) + "\n"
-    sys.stdout.flush()
-    buffer = getattr(sys.stdout, "buffer", None)
-    if buffer is None:
-        sys.stdout.write(text)
-        return
-    buffer.write(text.encode("utf-8"))
-    buffer.flush()
-
-
 def main(argv: list[str]) -> int:
     """Run the command, print its answer, and return the exit code."""
     code, answer = run(argv)
     if answer:
-        _print(answer)
+        print_json(answer)
     return code

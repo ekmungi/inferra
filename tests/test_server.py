@@ -34,7 +34,26 @@ def project_ids(client):
 def test_only_this_computer_may_call_it(client):
     other = TestClient(client.app, base_url="http://inferra.example.com")
     assert other.get("/api/version").status_code == 400
-    assert client.get("/api/version").json() == {"version": __version__}
+    assert client.get("/api/version").status_code == 200
+
+
+def test_the_version_address_names_the_data_folder_and_the_process(client, demo_data):
+    import os
+
+    assert client.get("/api/version").json() == {"version": __version__, "data": str(Path(demo_data).resolve()),
+                                                 "pid": os.getpid()}
+
+
+def test_a_fresh_project_list_shows_a_project_made_a_moment_before(tmp_path):
+    from inferra.project_list import new_project_folder
+
+    data = tmp_path / "data"
+    new_project_folder(data, "First", "20261212a")
+    app = TestClient(create_app(data, tmp_path / "models", device="cpu"), base_url=BASE_URL)
+    assert [p["id"] for p in app.get("/api/projects").json()] == ["20261212a"]
+    new_project_folder(data, "Second", "20261212b")  # as another program, such as the project command, makes one
+    assert [p["id"] for p in app.get("/api/projects").json()] == ["20261212a"]  # the scan of a moment ago is reused
+    assert [p["id"] for p in app.get("/api/projects", params={"fresh": 1}).json()] == ["20261212a", "20261212b"]
 
 
 def test_the_version_is_the_one_the_package_is_released_as():

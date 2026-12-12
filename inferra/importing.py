@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from inferra.annotation_sets import write_document
+from inferra.annotation_sets import check_not_outside, write_document
 from inferra.annotations import AnnotationError, Imported, combine, read_annotations
 from inferra.media import kind_of
 from inferra.objects import merge_shapes, shape_of
@@ -95,7 +95,10 @@ def _classes_of(documents: Iterable[dict]) -> list[str]:
 
 
 def _target_set(library, project_id: str, label: str, pending: Pending):
-    """The project's internal set with the label, as it is on disk now; made, with its originals, when missing."""
+    """The project's internal set with the label, as it is on disk now; made, with its originals, when missing.
+
+    Raises ValueError when an external set of the project has the label (annotation_sets.check_not_outside)."""
+    check_not_outside(library.project(project_id), label)
     found = library.set_for(project_id, label)
     if found is not None:
         return found

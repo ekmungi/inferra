@@ -1,22 +1,29 @@
 """Start Inferra: `uv run inferra` (or `uv run python -m inferra`), then use the browser tab that opens.
 
-`inferra project <hand-over folder>` makes or updates the project of a hand-over folder instead
-(inferra.project_command); it loads none of the server's code, so the server's imports sit in the functions
-that start it."""
+Three commands do one job instead and load none of the server's code, so the server's imports sit in the
+functions that start it: `inferra project <hand-over folder>` makes or updates the project of a hand-over folder
+(inferra.project_command), `inferra open <what>` shows one project, starting Inferra when needed
+(inferra.open_command), and `inferra model check <model folder>` runs a model on pictures as Inferra would
+(inferra.model_check)."""
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import logging
 import os
 import threading
 import sys
+import traceback
 import webbrowser
 from pathlib import Path
 
 HOME = Path.home() / ".inferra"  # outside the code folder, so a fresh clone or an update never touches your files
 DEFAULT_PORT = 8800
 DEMO_MARK = ".demo-made"  # hidden, so the data folder's scan skips it
+# The commands other than the server: the words that name each, and the module whose main(argv) runs it
+COMMANDS = ((("project",), "inferra.project_command"), (("open",), "inferra.open_command"),
+            (("model", "check"), "inferra.model_check"))
 
 
 def prepare_data(data_dir: Path) -> bool:
@@ -47,16 +54,23 @@ def pick_device(requested: str) -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def pause_for_a_key() -> None:
+    """Keep the window open after an error until a key is pressed, so the person can read why Inferra stopped."""
+    print("\nInferra stopped with the error above. Press a key to close this window.", flush=True)
+    try:
+        import msvcrt
+    except ImportError:
+        input()
+        return
+    msvcrt.getch()
+
+
 def main() -> None:
-    """Parse the command line, build the app and serve it on this computer only; or run `inferra project`."""
-    if sys.argv[1:2] == ["project"]:
-        from inferra.project_command import main as project_main
-
-        raise SystemExit(project_main(sys.argv[2:]))
-    import uvicorn
-
-    from inferra.server import create_app
-
+    """Parse the command line, build the app and serve it on this computer only; or run one of the commands
+    `inferra project`, `inferra open` and `inferra model check`."""
+    for words, module in COMMANDS:
+        if sys.argv[1:1 + len(words)] == list(words):
+            raise SystemExit(importlib.import_module(module).main(sys.argv[1 + len(words):]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=HOME / "data",
                         help="folder of projects: one folder of pictures, videos or slides each (default: ~/.inferra/data)")
@@ -64,7 +78,31 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("INFERRA_PORT", DEFAULT_PORT)))
     parser.add_argument("--device", default="auto", help="auto, cuda or cpu: passed to each model when it loads")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
+    parser.add_argument("--pause-on-error", action="store_true",
+                        help="after an error, keep the window open until a key is pressed")
     args = parser.parse_args()
+    if not args.pause_on_error:
+        serve(args)
+        return
+    try:
+        serve(args)
+    except KeyboardInterrupt:  # Ctrl+C stops Inferra as usual
+        raise
+    except SystemExit as stop:  # uvicorn exits with code 1 when it cannot take the port
+        if stop.code not in (0, None):
+            pause_for_a_key()
+        raise
+    except BaseException:
+        traceback.print_exc()
+        pause_for_a_key()
+        raise SystemExit(1) from None
+
+
+def serve(args: argparse.Namespace) -> None:
+    """Prepare the data folder, build the app and serve it until it is stopped."""
+    import uvicorn
+
+    from inferra.server import create_app
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     log = logging.getLogger("inferra")

@@ -291,6 +291,78 @@ every object the same value is split into connected pieces, which needs the mode
 that touch then count as one. A picture listed with no objects is imported as marked with nothing on it,
 so everything a model finds there counts as wrong.
 
+## Open a project from Claude Code or another program
+
+**In Claude Code.** Inferra comes with a plugin for Claude Code. Install it once:
+
+```
+/plugin marketplace add ekmungi/inferra
+/plugin install inferra@inferra
+```
+
+Then say "open this project in Inferra", "open plates in Inferra" or "show plates in Inferra", or, for a
+research project, "export this project to Inferra". The plugin needs [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and the `inferra` command, which its setup offers to install the first time:
+
+```
+uv tool install --editable "C:/path/to/your/inferra/clone[models,onnx]"
+```
+
+or, without a clone, `uv tool install "inferra[models,onnx] @ git+https://github.com/ekmungi/inferra"`.
+
+Step by step, "open plates in Inferra":
+
+1. The plugin's helper reads Inferra's root folder from the key `INFERRA_DIR`, in the environment or in the
+   settings file `~/.env_claude`, or uses `~/.inferra` without it. Projects are in `<root>/data` and models
+   in `<root>/models`. The first time, setup offers to add the key, or to rename an older `INFERRA_DATA_DIR`
+   line to it, keeping a copy of the file as `~/.env_claude.inferra-backup`. It reads no other line of that
+   file.
+2. The helper runs `inferra open plates --data <root>/data --models <root>/models`.
+3. That command finds the project called plates, starts Inferra in a window of its own when it is not
+   running, and opens the project's page in a new browser tab.
+4. Claude says which project is shown, whether Inferra was started, and any warnings.
+
+"Export this project to Inferra" asks the exporter, the skill of another plugin that writes a research
+project's hand-over folder, to make that folder current, then runs `inferra project` on it. The key
+`INFERRA_EXPORTER_SKILL=<plugin>:<skill>` names the exporter; without it, the plugin uses the one skill of
+the session that says it writes Inferra hand-over folders. Section 7 of
+[docs/export-contract.md](docs/export-contract.md) describes the hand-over.
+
+**From another program, or a terminal.**
+
+```
+inferra open <what> [--data <folder>] [--models <folder>] [--port <port>] [--link-only]
+```
+
+`<what>` is a hand-over folder, a folder that holds hand-over folders (such as a research project's
+artifacts folder), a project's folder, or a project's id or name. The command finds the project (making or
+updating it from a hand-over folder first), starts Inferra when nothing answers on the port, waits until
+Inferra lists the project, and opens `http://127.0.0.1:<port>/?project=<id>` in a new browser tab.
+`--link-only` gives the address without opening a tab. On Windows the started Inferra gets a minimised
+window of its own and keeps running after the command ends; close that window to stop it. On macOS and
+Linux the command does not start Inferra, and answers with the command line that does.
+
+It answers with one line of JSON, for example `{"ok": true, "outcome": "opened", "project": "20261212a",
+"name": "Plaque study: plates", "link": "http://127.0.0.1:8800/?project=20261212a", "started": true,
+"update": "created", ...}`, and exits with 0, with 2 for an answer you can act on (such as a choice between
+projects, an export that is not complete, or another program on the port), or with 1. Section 8 of
+[docs/export-contract.md](docs/export-contract.md) lists every answer.
+
+The address works on its own too: `http://127.0.0.1:8800/?project=<id>` opens the page on that project. A
+running Inferra describes itself at `/api/version` with its `version`, its `data` folder and its process
+id, `pid`.
+
+**Checking a model as Inferra runs it.**
+
+```
+inferra model check <model folder> --pictures <folder> --out <file> [--device auto|cuda|cpu]
+```
+
+runs a model folder on every PNG picture of a folder, each picture whole, and writes what it finds to one
+JSON file. It exits with 2 when the model is at fault, and with 1 when the check could not run, such as a
+picture that cannot be read or a library that is not installed. Section 6 of the contract describes the
+file.
+
 ## Your models
 
 A model is a folder holding a `model.json` and a Python file, or, for a model exported to ONNX, a
@@ -416,7 +488,8 @@ uv run inferra --data D:/my-data --models D:/my-models --port 8801 --device cpu 
 ```
 
 `--data` and `--models` choose other folders than `~/.inferra/data` and `~/.inferra/models`, and
-`inferra project` takes the same `--data`. The port
+`inferra project` and `inferra open` take the same options. `--pause-on-error` keeps the window open after an
+error until a key is pressed; `inferra open` starts Inferra with it. The port
 can also be set with the `INFERRA_PORT` environment variable. Inferra answers only on this
 computer (127.0.0.1) and refuses requests from other sites.
 

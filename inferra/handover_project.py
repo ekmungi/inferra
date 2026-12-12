@@ -30,7 +30,8 @@ from inferra.handover_read import Handed, Model, Refusal
 from inferra.handover_record import Handover
 from inferra.objects import shape_of
 from inferra.project_file import Entries, Project, SetEntry, as_entry, new_code, read_project, write_project
-from inferra.project_list import IMAGES_FOLDER, data_folders, folder_key, known_codes, read_outside
+from inferra.project_list import (IMAGES_FOLDER, LIST_FILE, absent_unknown, data_folders, folder_key, known_codes,
+                                  read_known, read_outside, remembered_codes)
 from inferra.projects import ENTRIES_MAX, check_project_name, is_path
 from inferra.scoring import read_marks
 
@@ -78,17 +79,37 @@ def _reachable(folder: Path) -> bool:
         return False
 
 
+def _away(data_dir: Path, folder: Path) -> str:
+    """Why the command stops when the export's project is in an outside folder that cannot be reached."""
+    return (f"the project of this export is in {folder}, which cannot be reached now; connect its drive and run the "
+            f"command again. If that folder is gone for good, take it off Inferra's list by removing its path from "
+            f'"outside" in {Path(data_dir) / LIST_FILE}, keeping the file valid JSON')
+
+
+def away_warnings(data_dir: Path) -> tuple[str, ...]:
+    """A warning for each outside folder that cannot be reached and of which the list remembers nothing, for a run
+    that made a new project: it may have been made a second time."""
+    return tuple(f"the project folder {folder} on Inferra's list cannot be reached, and Inferra does not know which "
+                 "project it holds; if it holds this export's project, a second project was made now, and the "
+                 "command says so once the folder is back" for folder in absent_unknown(data_dir))
+
+
 def find_project(data_dir: Path, export_id: str) -> Project | None:
     """The project made from the export with export_id, among the data folder's projects and the outside ones
     Inferra remembers; None when there is none.
 
-    Raises Refusal when two projects come from the export, or when a project file still cannot be read, because it
-    might come from the export too and a second project for one export is harder to undo than a refusal.
+    Raises Refusal when two projects come from the export, when a project file still cannot be read, because it
+    might come from the export too and a second project for one export is harder to undo than a refusal, and when
+    the list remembers that a folder that cannot be reached now holds the export's project.
     """
-    seen, matches, unreadable = set(), [], []
+    seen, matches, unreadable, known = set(), [], [], read_known(data_dir)
     for folder in [*data_folders(data_dir), *read_outside(data_dir)]:
         key = folder_key(folder)
-        if key in seen or not _reachable(folder):
+        if key in seen:
+            continue
+        if not _reachable(folder):
+            if key in known and known[key].export_id == export_id:
+                raise Refusal(_away(data_dir, folder))
             continue
         seen.add(key)
         project = _read_settled(folder)
@@ -207,14 +228,15 @@ def create(data_dir: Path, handed: Handed, models: tuple[Model, ...], left_out: 
         if made is not None:
             shutil.rmtree(build, ignore_errors=True)
             raise Appeared(made)
-        code = new_code(day, known_codes([*data_folders(data_dir), *read_outside(data_dir)]))
+        code = new_code(day, known_codes([*data_folders(data_dir), *read_outside(data_dir)]) | remembered_codes(data_dir))
         final = data_dir / folder_name(handed.name, handed.export_id, (p.name for p in data_dir.iterdir()))
         write_project(Project(build, code, handed.name, internal=Entries(images=(f"{IMAGES_FOLDER}/",)),
                               external=Entries(images=images, annotations=(reference,)),
                               models=tuple(str(m.folder) for m in models),
                               handover=record(handed, images, reference.path, left_out)))
         os.rename(build, final)
-    return Outcome("created", read_project(final), tuple(m.id for m in models), warnings(left_out))
+    return Outcome("created", read_project(final), tuple(m.id for m in models),
+                   warnings(left_out) + away_warnings(data_dir))
 
 
 def _key(entry: str) -> str:
