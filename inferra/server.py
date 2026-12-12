@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import Literal
@@ -85,6 +86,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     """Build the app for a data folder (media, one folder per project) and a models folder (model folders)."""
     app = FastAPI(title="Inferra", version=__version__, default_response_class=Answer)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
+    data_folder = Path(data_dir).resolve()  # as /api/version names it
     library = Library(data_dir, models_dir, device)
     library.prepare()  # finish interrupted moves, move format 1 projects to format 2, adopt plain folders
     runs = RunManager()
@@ -272,7 +274,8 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
 
     @app.get("/api/version")
     def version() -> dict:
-        return {"version": __version__}
+        """The version, the data folder this copy uses and its process, so `inferra open` knows whom it reached."""
+        return {"version": __version__, "data": str(data_folder), "pid": os.getpid()}
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     threading.Thread(target=_prepare_thumbnails, args=(library,), daemon=True, name="thumbnails").start()

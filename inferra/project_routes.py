@@ -165,7 +165,10 @@ def project_routes(library, runs) -> APIRouter:
         return refused
 
     @router.get("/api/projects")
-    def projects() -> list[dict]:
+    def projects(fresh: bool = False) -> list[dict]:
+        """Every project; with fresh, from a new scan instead of one up to a few seconds old."""
+        if fresh:
+            library.forget_scan()
         return library.projects()
 
     @router.post("/api/choose")
