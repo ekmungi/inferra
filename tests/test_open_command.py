@@ -19,6 +19,7 @@ from conftest import snapshot
 from handover_kit import change_manifest, make_handover
 from inferra import open_command
 from inferra.file_lock import held_file
+from inferra.project_command import run as run_project
 from inferra.project_list import new_project_folder
 from inferra.server import create_app
 
@@ -129,8 +130,9 @@ def test_another_data_folder_than_the_running_one_opens_there_only_what_the_runn
     other = tmp_path / "other"
     new_project_folder(other, "Wells", "20261201c")
     handover = make_handover(tmp_path / "artifacts")
+    before = snapshot(other), snapshot(data)
     code, answer, _ = opening(tmp_path, handover, "--port", port, "--data", other)
-    assert (code, answer["outcome"]) == (2, "needs_restart") and not (other / ".projects.json").exists()
+    assert (code, answer["outcome"]) == (2, "needs_restart") and (snapshot(other), snapshot(data)) == before
     assert (answer["data"], answer["running_data"]) == (str(other.resolve()), str(data.resolve()))
     code, answer, opened = opening(tmp_path, "Colonies", "--port", port, "--data", other)
     assert (code, answer["outcome"], answer["data"], len(opened)) == (0, "opened", str(data.resolve()), 1)
@@ -152,9 +154,11 @@ def test_choices_unready_exports_refusals_and_unknown_names_answer_with_code_2(t
     assert (code, answer["outcome"], answer["folder"]) == (2, "export_not_ready", str(unready.resolve()))
     handover = make_handover(tmp_path / "artifacts")
     change_manifest(handover, lambda m: m.update(format=99))
+    before = snapshot(data)
     code, answer, _ = opening(tmp_path, handover, "--port", port)
     assert (code, answer["outcome"], answer["folder"]) == (2, "refused", str(handover.resolve()))
-    assert answer["reason"] and answer["ok"] is False
+    assert answer["ok"] is False and snapshot(data) == before
+    assert answer["reason"] == run_project([str(handover), "--data", str(data)])[1]["reason"]
     code, answer, _ = opening(tmp_path, "bees", "--port", port)
     assert (code, answer["outcome"], sorted(answer["names"])) == (2, "not_found", ["Colonies", "Plaques"])
     assert "running_data" not in answer
@@ -254,3 +258,105 @@ def test_wrong_arguments_fail_with_code_1(tmp_path, monkeypatch):
     monkeypatch.setenv("INFERRA_PORT", "not a port")
     code, answer, _ = opening(tmp_path, "Plaques")
     assert (code, answer["outcome"]) == (1, "failed") and "INFERRA_PORT" in answer["reason"]
+
+
+@contextmanager
+def trickling():
+    """A program that takes every connection, sends its headers, then one byte of its body every 0.2 seconds."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    stop = threading.Event()
+
+    def answer(connection):
+        with connection:
+            try:
+                connection.recv(4096)
+                connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 200\r\n\r\n")
+                for _ in range(200):
+                    if stop.is_set():
+                        return
+                    connection.sendall(b" ")
+                    time.sleep(0.2)
+            except OSError:
+                return
+
+    def serve():
+        while not stop.is_set():
+            try:
+                connection, _ = listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=answer, args=(connection,), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    try:
+        yield listener.getsockname()[1]
+    finally:
+        stop.set()
+        listener.close()
+
+
+def test_a_port_that_answers_too_slowly_counts_as_silent_and_then_busy(tmp_path):
+    with trickling() as port:
+        began = time.monotonic()
+        assert open_command.check_port(port).state == "silent"
+        assert time.monotonic() - began < open_command.BUSY_SECONDS + 2
+        code, answer, _ = opening(tmp_path, "Plaques", "--port", port, "--data", tmp_path / "data")
+    assert (code, answer["outcome"]) == (2, "port_busy")
+
+
+def test_the_wait_for_the_project_list_is_bounded_in_all(tmp_path):
+    with trickling() as port:
+        began = time.monotonic()
+        assert open_command.wait_listed(port, "20261201a") is False
+        assert time.monotonic() - began < open_command.LIST_SECONDS + 2
+
+
+def test_a_proxy_in_the_environment_is_not_used(tmp_path, running, monkeypatch):
+    port, _ = running
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    code, answer, _ = opening(tmp_path, "Colonies", "--port", port, "--link-only")
+    assert (code, answer["outcome"]) == (0, "ready")
+
+
+def test_two_requests_at_once_start_one_inferra(tmp_path, monkeypatch):
+    port, data, models = free_port(), tmp_path / "data", tmp_path / "models"
+    models.mkdir()
+    new_project_folder(data, "Plaques", "20261201a")
+    starts = []
+
+    class Started:
+        def poll(self):
+            return None
+
+    with serving_later() as later:
+        def start(command):
+            starts.append(command)
+            later(data, models, port)
+            return Started()
+
+        monkeypatch.setattr(open_command, "start", start)
+        monkeypatch.setattr(open_command, "LOCK_SECONDS", 60.0)
+        answers = []
+        both = [threading.Thread(target=lambda: answers.append(opening(tmp_path, "Plaques", "--port", port, "--data",
+                                                                         data, "--link-only")[:2])) for _ in range(2)]
+        for thread in both:
+            thread.start()
+        for thread in both:
+            thread.join(120)
+    assert len(starts) == 1
+    assert sorted((code, answer["outcome"], answer["started"]) for code, answer in answers) == [
+        (0, "ready", False), (0, "ready", True)]
+
+
+def test_a_name_that_only_the_other_data_folder_lists_twice_still_needs_a_restart(tmp_path, running):
+    port, _ = running
+    other = tmp_path / "other"
+    new_project_folder(other, "Wells A", "20261201c")
+    new_project_folder(other, "Wells B", "20261201d")
+    code, answer, _ = opening(tmp_path, "wells", "--port", port, "--data", other)
+    assert (code, answer["outcome"]) == (2, "needs_restart")

@@ -38,7 +38,8 @@ CONNECT_SECONDS = 5.0  # Windows reports a refused connection to this computer o
 ANSWER_SECONDS = 2.0  # for the whole answer once the connection is made
 BUSY_SECONDS = 10.0  # how long a port that takes the connection but does not answer is asked again
 START_SECONDS = 60.0  # how long a started Inferra may take to answer
-LIST_SECONDS = 15.0  # how long the running copy may take to list the project
+LIST_SECONDS = 15.0  # how long the running copy may take to list the project, in all
+ANSWER_BYTES = 4_000_000  # the most an answer may hold
 LOCK_SECONDS = 120.0  # how long a second command for the same port waits for the first
 POLL_SECONDS = 0.25
 SW_SHOWMINNOACTIVE = 7  # Windows: show the new window minimised, without taking the focus from the browser
@@ -57,16 +58,30 @@ class Running:
 
 
 def _get(port: int, path: str, answer_seconds: float) -> tuple[int, bytes]:
-    """GET path from 127.0.0.1:port directly, never through a proxy: the status and the body."""
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=CONNECT_SECONDS)
-    try:
-        connection.connect()
-        connection.sock.settimeout(answer_seconds)
-        connection.request("GET", path, headers={"Host": f"127.0.0.1:{port}", "Accept": "application/json"})
-        response = connection.getresponse()
-        return response.status, response.read(4_000_000)
-    finally:
-        connection.close()
+    """GET path from 127.0.0.1:port directly, never through a proxy: the status and the body. The whole answer
+    must arrive within answer_seconds of the connection, however the program sends it; TimeoutError otherwise."""
+    with socket.create_connection(("127.0.0.1", port), timeout=CONNECT_SECONDS) as connection:
+        deadline = time.monotonic() + answer_seconds
+        request = f"GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\n\r\n"
+        connection.settimeout(answer_seconds)
+        connection.sendall(request.encode("ascii"))
+        received = bytearray()
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(f"no whole answer within {answer_seconds} seconds")
+            connection.settimeout(left)
+            piece = connection.recv(65536)
+            if not piece:
+                break
+            received += piece
+            if len(received) > ANSWER_BYTES:
+                raise http.client.HTTPException("the answer is too long")
+    head, gap, body = bytes(received).partition(b"\r\n\r\n")
+    words = head.split(b"\r\n", 1)[0].split()
+    if not gap or len(words) < 2 or not words[0].startswith(b"HTTP/") or not words[1].isdigit():
+        raise http.client.HTTPException("not an HTTP answer")
+    return int(words[1]), body
 
 
 def probe(port: int) -> Running:
@@ -138,11 +153,11 @@ def wait_started(process: subprocess.Popen, port: int) -> Running | None:
 
 
 def wait_listed(port: int, project_id: str) -> bool:
-    """Whether the running copy lists the project, from a fresh scan, within LIST_SECONDS."""
+    """Whether the running copy lists the project, from a fresh scan, within LIST_SECONDS in all."""
     deadline = time.monotonic() + LIST_SECONDS
     while True:
         try:
-            status, body = _get(port, "/api/projects?fresh=1", LIST_SECONDS)
+            status, body = _get(port, "/api/projects?fresh=1", max(deadline - time.monotonic(), 0.01))
             projects = json.loads(body.decode("utf-8")) if status == 200 else []
             if any(isinstance(p, dict) and p.get("id") == project_id for p in projects):
                 return True
@@ -217,6 +232,8 @@ def _in_other_folder(what: str, data: Path, running_data: Path) -> tuple[str, ob
         try:
             find(what, _projects(data), data)
         except Stopped as here:
+            if here.outcome == "needs_choice":  # only the --data folder lists it, though more than once
+                raise _restart(data, running_data) from None
             if here.outcome != "not_found":
                 raise
             raise Stopped("not_found", f'Nothing matches "{what}" in {running_data}, which the running Inferra uses, '
