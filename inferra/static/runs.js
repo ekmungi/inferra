@@ -237,6 +237,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 async function startPage() {
+  // A link such as /?project=<id> chooses the project; the id is then taken out of the address, so a reload
+  // opens the last project as usual (static/link.js)
+  const asked = link.asked(location.search);
+  if (new URLSearchParams(location.search).has("project")) history.replaceState(null, "", link.tidied(location.href));
   const [projects, models] = await Promise.all([api("/api/projects"), api("/api/models")]);
   setModels(models);
   state.projects = projects;
@@ -244,9 +248,14 @@ async function startPage() {
   if (LAYOUTS.includes(saved)) setLayout(saved, true);
   panel.showProjects(projects, null);
   updateHint();
-  if (!projects.length) { showNoProject(); return; }
-  const last = localStorage.getItem(REMEMBER.project);
-  await openProject(projects.some((u) => u.id === last) ? last : projects[0].id);
+  const unknown = link.missing(projects, asked);
+  if (!projects.length) {
+    showNoProject();
+    if (unknown) setNotice(`${$("notice").textContent} ${unknown}`);
+    return;
+  }
+  await openProject(link.choose(projects, asked, localStorage.getItem(REMEMBER.project)));
+  if (unknown) setNotice(unknown); // said after the first file opens, because opening a file clears the notice
 }
 
 startPage().catch(fail);
