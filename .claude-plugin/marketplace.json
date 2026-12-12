@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "inferra",
+  "description": "The Claude Code plugin of Inferra, the local viewer for what image models find in pictures.",
+  "owner": {
+    "name": "Anant Vemuri",
+    "email": "ekmungi@users.noreply.github.com"
+  },
+  "plugins": [
+    {
+      "name": "inferra",
+      "source": "./plugins/inferra",
+      "description": "Open a project in Inferra, and bring a research project's export into Inferra, from Claude Code.",
+      "version": "0.5.0",
+      "homepage": "https://github.com/ekmungi/inferra"
+    }
+  ]
+}
