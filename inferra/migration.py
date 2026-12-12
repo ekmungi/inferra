@@ -23,7 +23,8 @@ from inferra.move_plan import JOURNAL
 from inferra.move_v1 import move_project
 from inferra.plugins import ModelSpec
 from inferra.project_file import new_code, project_files
-from inferra.project_list import LIST_FILE, adopt_folder, data_folders, has_list, known_codes, read_outside, write_outside
+from inferra.project_list import (LIST_FILE, adopt_folder, data_folders, has_list, known_codes, known_out_of_date,
+                                  read_outside, remembered_codes, write_outside)
 from inferra.projects import LAYOUT_FILE, PROJECT_FILE, Project, check_project_name, clean_layout, folders_in, project_name
 from inferra.projects import write_project as write_v1
 from inferra.sources import read_sources
@@ -134,7 +135,7 @@ def _move_all(data_dir: Path, folders: list[Path], day: date, taken: frozenset[s
     if not todo:
         return failures, taken
     with held(data_dir, DATA_FOLDER):
-        taken = taken | known_codes(data_folders(data_dir))  # a project the project command has just made
+        taken = taken | known_codes(data_folders(data_dir)) | remembered_codes(data_dir)  # a project the project command has just made
         for folder in todo:
             try:
                 code = new_code(day, taken)
@@ -156,7 +157,7 @@ def _adopt_plain(data_dir: Path, day: date, taken: frozenset[str], failures: dic
     if not todo:
         return failures
     with held(data_dir, DATA_FOLDER):
-        taken = taken | known_codes(data_folders(data_dir))
+        taken = taken | known_codes(data_folders(data_dir)) | remembered_codes(data_dir)
         for folder in todo:
             try:
                 code = new_code(day, taken)
@@ -210,8 +211,8 @@ def prepare_projects(data_dir: Path, specs: list[ModelSpec], day: date) -> dict[
         if gathered:
             log.info("gathered Inferra 0.1's projects into project.json: %s", ", ".join(gathered))
     own = data_folders(data_dir)
-    failures, taken = _move_all(data_dir, own, day, frozenset(known_codes([*own, *outside])), failures)
+    failures, taken = _move_all(data_dir, own, day, frozenset(known_codes([*own, *outside]) | remembered_codes(data_dir)), failures)
     failures = _adopt_plain(data_dir, day, taken, failures)
-    if _list_needs_writing(data_dir):
+    if _list_needs_writing(data_dir) or known_out_of_date(data_dir):  # the second: a list Inferra 0.4 wrote
         write_outside(data_dir, read_outside(data_dir))
     return _left_outside(outside, failures)

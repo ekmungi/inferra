@@ -24,7 +24,7 @@ from inferra.project_checks import model_problems
 from inferra.project_file import (Project, as_entry, code_of, fallback_id, internal_path, new_code, project_files,
                                   with_entries, write_project)
 from inferra.project_list import (Listed, adopt_folder, data_folders, folder_key, is_inside, known_codes,
-                                  new_project_folder, read_outside, write_outside)
+                                  new_project_folder, read_outside, remembered_codes, write_outside)
 from inferra.project_media import list_media
 from inferra.projects import ENTRIES_MAX, PROJECT_FILE, is_path
 from inferra.sources import Added, refusal
@@ -93,7 +93,7 @@ def _taken(library, listed: list[Listed]) -> frozenset[str]:
     """Every code a known project uses: those listed, and those in the names of the project files on disk now,
     readable or not, which include a project another program has just made."""
     folders = [*data_folders(library.data_dir), *read_outside(library.data_dir)]
-    return frozenset({x.project.id for x in listed} | known_codes(folders))
+    return frozenset({x.project.id for x in listed} | known_codes(folders) | remembered_codes(library.data_dir))
 
 
 def _giving_codes(library):

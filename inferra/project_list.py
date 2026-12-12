@@ -74,28 +74,118 @@ def _once(data_dir: Path, folders: Iterable[Path]) -> list[Path]:
     return list(kept.values())
 
 
-def read_outside(data_dir: Path) -> list[Path]:
-    """The project folders outside the data folder that Inferra knows; an unreadable list reads as []."""
+@dataclass(frozen=True)
+class Known:
+    """What the list remembers of an outside project, so a folder on a drive that is away is still known: its
+    code, and the id of the export it was made from, or None."""
+
+    code: str
+    export_id: str | None
+
+
+def _read_list(data_dir: Path) -> dict:
+    """The list file as stored, {} when it is missing; an unreadable list reads as {} with a warning."""
     path = Path(data_dir) / LIST_FILE
     if not path.is_file():
-        return []
+        return {}
     try:
         raw = read_json(path)
+        if not isinstance(raw, dict):
+            raise ValueError("the list is not a JSON object")
         entries = raw["outside"] if "outside" in raw else raw.get("open", [])  # "open" is what format 1 wrote
         if not isinstance(entries, list):
             raise ValueError("the list of folders is not a list")
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:
         log.warning("cannot read %s, so only the projects in the data folder are listed: %s", path, error)
-        return []
+        return {}
+    return {"outside": entries, "known": raw.get("known")}
+
+
+def read_outside(data_dir: Path) -> list[Path]:
+    """The project folders outside the data folder that Inferra knows; an unreadable list reads as []."""
+    entries = _read_list(data_dir).get("outside", [])
     return _once(data_dir, (Path(p.strip()) for p in entries if isinstance(p, str) and p.strip()))
 
 
+def _known_entry(value: object) -> Known | None:
+    """A stored entry as Known, or None when it is not one."""
+    if not isinstance(value, dict):
+        return None
+    code, export_id = value.get("code"), value.get("export_id")
+    if not isinstance(code, str) or not code or not (export_id is None or isinstance(export_id, str)):
+        return None
+    return Known(code, export_id)
+
+
+def read_known(data_dir: Path) -> dict[str, Known]:
+    """What the list remembers of each outside folder, by folder_key; an entry whose folder is not on the list,
+    or that is not valid, is left out."""
+    stored = _read_list(data_dir).get("known")
+    if not isinstance(stored, dict):
+        return {}
+    listed = {folder_key(folder) for folder in read_outside(data_dir)}
+    found = {}
+    for path, value in stored.items():
+        entry = _known_entry(value)
+        if entry is not None and isinstance(path, str) and path.strip() and folder_key(Path(path.strip())) in listed:
+            found[folder_key(Path(path.strip()))] = entry
+    return found
+
+
+def remembered_codes(data_dir: Path) -> set[str]:
+    """The codes of the outside projects the list remembers, also of folders that cannot be reached now."""
+    return {entry.code for entry in read_known(data_dir).values()}
+
+
+def _entry_of(folder: Path) -> Known | None:
+    """What a reachable outside folder's project file says: its code and its export; None when it has no
+    readable project file."""
+    try:
+        project = read_project(folder)
+    except (OSError, ValueError):
+        return None
+    if project.error:
+        return None
+    return Known(project.id, project.handover.export_id if project.handover is not None else None)
+
+
+def _entries(data_dir: Path, folders: list[Path]) -> dict[str, Known]:
+    """The entries to store for the outside folders: from each project file that can be read now, and otherwise
+    the entry stored before, so a folder on a drive that is away keeps what Inferra knew of it."""
+    before = read_known(data_dir)
+    found = {}
+    for folder in folders:
+        entry = (_entry_of(folder) if _reachable(folder) else None) or before.get(folder_key(folder))
+        if entry is not None:
+            found[str(folder)] = entry
+    return found
+
+
 def write_outside(data_dir: Path, folders: Iterable[Path]) -> None:
-    """Store the outside project folders, each once, as full paths; folders in the data folder are left out."""
+    """Store the outside project folders, each once, as full paths, with what is known of each project
+    (read_known); folders in the data folder are left out. Inferra 0.4 reads such a list as before."""
     target = Path(data_dir) / LIST_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
-    paths = [str(p) for p in _once(data_dir, folders)]
-    write_text_safely(target, json.dumps({"outside": paths}, indent=2))  # a reader never sees half a file
+    paths = _once(data_dir, folders)
+    known = {path: {"code": entry.code, "export_id": entry.export_id} for path, entry in _entries(data_dir, paths).items()}
+    text = json.dumps({"outside": [str(p) for p in paths], "known": known}, indent=2)
+    write_text_safely(target, text)  # a reader never sees half a file
+
+
+def known_out_of_date(data_dir: Path) -> bool:
+    """Whether a reachable outside folder's stored entry is missing or differs from its project file now."""
+    before = read_known(data_dir)
+    for folder in read_outside(data_dir):
+        entry = _entry_of(folder) if _reachable(folder) else None
+        if entry is not None and before.get(folder_key(folder)) != entry:
+            return True
+    return False
+
+
+def absent_unknown(data_dir: Path) -> list[Path]:
+    """The outside folders that cannot be reached now and of which the list remembers nothing."""
+    known = read_known(data_dir)
+    return [folder for folder in read_outside(data_dir) if not _reachable(folder) and folder_key(folder) not in known]
 
 
 def data_folders(data_dir: Path) -> list[Path]:

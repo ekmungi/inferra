@@ -18,7 +18,7 @@ import numpy as np
 from inferra.annotation_sets import DEFAULT_LABEL, SETS_FOLDER
 from inferra.annotations import write_marks
 from inferra.project_file import Entries, Project, SetEntry, code_of, new_code, project_files, write_project
-from inferra.project_list import IMAGES_FOLDER, known_codes, read_outside
+from inferra.project_list import IMAGES_FOLDER, known_codes, read_outside, remembered_codes
 
 PICTURE = "spots.png"
 VIDEO = "moving-spots.mp4"
@@ -105,7 +105,7 @@ def _demo_code(folder: Path, day: date | None) -> str:
         return held[0]
     parent = folder.parent
     known = [p for p in parent.iterdir() if p.is_dir()] + read_outside(parent)
-    return new_code(day or date.today(), known_codes(known))
+    return new_code(day or date.today(), known_codes(known) | remembered_codes(parent))
 
 
 def make_demo(folder: Path, code: str | None = None, day: date | None = None) -> list[Path]:

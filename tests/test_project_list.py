@@ -19,7 +19,7 @@ def test_the_list_holds_outside_folders_and_reads_the_old_open_list(tmp_path):
     assert has_list(data) and LIST_FILE == ".projects.json"
     assert read_outside(data) == [far.resolve()]
     write_outside(data, [far])
-    assert json.loads((data / ".projects.json").read_text(encoding="utf-8")) == {"outside": [str(far.resolve())]}
+    assert json.loads((data / ".projects.json").read_text(encoding="utf-8")) == {"outside": [str(far.resolve())], "known": {}}
     assert read_outside(data) == [far.resolve()]
 
 
