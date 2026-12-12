@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import AfterValidator, BaseModel, Field
 
 from inferra import sources
-from inferra.annotation_sets import DEFAULT_LABEL, LABEL_MAX, check_label
+from inferra.annotation_sets import DEFAULT_LABEL, LABEL_MAX, check_label, check_not_outside
 from inferra.annotations import AnnotationError
 from inferra.importing import chosen_media, read_all, summary, write_all
 from inferra.media import kind_of
@@ -181,6 +181,14 @@ def project_routes(library, runs) -> APIRouter:
             return {"choice": None, "items": [], "cancelled": True}
         return {"choice": choices.keep(paths), "items": describe(request.kind, paths), "cancelled": False}
 
+    def refuse_outside_label(project_id: str, label: str) -> None:
+        """HTTPException 400 when an import's label is the label of a set the project lists outside its folder;
+        404 for an unknown project."""
+        try:
+            check_not_outside(library.project(project_id), label)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
     def write_marks(project_id: str, request) -> dict:
         """Write the annotations the window previewed into the set it names, after the project's files were added."""
         done = {"written": 0, "skipped": 0}
@@ -199,6 +207,8 @@ def project_routes(library, runs) -> APIRouter:
         """Read the chosen annotations against the pictures, keep the result, and summarise it for the window,
         counting the pictures that have annotations in the named set already.
         A plain def, so the server's thread pool runs it: large masks take seconds to read."""
+        if request.project:
+            refuse_outside_label(request.project, request.set_label)
         media = list(library.media(request.project).values()) if request.project else []
         media += chosen_media(choices.paths(request.files))
         try:
@@ -225,6 +235,8 @@ def project_routes(library, runs) -> APIRouter:
 
     @router.post("/api/projects/settings")
     def save_settings(request: SettingsRequest) -> dict:
+        if request.imports:  # before anything is saved, because the import is written last
+            refuse_outside_label(request.project, request.set_label)
         try:
             library.save_settings(request.project, request.name, request.note, request.mpp, request.models,
                                   request.shown_models)
