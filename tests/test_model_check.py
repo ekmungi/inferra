@@ -148,3 +148,24 @@ def test_the_command_is_inferra_model_check_and_says_its_reason_on_the_error_str
                            str(pictures), "--out", str(out)], capture_output=True, text=True, timeout=120)
     assert done.returncode == 2 and done.stdout == "" and "model.json" in done.stderr.strip().splitlines()[-1]
     assert not out.exists()
+
+
+def test_wrong_arguments_still_remove_an_output_file_from_an_earlier_run(tmp_path, pictures):
+    out = tmp_path / "check.json"
+    out.write_text("left by an earlier run", encoding="utf-8")
+    assert check(tmp_path / "model", pictures, out, "--device", "gpu")[0] == 1
+    assert not out.exists()
+    out.write_text("left by an earlier run", encoding="utf-8")
+    assert run([str(tmp_path / "model"), f"--out={out}"])[0] == 1
+    assert not out.exists()
+
+
+def test_no_compiled_copy_is_written_even_by_an_import_while_the_model_runs(tmp_path, pictures, monkeypatch):
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    late = "class Detector:\n    def detect(self, image):\n        import helper_beside\n        return helper_beside.FOUND\n"
+    model = write_model(tmp_path / "late", {"adapter": "detector.py:Detector", "classes": ["plaque"]}, late)
+    (model / "helper_beside.py").write_text("FOUND = []\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(model))
+    monkeypatch.delitem(sys.modules, "helper_beside", raising=False)
+    assert check(model, pictures, tmp_path / "check.json") == (0, "")
+    assert not (model / "__pycache__").exists() and sys.dont_write_bytecode is False

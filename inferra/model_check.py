@@ -38,12 +38,24 @@ class Stop(Exception):
 
 def _parser() -> Arguments:
     """The command's arguments: the model folder, the pictures folder, the output file and the device."""
-    parser = Arguments(prog="inferra model check", description="Check a model folder as Inferra would run it.")
+    parser = Arguments(prog="inferra model check", description="Check a model folder as Inferra would run it.",
+                       allow_abbrev=False)
     parser.add_argument("folder", type=Path, help="the model folder, holding model.json")
     parser.add_argument("--pictures", type=Path, required=True, help="a folder of PNG pictures, each run whole")
     parser.add_argument("--out", type=Path, required=True, help="the output file the objects found are written to")
     parser.add_argument("--device", choices=DEVICES, default="auto", help="auto, cuda or cpu, as when Inferra starts")
     return parser
+
+
+def _out_in(argv: list[str]) -> Path | None:
+    """The output file the arguments name, found before they are checked, so that an earlier run's file is removed
+    even when the arguments are wrong."""
+    for index, word in enumerate(argv):
+        if word == "--out" and index + 1 < len(argv):
+            return Path(argv[index + 1])
+        if word.startswith("--out="):
+            return Path(word[len("--out="):])
+    return None
 
 
 def _clear(out: Path) -> None:
@@ -94,17 +106,13 @@ def _spec(folder: Path) -> ModelSpec:
 
 
 def _load(spec: ModelSpec, device: str):
-    """The loaded model, without writing a compiled copy of its Python file into its folder. Raises Stop."""
+    """The loaded model. Raises Stop."""
     from inferra.__main__ import pick_device
 
-    writes = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
     try:
         return load_detector(spec, pick_device(device))
     except Exception as error:
         raise _computer_fault(error) or Stop(REFUSED, f"the model failed while it loaded: {error}") from None
-    finally:
-        sys.dont_write_bytecode = writes
 
 
 def _opened(path: Path):
@@ -136,8 +144,6 @@ def _run_whole(source, detector, spec: ModelSpec, name: str) -> dict:
 
 def _checked(args) -> dict:
     """The output of the check, every picture run. Raises Stop."""
-    out = Path(args.out)
-    _clear(out)
     pictures = _pictures(Path(args.pictures))
     spec = _spec(Path(args.folder))
     detector = _load(spec, args.device)
@@ -155,7 +161,24 @@ def _checked(args) -> dict:
 
 
 def run(argv: list[str]) -> tuple[int, str]:
-    """Run the check on its arguments and return the exit code and the reason ("" on success)."""
+    """Run the check on its arguments and return the exit code and the reason ("" on success). No compiled copy of
+    a model's Python file is written while it runs, so the model folder stays as it was."""
+    writes = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        return _run(argv)
+    finally:
+        sys.dont_write_bytecode = writes
+
+
+def _run(argv: list[str]) -> tuple[int, str]:
+    """run, with compiled copies already switched off."""
+    out = _out_in(argv)
+    try:
+        if out is not None:
+            _clear(out)
+    except Stop as stop:
+        return stop.code, str(stop)
     try:
         args = _parser().parse_args(argv)
     except WrongArguments as error:
