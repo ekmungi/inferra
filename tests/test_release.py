@@ -4,6 +4,7 @@ the project command accepts, and public files that name no private tool and no i
 import hashlib
 import json
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -39,21 +40,39 @@ def test_the_four_places_that_state_the_version_agree():
 
 
 def _words(text: str) -> set[str]:
-    """Every word of the text in lower case, and each part of a word joined by hyphens, underscores or colons."""
+    """Every word of the text in lower case, and each part of a word joined by hyphens or underscores."""
     words = set(re.findall(r"[a-z0-9][a-z0-9_-]*", text.lower()))
     return words | {part for word in words for part in re.split(r"[-_]", word) if part}
 
 
-def test_the_public_files_name_no_internal_record_and_no_private_tool():
-    for path in PUBLIC:
-        text = path.read_text(encoding="utf-8")
+def _named(text: str, checksums: frozenset[str]) -> set[str]:
+    """The words of the text whose checksums are listed."""
+    return {word for word in _words(text) if hashlib.sha256(word.encode("utf-8")).hexdigest() in checksums}
+
+
+def _tracked() -> list[Path]:
+    """Every text file git tracks in the repository, or the public files when git cannot say."""
+    try:
+        listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return PUBLIC
+    return [ROOT / line for line in listed.splitlines() if line and (ROOT / line).is_file()] or PUBLIC
+
+
+def test_no_file_of_the_repository_names_an_internal_record_or_a_private_tool():
+    for path in _tracked():
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:  # a picture or another binary file
+            continue
         assert not RECORD.search(text), (path, RECORD.search(text))
-        named = {w for w in _words(text) if hashlib.sha256(w.encode("utf-8")).hexdigest() in PRIVATE}
-        assert not named, path
+        assert not _named(text, PRIVATE), path
 
 
-def test_the_private_name_check_finds_a_name_it_holds():
-    assert hashlib.sha256(b"lineage").hexdigest() in PRIVATE and "lineage" in _words("a Lineage-dashboard link")
+def test_the_name_check_finds_a_listed_word_inside_a_joined_word():
+    listed = frozenset({hashlib.sha256(b"zebra").hexdigest()})
+    assert _named("a Zebra-crossing and a zebra_stripe", listed) == {"zebra"}
+    assert not _named("zebras", listed)
 
 
 def _worked_example() -> dict:

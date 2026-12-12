@@ -18,8 +18,9 @@
   nothing else, not even a compiled copy of the model's Python file.
 - **A Claude Code plugin.** `/plugin marketplace add ekmungi/inferra`, then `/plugin install
   inferra@inferra`. "Open this project in Inferra" and "export this project to Inferra" then work from
-  Claude Code. Its setup reads and writes only the `INFERRA_DIR` line of `~/.env_claude`, on your yes, and
-  offers to install the `inferra` command with uv.
+  Claude Code. Its setup reads only three lines of `~/.env_claude`: `INFERRA_DIR`, the older
+  `INFERRA_DATA_DIR` and `INFERRA_EXPORTER_SKILL`. On your yes it adds the `INFERRA_DIR` line or renames the
+  older line to it, keeping a backup of the file, and offers to install the `inferra` command with uv.
 - **`--pause-on-error`** keeps Inferra's window open after an error until a key is pressed, so the reason can
   be read.
 - **Fixed: an import could make a second set with the label of a set outside the project.** In a project made
