@@ -37,12 +37,14 @@ def output_maps() -> np.ndarray:
 
 @pytest.mark.parametrize("ratio", list(EXPECTED))
 def test_the_decoders_give_the_same_centres_classes_scores_and_boxes_as_before(ratio):
+    pytest.importorskip("scipy")  # the area decoder needs it, and it comes only with the onnx extra
     found = decode_maps(output_maps(), DECODERS, *ratio)
     assert [{key: o[key] for key in FIELDS if key in o} for o in found] == EXPECTED[ratio]
     assert all(set(o) <= {*FIELDS, "outline"} for o in found)
 
 
 def test_mask_pieces_carry_their_traced_outline_and_peaks_carry_none():
+    pytest.importorskip("scipy")  # DECODERS holds the area decoder
     found = decode_maps(output_maps(), DECODERS, 1.0, 1.0)
     for o in found:
         if o["cls"] in ("c", "d"):
