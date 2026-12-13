@@ -237,9 +237,9 @@ document.addEventListener("keydown", (e) => {
 });
 
 async function startPage() {
-  // A link such as /?project=<id> chooses the project; the id is then taken out of the address, so a reload
-  // opens the last project as usual (static/link.js)
-  const asked = link.asked(location.search);
+  // A link such as /?project=<id>&answers=<model id> chooses the project and the run whose stored answers show
+  // first; both are then taken out of the address, so a reload opens the last project as usual (static/link.js)
+  const asked = link.asked(location.search), askedAnswers = link.askedAnswers(location.search);
   if (new URLSearchParams(location.search).has("project")) history.replaceState(null, "", link.tidied(location.href));
   const [projects, models] = await Promise.all([api("/api/projects"), api("/api/models")]);
   setModels(models);
@@ -254,8 +254,12 @@ async function startPage() {
     if (unknown) setNotice(`${$("notice").textContent} ${unknown}`);
     return;
   }
-  await openProject(link.choose(projects, asked, localStorage.getItem(REMEMBER.project)));
-  if (unknown) setNotice(unknown); // said after the first file opens, because opening a file clears the notice
+  const chosen = link.choose(projects, asked, localStorage.getItem(REMEMBER.project));
+  const stored = (projects.find((p) => p.id === chosen) || {}).answers;
+  const found = unknown ? null : link.answersFor(stored, askedAnswers);
+  await openProject(chosen, found && found.id);
+  const missing = unknown || link.missingAnswers(stored, askedAnswers);
+  if (missing) setNotice(missing); // said after the first file opens, because opening a file clears the notice
 }
 
 startPage().catch(fail);

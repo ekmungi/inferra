@@ -1,4 +1,14 @@
 # Changelog
+## 0.9.0 (2026-12-14)
+
+- **Open a project on the answers of one run.** Another program, such as a dashboard of experiments, can send a
+  reader to what one run answered: `inferra open <what> --answers <model id>`, or the address
+  `/?project=<id>&answers=<model id>`. The page shows two panes, the human annotations and that run's stored
+  answers, whatever number of panes was chosen before. Until now the page opened on a project's first runs, and
+  the reader had to find the run in a pane's list.
+- **A run the project does not hold is refused**, with the runs it does hold (outcome `no_answers`), and a
+  running Inferra before 0.9 is named (outcome `old_inferra`), because its page would show other runs.
+
 ## 0.8.0 (2026-12-13)
 
 - **Areas, a class for each pixel.** A project may hold areas such as tumour and stroma: an 8-bit grey picture
