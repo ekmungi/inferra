@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from inferra.overlap import SHARE, has_shape, iou, pair_by_overlap, score_overlap
+from inferra import overlap
+from inferra.overlap import SHARE, TooMany, has_shape, iou, pair_by_overlap, score_overlap
 from inferra.scoring import score, scored
 
 
@@ -97,4 +98,34 @@ def test_a_run_is_scored_both_ways_and_the_distance_scores_stay_as_they_were():
     assert result["overlap"]["rows"][-1]["paired"] == 1
     assert result["overlap"]["mark_paired"] == [False, True] and result["overlap"]["paired"] == [False, True]
     points = {"id": "s2", "marks": [{"x": 5, "y": 5, "cls": "cell"}], "distance": 10.0, "labels": {}}
-    assert scored({"objects": found, "region": [0, 0, 200, 200]}, [points], ["cell"])["scores"]["s2"]["overlap"] is None
+    without = scored({"objects": found, "region": [0, 0, 200, 200]}, [points], ["cell"])["scores"]["s2"]
+    assert without["overlap"] is None and without["no_overlap"] == "shapes" and result["no_overlap"] == ""
+
+
+def test_a_pair_whose_rectangles_share_too_little_is_never_filled(monkeypatch):
+    """Two long thin outlines that cross share a small square: their rectangles rule the pair out, so the costly
+    filling is not done; a pair that could reach one half is still filled."""
+    filled = []
+    monkeypatch.setattr(overlap, "_filled", lambda *args: filled.append(1) or overlap.np.zeros((2, 2), dtype=bool))
+    across, down = outlined(0, 40, 100, 60), outlined(40, 0, 60, 100)
+    assert pair_by_overlap([across], [down], SHARE, False)[0] == [False] and filled == []
+    pair_by_overlap([across], [outlined(0, 40, 100, 61)], SHARE, False)
+    assert len(filled) == 2
+
+
+def test_shapes_stacked_on_one_place_are_not_compared_by_overlap_and_the_result_says_why(monkeypatch):
+    monkeypatch.setattr(overlap, "FILLED_MAX", 50)
+    stack = [outlined(0, 0, 10, 10) for _ in range(8)]  # 64 pairs to fill, above the limit set here
+    with pytest.raises(TooMany):
+        score_overlap(stack, stack, ["cell"])
+    document = {"id": "s1", "marks": stack, "distance": 10.0, "labels": {}}
+    result = scored({"objects": stack, "region": [0, 0, 20, 20]}, [document], ["cell"])["scores"]["s1"]
+    assert result["overlap"] is None and result["no_overlap"] == "many" and result["rows"][-1]["paired"] == 8
+
+
+@pytest.mark.parametrize("limit", ["SHAPES_MAX", "TOUCHING_MAX"])
+def test_too_many_shapes_or_touching_pairs_stop_the_comparison(monkeypatch, limit):
+    monkeypatch.setattr(overlap, limit, 5)
+    boxes = [box(0, 0, 10, 10) for _ in range(3)]
+    with pytest.raises(TooMany):
+        pair_by_overlap(boxes, boxes, SHARE, False)

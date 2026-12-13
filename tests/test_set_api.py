@@ -72,7 +72,7 @@ def test_a_run_is_scored_against_every_set_of_the_picture(two_sets):
     assert {r["name"]: r for r in first["rows"]}["all"]["marked"] == 160
     assert {r["name"]: r for r in second["rows"]}["all"]["marked"] == 80
     for compared in (first, second):
-        assert set(compared) == {"rows", "by_class", "distance", "in_region", "mark_paired", "paired", "overlap"}
+        assert set(compared) == {"rows", "by_class", "distance", "in_region", "mark_paired", "paired", "overlap", "no_overlap"}
         assert len(compared["paired"]) == len(result["objects"]) and len(compared["mark_paired"]) == len(compared["in_region"])
     assert first["in_region"] == list(range(160)) and second["distance"] == 12
     assert sum(second["paired"]) == sum(second["mark_paired"]) <= 80

@@ -99,7 +99,7 @@ test("a result is scored against the chosen set", () => {
   };
   const scored = humanSets.scoreFor(result, a);
   assert.deepEqual(scored.score, { rows: result.scores[a.id].rows, by_class: false, distance: 10, rule: "distance", share: null,
-    noOverlap: false });
+    noOverlap: "" });
   assert.deepEqual(scored.objects.map((o) => o.paired), [true, false]);
   assert.deepEqual(scored.marks.map((m) => [m.x, m.paired]), [[50, true], [90, false]]);
   assert.equal(scored.marks[0].outline, a.marks[1].outline);
@@ -132,12 +132,15 @@ test("a result is compared by overlap when that is asked for and was computed, e
     rows: [{ name: "all", paired: 2 }], by_class: false, distance: 10, in_region: [0, 1], mark_paired: [true, true], paired: [true, true],
     overlap: { rows: [{ name: "all", paired: 1, overlap: 0.8, pq: 0.4 }], by_class: false, share: 0.5, mark_paired: [true, false], paired: [false, true] } } } };
   const byDistance = humanSets.scoreFor(result, set);
-  assert.deepEqual([byDistance.score.rule, byDistance.score.share, byDistance.score.noOverlap], ["distance", null, false]);
+  assert.deepEqual([byDistance.score.rule, byDistance.score.share, byDistance.score.noOverlap], ["distance", null, ""]);
   assert.deepEqual(byDistance.objects.map((o) => o.paired), [true, true]);
   const byOverlap = humanSets.scoreFor(result, set, true);
   assert.deepEqual([byOverlap.score.rule, byOverlap.score.share, byOverlap.score.rows[0].paired], ["overlap", 0.5, 1]);
   assert.deepEqual([byOverlap.objects.map((o) => o.paired), byOverlap.marks.map((m) => m.paired)], [[false, true], [true, false]]);
   const points = { ...result, scores: { s1: { ...result.scores.s1, overlap: null } } };
   const fallen = humanSets.scoreFor(points, set, true);
-  assert.deepEqual([fallen.score.rule, fallen.score.noOverlap, fallen.score.rows[0].paired], ["distance", true, 2]);
+  assert.deepEqual([fallen.score.rule, fallen.score.noOverlap, fallen.score.rows[0].paired], ["distance", "shapes", 2]);
+  const crowded = { ...result, scores: { s1: { ...result.scores.s1, overlap: null, no_overlap: "many" } } };
+  assert.equal(humanSets.scoreFor(crowded, set, true).score.noOverlap, "many");
+  assert.equal(humanSets.scoreFor(crowded, set, false).score.noOverlap, "");
 });

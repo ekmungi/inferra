@@ -81,7 +81,8 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   pairs' overlaps over the pairs plus half of the missed annotations and half of the extra finds. Every run is
   compared both ways, so the box switches without running again. It needs an outline or a box on every find
   and every annotation in the region; where one has neither, the pairs are made by distance and the card says
-  so. Scores by distance are what they always were.
+  so. The same holds for more than 50,000 shapes at once, or for very many shapes lying on each other, which
+  would take too long to compare; draw a smaller region then. Scores by distance are what they always were.
 - **Stored objects**: stored answers may also hold the objects a model's run found. A pane that shows them
   draws them and compares them with the human annotations as it does for a model it runs, always on the whole
   picture.

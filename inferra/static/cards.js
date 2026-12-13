@@ -80,13 +80,19 @@ function resultCard(pane, result, scored, set, more = []) {
     : `within ${number(score.distance)} pixels`;
   const rule = `A find pairs with a human annotation ${how}`
     + (score.by_class ? ", when both are the same class." : ", whatever its class.")
-    + (score.noOverlap ? " Paired by distance, because a find or an annotation here has no outline and no box to overlap." : "")
+    + (NO_OVERLAP[score.noOverlap] || "")
     + (result.stored ? " Stored answers are compared on the whole picture." : "") + named;
   fillCard(pane, all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
     extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
     [...labelParts, scoreTable(score.rows, colors, pane.hidden, toggle, score.rule === "overlap"), make("p", "muted small", rule),
       make("p", "note small", set.note), make("p", "muted small", model.description || ""), ...modelNotes(model), ...more]);
 }
+
+// Why finds and annotations were paired by distance although pairing by overlap was asked for
+const NO_OVERLAP = {
+  shapes: " Paired by distance, because a find or an annotation here has no outline and no box to overlap.",
+  many: " Paired by distance, because there are too many shapes here, or too many lying on each other, to compare by overlap. Draw a smaller region.",
+};
 
 /** How many objects a result holds and how long the run took; stored answers were not run. */
 function foundText(result) {

@@ -6,6 +6,10 @@ around the two shapes, so a small shape is drawn as finely as a large one, and t
 hundredths. A found object pairs with a mark when the two overlap by at least SHARE, one object to one mark, the
 largest overlaps first; pairing goes by class under the rule that pairing by distance uses (inferra.scoring).
 
+The work is bounded, because a marks file may hold 200,000 marks and every pair of touching shapes costs a
+filling: a pair whose rectangles share too little to reach SHARE is dropped before anything is filled, and above
+SHAPES_MAX shapes, TOUCHING_MAX touching pairs or FILLED_MAX pairs to fill, no comparison is made (TooMany).
+
 Beside precision, recall and F1, a class gets the mean overlap of its pairs and its panoptic quality: the sum of
 the pairs' overlaps divided by the pairs plus half of the marks and half of the objects left unpaired.
 """
@@ -22,9 +26,16 @@ import numpy as np
 SHARE = 0.5  # the overlap from which an object and a mark pair, the usual limit for outlined objects
 GRID = 128  # cells along the longer side of the grid two outlines are filled into
 CELLS_MAX = 64  # grid cells one shape may be listed in while candidates are sought; a larger shape meets every other
+SHAPES_MAX = 50_000  # marks and objects of one comparison; listing more in the grid alone takes seconds
+TOUCHING_MAX = 500_000  # pairs whose rectangles touch that one comparison looks at
+FILLED_MAX = 30_000  # pairs one comparison fills into the grid, a few seconds of work at most
 ALL = "all"  # the row that ignores class, as in inferra.scoring
 
 Bounds = tuple[float, float, float, float]
+
+
+class TooMany(Exception):
+    """The comparison by overlap would take too long: too many shapes, or too many of them lie on each other."""
 
 
 def has_shape(item: Mapping) -> bool:
@@ -61,6 +72,23 @@ def _box_iou(a: Bounds, b: Bounds) -> float:
     return shared / union if union > 0 else 0.0
 
 
+def _area(item: Mapping) -> float:
+    """The area inside an object's shape by its corner points, 0 without a shape. For an outline that crosses
+    itself this is at most the area that is filled, so it never makes the bound below too strict."""
+    if not has_shape(item):
+        return 0.0
+    points = np.asarray(_corners(item), dtype=float)
+    x, y = points[:, 0], points[:, 1]
+    return float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2)
+
+
+def _can_reach(first: Bounds, second: Bounds, larger_area: float, share: float) -> bool:
+    """Whether two shapes could overlap by share at all: what they share lies inside both rectangles, and both
+    together cover at least the larger of the two. A shape without area is never ruled out this way."""
+    width, height = min(first[2], second[2]) - max(first[0], second[0]), min(first[3], second[3]) - max(first[1], second[1])
+    return larger_area <= 0 or max(width, 0.0) * max(height, 0.0) >= share * larger_area
+
+
 def _filled(item: Mapping, left: float, top: float, scale: float) -> np.ndarray:
     """An object's shape filled into the grid whose corner is (left, top), scale cells to a pixel."""
     points = np.rint((np.asarray(_corners(item), dtype=float) - (left, top)) * scale).astype(np.int32)
@@ -88,7 +116,10 @@ def iou(a: Mapping, b: Mapping) -> float:
 
 
 def _candidates(marks: Sequence[Mapping], objects: Sequence[Mapping]) -> list[tuple[int, int]]:
-    """The (mark, object) pairs whose rectangles touch, found through a grid so that not every pair is tried."""
+    """The (mark, object) pairs whose rectangles touch, found through a grid so that not every pair is tried.
+    Raises TooMany above SHAPES_MAX shapes or TOUCHING_MAX such pairs."""
+    if len(marks) + len(objects) > SHAPES_MAX:
+        raise TooMany()
     mark_bounds, object_bounds = [bounds(m) for m in marks], [bounds(o) for o in objects]
     sides = [max(b[2] - b[0], b[3] - b[1]) for b in (*mark_bounds, *object_bounds) if b is not None]
     cell = max(float(np.median(sides)) if sides else 1.0, 1e-6)
@@ -111,17 +142,19 @@ def _candidates(marks: Sequence[Mapping], objects: Sequence[Mapping]) -> list[tu
         else:
             for key in covered:
                 grid[key].append(j)
-    pairs: set[tuple[int, int]] = set()
+    pairs: list[tuple[int, int]] = []
     for i, b in enumerate(mark_bounds):
         if b is None:
             continue
         covered = cells(b)
-        near = range(len(objects)) if covered is None else {j for key in covered for j in grid.get(key, ())} | set(large)
+        near = range(len(objects)) if covered is None else sorted({j for key in covered for j in grid.get(key, ())} | set(large))
         for j in near:
             o = object_bounds[j]
             if o is not None and min(b[2], o[2]) >= max(b[0], o[0]) and min(b[3], o[3]) >= max(b[1], o[1]):
-                pairs.add((i, j))
-    return sorted(pairs)
+                pairs.append((i, j))
+        if len(pairs) > TOUCHING_MAX:
+            raise TooMany()
+    return pairs
 
 
 def pair_by_overlap(marks: Sequence[Mapping], objects: Sequence[Mapping], share: float,
@@ -129,12 +162,18 @@ def pair_by_overlap(marks: Sequence[Mapping], objects: Sequence[Mapping], share:
     """Pair objects with marks one to one, the largest overlaps first, when they overlap by at least share.
 
     Returns (mark paired?, object paired?, the overlap of each mark's pair or None). Equal overlaps pair in the
-    order of the marks, then of the objects.
+    order of the marks, then of the objects. Raises TooMany when the comparison would take too long.
     """
-    found = []
+    mark_areas, object_areas = [_area(m) for m in marks], [_area(o) for o in objects]
+    found, filled = [], 0
     for i, j in _candidates(marks, objects):
         if by_class and marks[i]["cls"] != objects[j]["cls"]:
             continue
+        if not _can_reach(bounds(marks[i]), bounds(objects[j]), max(mark_areas[i], object_areas[j]), share):
+            continue
+        filled += 1
+        if filled > FILLED_MAX:
+            raise TooMany()
         overlap = iou(marks[i], objects[j])
         if overlap >= share:
             found.append((-overlap, i, j))
@@ -163,7 +202,8 @@ def score_overlap(marks: Sequence[Mapping], objects: Sequence[Mapping], model_cl
     Returns {"rows", "by_class", "share", "mark_paired", "object_paired"}, with one row per class when pairing
     goes by class and always a row for all classes together; each row adds "overlap", the mean overlap of its
     pairs, and "pq", its panoptic quality. None when a mark or an object has no outline and no box, because such
-    a one could never pair and would count as a mistake that it is not.
+    a one could never pair and would count as a mistake that it is not. Raises TooMany when the comparison would
+    take too long.
     """
     if not all(has_shape(item) for item in (*marks, *objects)):
         return None

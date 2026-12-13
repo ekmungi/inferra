@@ -25,7 +25,7 @@ from inferra.json_files import positive_number, read_json
 from inferra.label_scores import verdict
 from inferra.labels import clean_labels
 from inferra.objects import clean_object
-from inferra.overlap import score_overlap
+from inferra.overlap import TooMany, score_overlap
 
 log = logging.getLogger(__name__)
 
@@ -128,18 +128,23 @@ def score(marks: list[dict], objects: list[dict], model_classes, distance: float
 
 def _set_score(document: Mapping, objects: list[dict], region: list | tuple, model_classes) -> dict:
     """One set's comparison with a run: its rows, and its marks inside the region named by their indexes; and
-    under "overlap" the same comparison by how much the shapes overlap (inferra.overlap), None when a mark or an
-    object here has no shape."""
+    under "overlap" the same comparison by how much the shapes overlap (inferra.overlap), None when none was
+    made; "no_overlap" then says why: "shapes" when a mark or an object here has no shape, "many" when there are
+    too many shapes, or too many lying on each other, to compare in a few seconds."""
     marks = document["marks"]
     in_region = [i for i, mark in enumerate(marks) if inside(mark, region)]
     here = [marks[i] for i in in_region]
     compared = score(here, objects, model_classes, document["distance"])
-    shaped = score_overlap(here, objects, model_classes)
+    try:
+        shaped = score_overlap(here, objects, model_classes)
+        why = "" if shaped else "shapes"
+    except TooMany:
+        shaped, why = None, "many"
     overlap = shaped and {"rows": shaped["rows"], "by_class": shaped["by_class"], "share": shaped["share"],
                           "mark_paired": shaped["mark_paired"], "paired": shaped["object_paired"]}
     return {"rows": compared["rows"], "by_class": compared["by_class"], "distance": compared["distance"],
             "in_region": in_region, "mark_paired": compared["mark_paired"], "paired": compared["object_paired"],
-            "overlap": overlap}
+            "overlap": overlap, "no_overlap": why}
 
 
 def _label_verdicts(result: Mapping, document: Mapping) -> dict:
@@ -157,7 +162,7 @@ def scored(result: dict, documents: Sequence[Mapping], model_classes) -> dict:
     """A run's result with "scores": its comparison with every annotation set of the picture, by set id.
 
     documents are the picture's sets as inferra.library.Library.annotations gives them. Each set's comparison is
-    {"rows", "by_class", "distance", "in_region", "mark_paired", "paired", "overlap"}: in_region holds the indexes, into that
+    {"rows", "by_class", "distance", "in_region", "mark_paired", "paired", "overlap", "no_overlap"}: in_region holds the indexes, into that
     set's marks, of the marks inside the run's region, mark_paired whether each of those paired, and paired whether
     each of the run's objects did. Indexes rather than copies, so the marks' outlines are not sent a second time.
     A result with "labels" also gets, for each set, "labels": the verdict on each label (_label_verdicts).
