@@ -217,3 +217,39 @@ def test_the_project_command_accepts_a_folder_built_from_the_second_worked_examp
     assert code == 0, answer
     assert (answer["outcome"], answer["name"], answer["pictures"], answer["models"], answer["answers"],
             answer["warnings"]) == ("created", "Digit study", 2, [], ["exp-001-run-003"], [])
+
+
+# ---- Found by an independent review ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("edit, said", [
+    (lambda m: m["models"][0]["answers"].update(folder="ground-truth"),
+     'the answers folder "ground-truth" of model "exp-001-run-001" is not "answers/exp-001-run-001"'),
+    (lambda m: m["models"][0]["answers"].update(folder="answers"), 'is not "answers/exp-001-run-001"'),
+    (lambda m: m["models"][0].update(packaged=True), "has no folder, so its packaged must be false"),
+    (lambda m: m["models"].extend({"id": f"m{n:03d}", "folder": None, "packaged": False, "answers": {
+        "folder": f"answers/m{n:03d}", "outputs": [], "files": []}} for n in range(499)),
+     "the manifest gives 500 models stored answers; a project holds at most 499"),
+])
+def test_answers_have_one_fixed_place_and_a_limit(tmp_path, edit, said):
+    handover = make_label_handover(tmp_path)
+    change_manifest(handover, edit)
+    assert said in refusal(handover)
+
+
+def test_a_set_a_person_put_at_an_answers_folder_becomes_the_answers_set_and_the_record_says_so(tmp_path):
+    """The folder is inside the hand-over folder, so it is the exporter's: the first update replaces the set, and
+    the record never names answers the project does not list."""
+    handover, data = make_label_handover(tmp_path, answers={}), tmp_path / "data"
+    _, answer = command(handover, data)
+    project = read_project(Path(answer["folder"]))
+    own = SetEntry(str(handover / "answers" / RUN) + "/", "Mine")
+    write_project(replace(project, external=replace(project.external, annotations=(*project.external.annotations, own))))
+    later = make_label_handover(tmp_path)
+    change_manifest(later, lambda m: m.update(revision="b" * 64))
+    code, answer = command(later, data)
+    updated = read_project(Path(answer["folder"]))
+    assert code == 0 and answer["answers"] == [RUN]
+    assert [(s.label, s.answers_of) for s in updated.external.annotations] == [
+        (REFERENCE_LABEL, ""), (f"{RUN} (stored answers)", RUN)]
+    assert [model for model, _ in updated.handover.answers] == [RUN]

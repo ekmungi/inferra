@@ -115,3 +115,14 @@ def test_a_project_without_labels_answers_as_before(tmp_path):
     assert project["answers"] == [] and project["sets"][0]["outputs"] == []
     info = client.get(f"/api/media/{media_by_name(client, project)['plate-01.png']}").json()
     assert info["answers"] == [] and info["sets"][0]["labels"] == {} and len(info["sets"][0]["marks"]) == 1
+
+
+# ---- Found by an independent review ---------------------------------------------------------------------------
+
+
+def test_the_page_loads_the_label_scripts_before_the_scripts_that_use_them(pets):
+    client, _ = pets
+    html = client.get("/").text
+    order = [html.index(f'/static/{name}.js"') for name in
+             ("sets", "labels", "tables", "cards", "label-cards", "pane", "app", "results-window", "runs")]
+    assert order == sorted(order) and 'id="results-window"' in html

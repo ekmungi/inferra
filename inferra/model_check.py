@@ -142,7 +142,12 @@ def _run_whole(source, detector, spec: ModelSpec, name: str) -> dict:
     except Exception as error:
         raise _computer_fault(error) or Stop(REFUSED, f"the model failed on {name}: {error}") from None
     entry = {"picture": name, "objects": found["objects"], "warnings": found["warnings"]}
-    return {**entry, "labels": found["labels"]} if spec.outputs else entry
+    return {**entry, "labels": found.get("labels", {})} if _declares_outputs(spec) else entry
+
+
+def _declares_outputs(spec: ModelSpec) -> bool:
+    """Whether the model's card declares outputs, of a kind this Inferra shows or not: its check is then format 2."""
+    return bool(spec.outputs or spec.skipped)
 
 
 def _checked(args) -> dict:
@@ -160,9 +165,10 @@ def _checked(args) -> dict:
             if close is not None:
                 close()
     model = {"name": spec.name, "classes": list(spec.classes)}
-    if spec.outputs:  # a model without outputs keeps the format 1 output an exporter already reads
+    labelled = _declares_outputs(spec)
+    if labelled:  # a model without outputs keeps the format 1 output an exporter already reads
         model = {**model, "outputs": [output.to_json() for output in spec.outputs]}
-    return {"format": LABELS_FORMAT if spec.outputs else OUTPUT_FORMAT, "inferra": __version__, "model": model,
+    return {"format": LABELS_FORMAT if labelled else OUTPUT_FORMAT, "inferra": __version__, "model": model,
             "pictures": entries}
 
 

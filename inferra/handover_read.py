@@ -30,6 +30,7 @@ MANIFEST = "manifest.json"
 MANIFEST_FORMAT = 2  # the highest manifest format this Inferra reads
 FOLDER_FORMAT = 2  # the highest hand-over folder format this Inferra reads
 OUTPUTS_FORMAT = 2  # the manifest and folder format from which outputs and stored answers may appear
+ANSWERS_FOLDER = "answers"  # a model's stored answers are in answers/<model id>/ of the hand-over folder
 NAME_MAX = 60  # characters in the name Inferra shows
 CLASS_MAX = 80  # characters in a class name, as a marks file allows
 NAMED_MAX = 5  # missing or changed files named in one refusal; the rest are counted
@@ -199,6 +200,10 @@ def _limits(manifest: dict) -> None:
     for what, items in (("pictures", pictures), ("models", models), ("classes", classes)):
         if len(items) > ENTRIES_MAX:
             raise Refusal(f"the manifest lists {len(items)} {what}; a project holds at most {ENTRIES_MAX}")
+    answered = sum("answers" in entry for entry in models)
+    if answered > ENTRIES_MAX - 1:  # the reference set takes one of a project's annotation sets
+        raise Refusal(f"the manifest gives {answered} models stored answers; a project holds at most "
+                      f"{ENTRIES_MAX - 1} sets of them beside the reference set")
     if len(manifest["name"]) > NAME_MAX:
         raise Refusal(f"the manifest's name is {len(manifest['name'])} characters long; at most {NAME_MAX} are allowed")
     if not EXPORT_ID.fullmatch(manifest["export_id"]):
@@ -279,6 +284,8 @@ def _models(folder: Path, entries: list[dict]) -> tuple[Model, ...]:
         if text is None:
             if "answers" not in entry:
                 raise Refusal(f'model "{entry["id"]}" has neither a folder nor stored answers')
+            if entry["packaged"]:
+                raise Refusal(f'model "{entry["id"]}" has no folder, so its packaged must be false')
             models.append(Model(entry["id"], None, entry["packaged"]))
             continue
         if PureWindowsPath(text).anchor or PurePosixPath(text).is_absolute():
@@ -307,6 +314,10 @@ def _answers(folder: Path, entries: list[dict]) -> tuple[tuple[Answers, ...], tu
             continue
         model, raw = entry["id"], entry["answers"]
         where = _inside(folder, raw["folder"], f'the answers folder of model "{model}"')
+        # One fixed place for each model, so that no two models share answers and no answers are another set's files
+        if where != (folder / ANSWERS_FOLDER / model).resolve():
+            raise Refusal(f'the answers folder "{raw["folder"]}" of model "{model}" is not "{ANSWERS_FOLDER}/{model}"; '
+                          "a model's stored answers are in the folder named after it")
         outputs, passed = _outputs(raw["outputs"], f'the answers of model "{model}"',
                                    f'the stored answers of model "{model}" hold')
         files = []

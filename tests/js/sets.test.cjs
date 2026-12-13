@@ -119,3 +119,8 @@ test("a set that declares a label names it, with the open picture's label, and s
     "Labels animal, grade · animal: cat, grade: 2 on this picture; Points · 3 on this picture");
   assert.equal(humanSets.setLine({ format: "marks", shape: "points" }, 2), "Points · 2 on this picture"); // as before
 });
+
+test("a label called constructor is not read from the object's own machinery", () => {
+  const odd = { format: "marks", shape: "points", classes: [], outputs: [{ name: "constructor", kind: "label", classes: ["a"] }] };
+  assert.equal(humanSets.setLine(odd, 0, {}), 'Label "constructor" \u00b7 none on this picture');
+});

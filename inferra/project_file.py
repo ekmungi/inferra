@@ -245,7 +245,8 @@ def _parsed(path: Path) -> dict:
         raise ValueError(f"The project file {path.name} was written by a newer Inferra (format {version}). "
                          "Update Inferra to open it.")
     if version not in (FORMAT, HANDOVER_FORMAT, OUTPUTS_FORMAT):
-        raise ValueError(f"The project file {path.name} does not say it is format {FORMAT} or {HANDOVER_FORMAT}.")
+        raise ValueError(f"The project file {path.name} does not say it is format {FORMAT}, {HANDOVER_FORMAT} or "
+                         f"{OUTPUTS_FORMAT}.")
     return raw
 
 

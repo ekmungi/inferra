@@ -35,8 +35,8 @@ ALL = "all"  # the row that ignores class
 
 
 def read_marks_counted(path: Path) -> tuple[dict | None, int]:
-    """A marks file as {"note", "distance", "marks", "labels"}, and how many boxes, outlines and labels in it could
-    not be read.
+    """A marks file as {"note", "distance", "marks", "labels"}, and how many boxes and outlines in it could not be
+    read. A label that cannot be read is left out and logged, and is not part of that count.
 
     (None, 0) when the file cannot be read. An entry without a finite centre is dropped; an entry whose box or
     outline is malformed keeps its centre and class without it (inferra.objects.clean_object). At most MAX_MARKS
@@ -58,8 +58,9 @@ def read_marks_counted(path: Path) -> tuple[dict | None, int]:
             unread += dropped
     distance = positive_number(raw.get("distance")) or DEFAULT_DISTANCE
     labels, unread_labels = clean_labels(raw.get("labels"))
-    return ({"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks, "labels": labels},
-            unread + unread_labels)
+    if unread_labels:
+        log.warning("%s: %d of its labels could not be read and are left out", path, unread_labels)
+    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks, "labels": labels}, unread
 
 
 def read_marks(path: Path) -> dict | None:

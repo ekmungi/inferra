@@ -301,15 +301,17 @@ def _planned(project: Project, handed: Handed, images: tuple[str, ...], referenc
     stored = project.handover
     old_images, new_keys = {key(e) for e in stored.images}, {key(e) for e in images}
     kept = tuple(e for e in project.external.images if key(e) not in old_images and key(e) not in new_keys)
-    old_answers = {key(path) for _, path in stored.answers}
+    # An answers folder is inside the hand-over folder and so the exporter's: a set at such a path, recorded or
+    # not, is replaced by the answers set, so the record always says what the project lists
+    new_answers = answers_sets(handed)
+    old_answers = {key(path) for _, path in stored.answers} | {key(s.path) for s in new_answers}
     sets = [s for s in project.external.annotations if key(s.path) not in old_answers]
     at = next((i for i, s in enumerate(sets) if stored.annotations and key(s.path) == key(stored.annotations)), None)
     if at is None:
         sets.insert(0, reference)
     else:
         sets[at] = replace(reference, label=sets[at].label or REFERENCE_LABEL)
-    taken = {key(s.path) for s in sets}
-    sets += [s for s in answers_sets(handed) if key(s.path) not in taken]
+    sets += new_answers
     models, left_out, listed, said = _planned_models(project, handed, readable, left_now, key)
     changed = replace(project, models=models, handover=record(handed, images, reference.path, left_out),
                       external=replace(project.external, images=images + kept, annotations=tuple(sets)))

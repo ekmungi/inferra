@@ -150,3 +150,29 @@ def test_the_model_check_writes_labels_in_format_2_and_stays_format_1_without_ou
     written = json.loads(out.read_text(encoding="utf-8"))
     assert written["format"] == 1 and "outputs" not in written["model"]
     assert all("labels" not in picture for picture in written["pictures"])
+
+
+# ---- Found by an independent review ---------------------------------------------------------------------------
+
+
+def test_a_card_written_before_outputs_existed_keeps_its_own_outputs_key(tmp_path):
+    """Inferra 0.5 ignored every top-level key it did not know, so such a card ran; it still does."""
+    for card in ({"adapter": "detector.py:Detector", "classes": ["cell"], "outputs": ["logits"]},
+                 {"format": 1, "adapter": "detector.py:Detector", "outputs": "animal"}):
+        spec = read_spec("old", write_model(tmp_path / f"old-{len(card)}", card, CODE))
+        assert spec.available and spec.outputs == () and spec.skipped == () and spec.public()["notes"] == []
+
+
+def test_an_output_of_a_later_kind_is_said_with_the_models_results_and_in_its_check(tmp_path):
+    card = {**CARD, "outputs": [{"name": "tumour", "kind": "areas", "classes": ["t"]}], "options": {"mode": "list"}}
+    spec = read_spec("later", write_model(tmp_path / "later", card, CODE))
+    note = 'The model\'s card declares the output "tumour" of the kind areas, which this Inferra does not show.'
+    assert spec.outputs == () and spec.public()["notes"] == [note]
+    pictures = tmp_path / "pictures"
+    pictures.mkdir()
+    Image.new("RGB", (30, 20), "white").save(pictures / "white.png")
+    out = tmp_path / "check.json"
+    assert check([str(tmp_path / "later"), "--pictures", str(pictures), "--out", str(out), "--device", "cpu"]) == (0, "")
+    written = json.loads(out.read_text(encoding="utf-8"))
+    assert written["format"] == 2 and written["model"]["outputs"] == []  # the card declares outputs, so format 2
+    assert written["pictures"][0]["labels"] == {} and written["pictures"][0]["warnings"] == [note]

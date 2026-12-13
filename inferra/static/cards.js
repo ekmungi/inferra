@@ -46,7 +46,7 @@ function resultCard(pane, result, scored, set) {
   if (labelRows.length && !names.length) {
     pane.layer.clear();
     labelCard(pane, labelRows, setLabel, whole, [make("p", "muted small", `Run ${pane.where()} in ${result.seconds.toFixed(2)} s.`),
-      make("p", "muted small", model.description || "")]);
+      make("p", "muted small", model.description || ""), ...modelNotes(model)]);
     return;
   }
   const labelParts = labelBlocks(labelRows, setLabel, whole);
@@ -58,7 +58,7 @@ function resultCard(pane, result, scored, set) {
     const line = result.area_mm2 ? `${pane.where()}: ${areaText(result.area_mm2)}, ${number(Math.round(total / result.area_mm2))} per mm²` : pane.where();
     fillCard(pane, number(total), label, line, [...labelParts, countTable(result.counts, names, colors, result.area_mm2, pane.hidden, toggle),
       make("p", "muted small", `${number(result.objects.length)} found in all, in ${result.seconds.toFixed(2)} s.`),
-      make("p", "muted small", model.description || "")]);
+      make("p", "muted small", model.description || ""), ...modelNotes(model)]);
     return;
   }
   const options = pane.hooks.options();
@@ -78,7 +78,12 @@ function resultCard(pane, result, scored, set) {
   fillCard(pane, all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
     extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
     [...labelParts, scoreTable(score.rows, colors, pane.hidden, toggle), make("p", "muted small", rule),
-      make("p", "note small", set.note), make("p", "muted small", model.description || "")]);
+      make("p", "note small", set.note), make("p", "muted small", model.description || ""), ...modelNotes(model)]);
+}
+
+/** What the server notes about a model, such as an output of its card that this Inferra does not show. */
+function modelNotes(model) {
+  return (model.notes || []).map((text) => make("p", "muted small", text));
 }
 
 /** A video whose range of frames was run, on a frame the range did not take. */

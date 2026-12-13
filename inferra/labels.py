@@ -53,14 +53,14 @@ def clean_labels(raw: object) -> tuple[dict[str, dict], int]:
     """The labels read from a file or a model, by output name, and how many entries could not be read.
 
     None gives no labels and no fault; anything else that is not an object counts as one unread entry. At most
-    OUTPUTS_MAX labels are read; a name is cut to NAME_MAX characters. A score that is no confidence is left out
-    without counting, as an object's score is. The input is not changed.
+    OUTPUTS_MAX labels are read, and each one beyond them counts as unread; a name is cut to NAME_MAX characters.
+    A score that is no confidence is left out without counting, as an object's score is. The input is not changed.
     """
     if raw is None:
         return {}, 0
     if not isinstance(raw, Mapping):
         return {}, 1
-    labels, unread = {}, 0
+    labels, unread = {}, max(0, len(raw) - OUTPUTS_MAX)
     for name, value in list(raw.items())[:OUTPUTS_MAX]:
         label = clean_label(value) if isinstance(name, str) and name else None
         if label is None:

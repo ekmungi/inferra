@@ -21,7 +21,8 @@
   output each have a format 2 for named outputs and stored answers; `docs/export-contract.md` describes them
   with a second worked example. Everything written in format 1 is read as before, a writer keeps format 1 for
   content without labels, and an output of a kind this Inferra does not show is left out with a warning in
-  place of a refusal. A project that holds labels or stored answers has project file format 4, which Inferra
+  place of a refusal. A model card's `outputs` is read only in a card that says format 2, so a card written
+  before outputs existed keeps running whatever it holds under that key. A project that holds labels or stored answers has project file format 4, which Inferra
   0.5 refuses to open; every other project file is written as before.
 
 ## 0.5.0 (2026-12-12)

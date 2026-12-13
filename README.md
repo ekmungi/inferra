@@ -430,7 +430,8 @@ def detect(self, image):
                                      "scores": {"benign": 0.91, "malignant": 0.09}}}}
 ```
 
-A model that finds objects too adds `"objects": [...]` to what it returns. The model sees the region that was
+`outputs` is read only in a card that says `"format": 2`. A model that finds objects too adds `"objects": [...]`
+to what it returns. The model sees the region that was
 run, so the label describes that region; Inferra compares it with the picture's reference label only when the
 run covered the whole picture. The built-in ONNX runner does not read a classifier yet.
 

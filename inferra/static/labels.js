@@ -10,6 +10,8 @@ const pictureLabels = (() => {
   /** A number as the rest of the page writes it: 3,431 rather than 3431. */
   const number = (n) => n.toLocaleString("en-GB");
   const plural = (n, one, many) => `${number(n)} ${n === 1 ? one : many}`;
+  /** An object's own entry for a name, or undefined: a label called "constructor" or "toString" is a name like any other. */
+  const own = (object, name) => (object && Object.prototype.hasOwnProperty.call(object, name) ? object[name] : undefined);
 
   /** The pane choice that shows one model's stored answers. */
   const choiceOf = (id) => PREFIX + id;
@@ -51,7 +53,7 @@ const pictureLabels = (() => {
   /** Stored labels as card rows, each with the reference label of the same name when the set has one. */
   function rows(labels, reference) {
     return Object.entries(labels || {}).map(([name, label]) => {
-      const truth = reference && reference[name] ? reference[name].cls : null;
+      const truth = own(reference, name) ? own(reference, name).cls : null;
       return row(name, label, truth, truth === null ? null : truth === label.cls);
     });
   }
@@ -60,7 +62,7 @@ const pictureLabels = (() => {
   function resultRows(result, set) {
     const verdicts = (set && result.scores && result.scores[set.id] && result.scores[set.id].labels) || {};
     return Object.entries(result.labels || {}).map(([name, label]) => {
-      const found = verdicts[name] || {};
+      const found = own(verdicts, name) || {};
       return row(name, label, found.reference === undefined ? null : found.reference, found.correct === undefined ? null : found.correct);
     });
   }

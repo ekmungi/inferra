@@ -109,3 +109,11 @@ test("a grid is drawn only for a number of classes a person can read", () => {
   assert.equal(labels.drawsGrid({ ...TABLE, classes: Array.from({ length: 31 }, (_, i) => `c${i}`) }), false);
   assert.equal(labels.drawsGrid({ ...TABLE, classes: [] }), false);
 });
+
+test("a label called constructor or toString is a name like any other", () => {
+  const rows = labels.rows({ constructor: { cls: "a" }, toString: { cls: "b" } }, {});
+  assert.deepEqual(rows.map((r) => [r.name, r.reference, r.correct]), [["constructor", null, null], ["toString", null, null]]);
+  assert.equal(labels.verdictText(rows[0], "Reference standard"), "Reference standard has no label for this picture");
+  const live = labels.resultRows({ labels: { constructor: { cls: "a" } }, scores: { s1: { labels: {} } } }, { id: "s1" });
+  assert.deepEqual([live[0].reference, live[0].correct], [null, null]);
+});

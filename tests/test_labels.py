@@ -78,7 +78,8 @@ def test_clean_labels_leaves_out_a_score_that_is_no_confidence():
 def test_clean_labels_cuts_names_and_reads_at_most_sixteen():
     labels, _ = clean_labels({"n" * 90: "c" * 90})
     assert labels == {"n" * 80: {"cls": "c" * 80}}
-    assert len(clean_labels({f"o{n}": "x" for n in range(20)})[0]) == 16
+    many, unread = clean_labels({f"o{n}": "x" for n in range(20)})
+    assert len(many) == 16 and unread == 4  # the labels beyond the sixteenth are counted, never dropped without a word
 
 
 def test_no_labels_are_no_fault_but_anything_else_than_an_object_is_one():
@@ -92,7 +93,8 @@ def test_a_marks_file_gives_its_labels_and_a_file_without_them_gives_none(tmp_pa
     plain = tmp_path / "b.marks.json"
     plain.write_text(json.dumps({"picture": "b.png", "marks": [{"x": 1, "y": 2, "cls": "spot"}]}))
     document, unread = read_marks_counted(with_labels)
-    assert document["labels"] == {"digit": {"cls": "7"}} and document["marks"] == [] and unread == 1
+    assert document["labels"] == {"digit": {"cls": "7"}} and document["marks"] == []
+    assert unread == 0  # the count is of boxes and outlines, as an import's warning words it; a bad label is logged
     assert read_marks(plain)["labels"] == {}
 
 

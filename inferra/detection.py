@@ -169,9 +169,9 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
     kept = [(o, bad) for o, bad in (_clean(item, left, top, sx, sy) for item in found) if x0 <= o["x"] < x1 and y0 <= o["y"] < y1]
     objects = [o for o, _ in kept]
     unread = sum(bad for _, bad in kept)
-    warnings = [_unread_warning(unread)] if unread else []
+    warnings = [*spec.notes(), *([_unread_warning(unread)] if unread else [])]
     if unread:
-        log.warning("model %s: %s", spec.id, warnings[0])
+        log.warning("model %s: %s", spec.id, warnings[-1])
     area = (x1 - x0) * source.mpp / 1000 * (y1 - y0) * source.mpp / 1000 if source.mpp else None
     labelled = {}
     if spec.outputs or raw_labels is not None:

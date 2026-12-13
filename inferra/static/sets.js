@@ -83,7 +83,8 @@ const humanSets = (() => {
     const objects = counted ? `${kind} · ${count ? number(count) : "none"} on this picture` : kind;
     const names = (set.outputs || []).filter((o) => o.kind === "label").map((o) => o.name);
     if (!names.length) return objects;
-    const given = names.filter((n) => labels && labels[n]).map((n) => (names.length === 1 ? labels[n].cls : `${n}: ${labels[n].cls}`));
+    const has = (n) => !!labels && Object.prototype.hasOwnProperty.call(labels, n); // "constructor" is a name like any other
+    const given = names.filter(has).map((n) => (names.length === 1 ? labels[n].cls : `${n}: ${labels[n].cls}`));
     const label = (names.length === 1 ? `Label "${names[0]}"` : `Labels ${names.join(", ")}`)
       + (counted ? ` · ${given.length ? given.join(", ") : "none"} on this picture` : "");
     return count || (set.classes || []).length ? `${label}; ${objects}` : label;
