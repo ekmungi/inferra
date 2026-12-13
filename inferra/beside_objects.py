@@ -1,8 +1,8 @@
-"""What a model gives beside its objects for the picture it was shown: labels, areas, numbers and heat maps.
+"""What a model gives beside its objects for the picture it was shown: labels, areas, numbers, heat maps and landmarks.
 
 A model's detect returns the list of its objects, or an object {"objects": [...], "labels": {...}, "areas": {...},
-"numbers": {...}, "heat": {...}}, every key optional. Only what the model's card declares (inferra.outputs) is kept, and a run says
-how much of the rest it dropped, so that a wrong name in a card is seen rather than guessed at.
+"numbers": {...}, "heat": {...}, "landmarks": {...}}, every key optional. Only what the model's card declares
+(inferra.outputs) is kept, and a run says how much of the rest it dropped, so that a wrong name in a card is seen rather than guessed at.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import NamedTuple
 from inferra.area_results import run_areas
 from inferra.heat_maps import run_heat
 from inferra.labels import clean_labels
+from inferra.landmarks import run_landmarks
 from inferra.outputs import LABEL, NUMBER
 from inferra.picture_numbers import clean_numbers
 from inferra.plugins import ModelSpec
@@ -20,11 +21,12 @@ from inferra.plugins import ModelSpec
 
 class Shown(NamedTuple):
     """What a model was shown: the box (x0, y0, x1, y1) read for it, the part of that box the run is of, both in
-    picture pixels, and whether that part is the whole picture."""
+    picture pixels, whether that part is the whole picture, and the (width, height) of the image it was given."""
 
     box: tuple[int, int, int, int]
     region: tuple[int, int, int, int]
     whole: bool
+    size: tuple[int, int]
 
 
 def split(answer: object) -> tuple[list, Mapping]:
@@ -62,6 +64,13 @@ def _heat_warning(count: int) -> str:
     return f"{maps} dropped, because the model's card declares no heat output of that name or it is no 2-D array of numbers."
 
 
+def _landmarks_warning(count: int) -> str:
+    """What a run says when the model gave landmarks that could not be used."""
+    given = "1 landmark from the model was" if count == 1 else f"{count:,} landmarks from the model were"
+    return (f"{given} dropped, because the model's card declares no landmarks output or point of that name or the place is "
+            "no [x, y].")
+
+
 def declared_labels(raw: object, spec: ModelSpec) -> tuple[dict, int]:
     """The labels a model gave that its card declares, and how many were dropped: one that cannot be read, one
     for an output the card does not declare as a label, and one whose class is not among the output's classes."""
@@ -85,8 +94,8 @@ def beside(given: Mapping, spec: ModelSpec, shown: Shown) -> tuple[dict, list[st
 
     For a model whose card declares outputs the result holds "labels" (inferra.labels) and "whole", whether the run
     covered the whole picture. It holds "areas", each output's map inside the region (inferra.areas.Areas, for the
-    caller to pack), "numbers" (inferra.picture_numbers) and "heat", as areas are (inferra.heat_maps), when the model
-    gave any that its card declares. A model without outputs keeps the result it always had.
+    caller to pack), "numbers" (inferra.picture_numbers), "heat", as areas are (inferra.heat_maps), and "landmarks"
+    in picture pixels (inferra.landmarks), when the model gave any that its card declares. A model without outputs keeps the result it always had.
     """
     result, warnings = {}, []
     if spec.outputs or given.get("labels") is not None:
@@ -106,4 +115,8 @@ def beside(given: Mapping, spec: ModelSpec, shown: Shown) -> tuple[dict, list[st
         heat, dropped = run_heat(given["heat"], spec, shown.box, shown.region)
         warnings += [_heat_warning(dropped)] if dropped else []
         result = {**result, **({"heat": heat} if heat else {})}
+    if given.get("landmarks") is not None:
+        landmarks, dropped = run_landmarks(given["landmarks"], spec, shown.box, shown.size)
+        warnings += [_landmarks_warning(dropped)] if dropped else []
+        result = {**result, **({"landmarks": landmarks} if landmarks else {})}
     return result, warnings

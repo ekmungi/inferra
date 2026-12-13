@@ -95,10 +95,11 @@ const pictureLabels = (() => {
   }
 
   /** How many of the project's pictures the numbers cover, and how many lack a reference or an answer. word names
-   * what the reference holds. */
+   * what the reference holds. A table of points counts its pictures with both under with_both, any other under compared. */
   function coverText(table, word = "label") {
-    const parts = [table.compared
-      ? `${number(table.compared)} of this project's ${plural(table.pictures, "picture", "pictures")} have a reference ${word} and an answer.`
+    const both = table.with_both === undefined ? table.compared : table.with_both;
+    const parts = [both
+      ? `${number(both)} of this project's ${plural(table.pictures, "picture", "pictures")} have a reference ${word} and an answer.`
       : `None of this project's ${plural(table.pictures, "picture", "pictures")} has both a reference ${word} and an answer.`];
     const unlabelled = table.pictures - table.with_reference, unanswered = table.pictures - table.with_answer;
     if (unlabelled) parts.push(`${number(unlabelled)} ${unlabelled === 1 ? "has" : "have"} no reference ${word}.`);

@@ -29,6 +29,7 @@ from inferra.detection import detect_frames, detect_region, frame_numbers
 from inferra.file_lock import LockTimeout
 from inferra.heat_maps import heat_routes, with_heat
 from inferra.label_results import label_routes, picture_answers
+from inferra.landmark_results import landmark_routes
 from inferra.number_results import number_routes
 from inferra.library import Library
 from inferra.plugins import ModelSpec
@@ -129,6 +130,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     app.include_router(number_routes(library))
     app.include_router(area_routes(library))
     app.include_router(heat_routes(library))
+    app.include_router(landmark_routes(library))
 
     @app.get("/api/media")
     def media(project: str | None = None) -> list[dict]:

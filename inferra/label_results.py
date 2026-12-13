@@ -55,8 +55,8 @@ def _area_scores(library, media_id: str, index: SetIndex, names, sets: Sequence[
 
 def picture_answers(library, media_id: str, sets: Sequence[Mapping] = (), size: tuple[int, int] = (0, 0)) -> list[dict]:
     """The stored answers of one picture: for each answers set of its project that holds the picture, the set's
-    id, its model, its label, its outputs, its object classes, and the picture's labels, numbers and stored objects
-    ("marks"), areas ("areas") and heat maps ("heat", both as inferra.areas.described_maps gives them). A set that holds objects or
+    id, its model, its label, its outputs, its object classes, and the picture's labels, numbers, landmarks and stored
+    objects ("marks"), areas ("areas") and heat maps ("heat", both as inferra.areas.described_maps gives them). A set that holds objects or
     areas also gives "scores": the objects compared with each of the picture's human sets, which sets holds as
     inferra.library.Library.annotations gives them, and under "areas" in each set's scores the stored areas
     compared with that set's areas over the whole picture, whose (width, height) is size. A file that cannot be
@@ -72,6 +72,7 @@ def picture_answers(library, media_id: str, sets: Sequence[Mapping] = (), size: 
             continue
         areas = described_maps(path, document["areas"])
         answer = {**answers_json(index), "labels": document["labels"], "numbers": document["numbers"],
+                  "landmarks": document["landmarks"],
                   "marks": document["marks"], "areas": areas, "heat": described_maps(path, document["heat"])}
         if index.entry.classes or document["marks"] or areas:
             scores = _object_scores(index, document, sets)

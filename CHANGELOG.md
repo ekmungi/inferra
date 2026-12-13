@@ -1,4 +1,17 @@
 # Changelog
+## 0.11.0 (2026-12-13)
+
+- **Landmarks.** A project may hold landmarks, the places of points that each have a name: an output of the kind
+  `landmarks`, which names its points in order, and `landmarks` in the marks files. A pane draws the reference's
+  points as rings and a model's as dots, joined by a thin line, and its card lists each point's distance in pixels,
+  and as a length when the picture's resolution is known. A point the model did not find is counted beside the mean.
+- **Landmarks across a project.** The results window gives the mean and largest distance, each point's distances, the
+  share within the distance the project calls right, and the pictures with the largest mean distance first.
+- **Landmarks from a model.** A Python model whose card declares an output of the kind `landmarks` returns
+  `landmarks` beside its objects, and `inferra model check` writes them.
+- The list of human annotations names the outputs a set holds beside labels, such as a number or landmarks.
+- The contract's formats stay 2. An Inferra before 0.11 skips a landmarks output with a warning.
+
 ## 0.10.0 (2026-12-13)
 
 - **Heat maps.** A project may hold heat maps, a strength for each pixel, such as how much a model looked at each

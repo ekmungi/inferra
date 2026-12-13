@@ -112,6 +112,13 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   for. Under Display, **Heat maps** sets how strongly they are drawn, and **Leave out below** clears everything
   weaker than a share of the strongest. Nothing scores a heat map, because it shows where and not whether an answer
   is right.
+- **Landmarks**: a project may also hold landmarks, the places of points that each have a name, such as the joints of
+  a hand. A pane draws the human annotations' points as rings and a model's as dots, with a thin line from each ring
+  to its dot and a number that stands for the point in the card's list. The list gives each point's distance in
+  pixels, and as a length when the picture's micrometres per pixel are known. A point the model did not find is
+  counted beside the mean distance and never hidden in it. For stored answers, **All pictures of this project** shows
+  each point's mean and largest distance, the share within the distance that the project calls right, and the
+  pictures with the largest mean distance first.
 - **A label with steps**: when a label's classes are steps in an order, such as a grade from 1 to 5, the window
   also says how many answers are right or one step off, and the quadratic weighted kappa, an agreement that
   counts an answer two steps off four times as much as one step.
@@ -485,6 +492,10 @@ gives for it.
 A model may give heat maps: the card declares `{"name": "attention", "kind": "heat"}`, and `detect` adds `"heat":
 {"attention": <a 2-D array>}`, of whole numbers from 0 to 255 or of other numbers from 0 to 1. When the values are on
 another scale, the card says so with `"low"`, `"high"` and `"unit"`.
+
+A model may give landmarks: the card declares `{"name": "hand", "kind": "landmarks", "points": ["wrist", "thumb tip"]}`,
+and `detect` adds `"landmarks": {"hand": {"wrist": [120.5, 88], "thumb tip": None}}`, in the pixels of the image it was
+given.
 
 `outputs` is read only in a card that says `"format": 2`. A model that finds objects too adds `"objects": [...]`
 to what it returns. The model sees the region that was

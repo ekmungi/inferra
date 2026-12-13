@@ -105,7 +105,7 @@ def test_written_files_keep_todays_fields_and_add_the_picture(tmp_path):
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert set(raw) == {"picture", "note", "distance", "marks"} and list(raw)[0] == "picture"
     assert raw["picture"] == "images/a.png"
-    assert read_document(path) == {"picture": "images/a.png", **doc(1), "labels": {}, "areas": {}, "numbers": {}, "heat": {}}
+    assert read_document(path) == {"picture": "images/a.png", **doc(1), "labels": {}, "areas": {}, "numbers": {}, "heat": {}, "landmarks": {}}
     assert not list(index.folder.glob("*.part"))
 
 

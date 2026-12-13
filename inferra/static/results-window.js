@@ -29,7 +29,7 @@ const resultsWindow = (() => {
     $("rw-what").textContent = `${shown.answers.label}, the ${view.word} "${shown.output}", compared with ${shown.reference.label}.`;
     $("rw-headline").textContent = view.headline(shown);
     $("rw-detail").textContent = view.detail(shown);
-    $("rw-cover").textContent = `${pictureLabels.coverText(shown, view.word)} These numbers cover the pictures of this project only.`;
+    $("rw-cover").textContent = `${pictureLabels.coverText(shown, view.cover || view.word)} These numbers cover the pictures of this project only.`;
     $("rw-parts").replaceChildren(...view.parts(shown, cell, (chosen) => { cell = chosen; draw(); }).map((part) => {
       const box = make("div", part.matches("table") ? "rw-scroll" : "");
       box.append(part);

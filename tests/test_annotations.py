@@ -355,7 +355,7 @@ def test_a_distance_that_is_not_positive_is_refused(tmp_path):
 def test_written_marks_read_back_as_inferra_reads_them(tmp_path):
     marks = {"note": "imported", "distance": 6.0, "marks": [{"x": 1.5, "y": 2.0, "cls": "spot"}]}
     write_marks(marks, tmp_path / "a.marks.json")
-    assert read_marks(tmp_path / "a.marks.json") == {**marks, "labels": {}, "areas": {}, "numbers": {}, "heat": {}}  # a file without labels reads as none
+    assert read_marks(tmp_path / "a.marks.json") == {**marks, "labels": {}, "areas": {}, "numbers": {}, "heat": {}, "landmarks": {}}  # a file without labels reads as none
     assert [p.name for p in tmp_path.iterdir()] == ["a.marks.json"]
 
 

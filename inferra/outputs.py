@@ -1,7 +1,7 @@
 """Named outputs: what a set of annotations or a model gives beside objects, each with a name and a kind.
 
 An output is {"name", "kind"} and what its kind adds. The name tells two outputs of one kind apart, such as a
-diagnosis and a grade. This Inferra shows four kinds:
+diagnosis and a grade. This Inferra shows five kinds:
 
 - "label", one class for the whole picture, with its "classes" in the order a table shows them; "ordered": true says
   that the order is one of steps, as in a grade from 1 to 5, so that an answer can be one step off;
@@ -10,7 +10,9 @@ diagnosis and a grade. This Inferra shows four kinds:
 - "number", one value for the whole picture (inferra.picture_numbers), with an optional "unit" and the "low" and
   "high" ends of the values it can take;
 - "heat", a strength for each pixel (inferra.heat_maps), with optionally "low" and "high", the values that its weakest
-  and its strongest pixel stand for, given together, and their "unit".
+  and its strongest pixel stand for, given together, and their "unit";
+- "landmarks", the places of named points (inferra.landmarks), with the "points" in the order a list shows them, and
+  optionally "lines", pairs of points that are drawn joined, and "within", the distance in pixels that counts as right.
 
 A manifest or a model card may declare an output of a kind a later Inferra shows; it is skipped and named, never
 refused, so a new kind needs no new format number.
@@ -21,13 +23,14 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from inferra.json_files import real_number
+from inferra.json_files import positive_number, real_number
 
 LABEL = "label"  # one class for the whole picture
 AREAS = "areas"  # a class for each pixel
 NUMBER = "number"  # one value for the whole picture
 HEAT = "heat"  # a strength for each pixel
-KINDS = (LABEL, AREAS, NUMBER, HEAT)  # the kinds this Inferra shows
+LANDMARKS = "landmarks"  # the places of named points
+KINDS = (LABEL, AREAS, NUMBER, HEAT, LANDMARKS)  # the kinds this Inferra shows
 AREA_CLASSES_MAX = 255  # classes of one areas output: a pixel of an areas file holds a number from 0 to 255
 NAME_MAX = 80  # characters of an output's name and of a class, as a marks file allows for a class
 OUTPUTS_MAX = 16  # outputs one set or one model may declare
@@ -46,27 +49,33 @@ class Output:
     unit: str = ""
     low: float | None = None
     high: float | None = None
+    points: tuple[str, ...] = ()
+    lines: tuple[tuple[str, str], ...] = ()
+    within: float | None = None
 
     def to_json(self) -> dict:
         """The output as a manifest, a model card and a project file hold it: what is not said is left out."""
         return {"name": self.name, "kind": self.kind, "classes": list(self.classes),
                 **({"ordered": True} if self.ordered else {}), **({"unit": self.unit} if self.unit else {}),
                 **({"low": self.low} if self.low is not None else {}),
-                **({"high": self.high} if self.high is not None else {})}
+                **({"high": self.high} if self.high is not None else {}), **({"points": list(self.points)} if self.points else {}),
+                **({"lines": [list(line) for line in self.lines]} if self.lines else {}),
+                **({"within": self.within} if self.within is not None else {})}
 
 
-def _classes(raw: object, where: str) -> tuple[str, ...]:
-    """A label's classes: a list of different names of 1 to NAME_MAX characters. Raises ValueError otherwise."""
+def _classes(raw: object, where: str, key: str = "classes", word: str = "class") -> tuple[str, ...]:
+    """A label's classes or the points of landmarks, which key and word name in a message: a list of different names
+    of 1 to NAME_MAX characters. Raises ValueError otherwise."""
     if not isinstance(raw, list) or not all(isinstance(name, str) and name for name in raw):
-        raise ValueError(f"{where}: classes must be a list of names")
+        raise ValueError(f"{where}: {key} must be a list of names")
     if len(raw) > CLASSES_MAX:
-        raise ValueError(f"{where}: it lists {len(raw)} classes; at most {CLASSES_MAX} are allowed")
+        raise ValueError(f"{where}: it lists {len(raw)} {key}; at most {CLASSES_MAX} are allowed")
     long = next((name for name in raw if len(name) > NAME_MAX), None)
     if long is not None:
-        raise ValueError(f'{where}: the class "{long[:40]}..." is longer than {NAME_MAX} characters')
+        raise ValueError(f'{where}: the {word} "{long[:40]}..." is longer than {NAME_MAX} characters')
     twice = next((name for n, name in enumerate(raw) if name in raw[:n]), None)
     if twice is not None:
-        raise ValueError(f'{where}: the class "{twice}" is listed twice')
+        raise ValueError(f'{where}: the {word} "{twice}" is listed twice')
     return tuple(raw)
 
 
@@ -108,8 +117,23 @@ def _numbered(entry: Mapping, name: str, kind: str, where: str) -> Output:
     return Output(name, kind, unit=unit, low=low, high=high)
 
 
+def _pointed(entry: Mapping, name: str, kind: str, where: str) -> Output:
+    """Landmarks as their entry declares them. Raises ValueError."""
+    points = _classes(entry.get("points"), where, "points", "point")
+    if not points:
+        raise ValueError(f"{where}: points must name at least one point")
+    lines = entry.get("lines") or []
+    if (not isinstance(lines, list) or len(lines) > CLASSES_MAX
+            or not all(isinstance(line, list) and len(line) == 2 and all(point in points for point in line) for line in lines)):
+        raise ValueError(f"{where}: lines must be a list of at most {CLASSES_MAX} pairs of its points")
+    within = entry.get("within")
+    if within is not None and positive_number(within) is None:
+        raise ValueError(f"{where}: within must be a number of pixels above 0")
+    return Output(name, kind, points=points, lines=tuple(map(tuple, lines)), within=positive_number(within))
+
+
 READERS: dict[str, Callable[[Mapping, str, str, str], Output]] = {LABEL: _classed, AREAS: _classed, NUMBER: _numbered,
-                                                                    HEAT: _numbered}
+                                                                    HEAT: _numbered, LANDMARKS: _pointed}
 
 
 def read_outputs(raw: object, where: str) -> tuple[tuple[Output, ...], tuple[str, ...]]:

@@ -255,6 +255,7 @@ class Pane {
   /** Draw the marks and fill the card for what the pane holds. */
   render() {
     this.layer.setAreas([], this.hooks.options().areaStrength); // a card that shows areas sets them again
+    this.layer.setLandmarks([]);
     if (!this.file) { this.layer.clear(); this.card.hidden = true; return; }
     const model = this.model;
     const stored = pictureLabels.answersOf(this.shown, this.stored);

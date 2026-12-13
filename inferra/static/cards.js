@@ -12,6 +12,7 @@ const areaText = (mm2) => `${mm2.toFixed(mm2 < 0.1 ? 3 : 2)} mm²`;
  */
 function marksCard(pane, set) {
   const areaParts = [...showAreas(pane, setAreaSources(pane.file, set, "marked")), ...showHeat(pane, setMapSources(pane.file, set, "heat"), set.outputs)];
+  const landmarks = showLandmarks(pane, { found: null, reference: set.landmarks, outputs: set.outputs });
   const marks = set.marks.filter((m) => inside(m, pane.region));
   const counts = {};
   marks.forEach((m) => { counts[m.cls] = (counts[m.cls] || 0) + 1; });
@@ -21,7 +22,7 @@ function marksCard(pane, set) {
   pane.layer.show([], colors, visible, { marks, ringRadius: set.distance, markColors: colors });
   const toggle = (name, shown) => pane.toggleClass(name, shown);
   const labelRows = pictureLabels.rows(set.labels, null);
-  const whole = wholeReference(set);
+  const whole = joinParts(wholeReference(set), landmarks);
   if (labelRows.length && !set.marks.length) {
     fillCard(pane, labelRows[0].cls, labelRows[0].name, "label for the whole picture",
       [...referenceBlocks(labelRows), ...whole.blocks, ...areaParts, make("p", "note small", set.note)]);
@@ -58,7 +59,9 @@ function resultCard(pane, result, scored, set, more = []) {
   // Stored labels are compared here, because the server scores only a run and stored objects and areas
   const labelRows = result.stored ? pictureLabels.rows(result.labels, set ? set.labels : null) : pictureLabels.resultRows(result, set);
   const setLabel = set ? set.label : null, whole = result.whole !== false;
-  const beside = wholeAnswer(result, model.outputs, set, whole);
+  const landmarks = showLandmarks(pane, { found: result.landmarks, reference: set ? set.landmarks : null, outputs: result.landmarks ? model.outputs : [],
+    region: whole || !result.region ? null : { x: result.region[0], y: result.region[1], w: result.region[2], h: result.region[3] }, setLabel, colors: model.colors });
+  const beside = joinParts(wholeAnswer(result, model.outputs, set, whole), landmarks);
   const setScores = (set && result.scores && result.scores[set.id] && result.scores[set.id].areas) || {};
   const areaParts = [...showAreas(pane, result.areaSources ? result.areaSources(setScores) : runAreaSources(result, setScores)),
     ...showHeat(pane, result.heatSources || runHeatSources(result), model.outputs)];

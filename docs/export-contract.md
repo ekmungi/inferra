@@ -48,7 +48,10 @@ is number 1, and 0 is no class; an areas output lists at most 255 classes. Infer
 `high`. A label may say `"ordered": true` when its classes are steps in their order, as in a grade from 1 to 5;
 Inferra 0.9 then also says how many steps the answers are off. Inferra 0.10 also shows the kind `heat`, a strength
 for each pixel, such as how much a model looked at each place. It needs no `classes`, and may say `low` and `high`,
-the values that its weakest and its strongest pixel stand for, always both together, and their `unit`. Objects stay as they are and need no output.
+the values that its weakest and its strongest pixel stand for, always both together, and their `unit`. Inferra 0.11
+also shows the kind `landmarks`, the places of named points, such as the joints of a hand. It names its `points`, a
+list of different names of 1 to 80 characters, at most 500, and needs no `classes`. It may say `lines`, a list of
+pairs of those names that are drawn joined, and `within`, the distance in pixels that counts as right. Objects stay as they are and need no output.
 
 **The lowest number that carries the content.** A writer writes format 1 when its content needs no more: an
 export with only objects has manifest and folder format 1, a model card without `outputs` is format 1, and the
@@ -176,6 +179,7 @@ One per picture, in Inferra's marks format:
 | `areas` | object, optional, folder format 2 | the picture's areas files by output name, described below |
 | `numbers` | object, optional, folder format 2 | the picture's numbers by output name, described below |
 | `heat` | object, optional, folder format 2 | the picture's heat map files by output name, described below |
+| `landmarks` | object, optional, folder format 2 | the places of the picture's points by output name, described below |
 
 **Labels (folder format 2).** A marks file may hold labels for the whole picture beside its objects:
 
@@ -237,6 +241,18 @@ The file is an 8-bit grey PNG beside the marks file whose pixel values are stren
 the strongest. `scale`, the limits of its size and what happens to a file that cannot be read are as for areas.
 Inferra draws one heat map at a time over the picture and scores none: a heat map shows where, not whether an
 answer is right.
+
+**Landmarks (folder format 2).** A marks file may hold, for an output of the kind `landmarks`, the place of each of
+its points in picture pixels, as an object's `x` and `y` are:
+
+```json
+{"picture": "hand-01.png", "marks": [], "landmarks": {"hand": {"wrist": [120.5, 88.0], "thumb tip": null}}}
+```
+
+A point that is `null` or not named has no place: the person did not mark it, or the model did not find it. Inferra
+gives the distance between the reference's and the model's place of every point that has both, and counts a point
+that the reference marks and the model has no place for as not found, outside the mean distance. A place that cannot
+be read is left out.
 
 **Stored answers (folder format 2).** The exporter may hand over what a model's own run saved for each picture,
 so that Inferra shows and scores the model's answers without running it. A model's answers are marks files in
@@ -690,6 +706,11 @@ to 255. Any other array of numbers is read on the output's own scale, from its `
 when the output says neither; a value beyond an end takes that end. Inferra keeps the part inside the region that
 was run, and drops a map the card does not declare or that is no such array, with a warning.
 
+A model whose card declares an output of the kind `landmarks` may return `"landmarks"`: for each such output's name
+an object from the points' names to `[x, y]` in the pixels of the image it was given, or `null` for a point it did not
+find. Inferra turns the places into picture pixels. A run on a part of the picture is compared only on the points
+that the reference marks inside that part. A point or an output the card does not declare is dropped, with a warning.
+
 `objects` may be left out by a model that finds none. Each label has the shape section 2 gives for stored
 answers. Inferra keeps a label only when the card declares its output as a label and lists its class; any other
 label is dropped, and the run says so in a warning. The model sees the region that was run, so its label
@@ -769,7 +790,8 @@ inferra model check <model folder> --pictures <folder> --out <file> [--device au
   it gave none. When the model gave areas, the entry also holds `areas`: for each output's name `png`, the map
   of class numbers as an 8-bit grey PNG in base64, every pixel as the model gave it; `region`, the picture
   pixels it covers as `[x, y, width, height]`; and `classes`. When it gave numbers, the entry also holds `numbers`. When it gave heat maps, the entry also holds `heat`, for each
-  output's name the `png` of its strengths and the `region` it covers, as for areas. An output of a kind this Inferra does not show is
+  output's name the `png` of its strengths and the `region` it covers, as for areas. When it gave landmarks, the entry also holds `landmarks`, as a marks
+  file does. An output of a kind this Inferra does not show is
   named in each picture's `warnings`. For any
   other model the output is format 1, exactly as before.
 - **The model is refused:** exit code 2, a one-line reason on the error stream, and no output file. The

@@ -40,6 +40,9 @@ function wholeAnswer(found, outputs, set, whole) {
     heads: numbers.map((r) => ({ big: pictureNumbers.valueText(r.value, r.unit), label: r.name, line: pictureNumbers.verdictText(r, setLabel, whole) })) };
 }
 
+/** Two parts of a card, each {blocks, heads}, as one, the first one's headlines first. */
+const joinParts = (first, second) => ({ blocks: [...first.blocks, ...second.blocks], heads: [...first.heads, ...second.heads] });
+
 /**
  * The headline {big, label, line} of a card whose picture has maps and nothing else to show first: its areas, or else
  * its heat maps; null without either. where says which part of the picture they are of.

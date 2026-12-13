@@ -25,6 +25,7 @@ from inferra.areas import clean_areas
 from inferra.json_files import positive_number, read_json
 from inferra.label_scores import verdict
 from inferra.labels import clean_labels
+from inferra.landmarks import clean_landmarks
 from inferra.objects import clean_object
 from inferra.overlap import TooMany, score_overlap
 from inferra.picture_numbers import clean_numbers
@@ -38,15 +39,15 @@ ALL = "all"  # the row that ignores class
 
 
 def read_marks_counted(path: Path) -> tuple[dict | None, int]:
-    """A marks file as {"note", "distance", "marks", "labels", "areas", "numbers", "heat"}, and how many boxes and
-    outlines in it could not be read. A label, a number, or an entry of areas or heat that cannot be read is left out
+    """A marks file as {"note", "distance", "marks", "labels", "areas", "numbers", "heat", "landmarks"}, and how
+    many boxes and outlines in it could not be read. A label, a number, a landmark, or an entry of areas or heat that cannot be read is left out
     and logged, and is not part of that count. areas and heat name the picture's map files by output name
     (inferra.areas, inferra.heat_maps).
 
     (None, 0) when the file cannot be read. An entry without a finite centre is dropped; an entry whose box or
     outline is malformed keeps its centre and class without it (inferra.objects.clean_object). At most MAX_MARKS
-    entries are read. labels and numbers hold the picture's own by output name (inferra.labels and
-    inferra.picture_numbers), {} when the file has none.
+    entries are read. labels, numbers and landmarks hold the picture's own by output name (inferra.labels,
+    inferra.picture_numbers and inferra.landmarks), {} when the file has none.
     """
     try:
         raw = read_json(path)
@@ -67,11 +68,13 @@ def read_marks_counted(path: Path) -> tuple[dict | None, int]:
     areas, unread_areas = clean_areas(raw.get("areas"))
     numbers, unread_numbers = clean_numbers(raw.get("numbers"))
     heat, unread_heat = clean_areas(raw.get("heat"))  # a heat map's file is named as an areas file is
-    if unread_labels or unread_areas or unread_numbers or unread_heat:
-        log.warning("%s: %d of its labels, %d of its areas, %d of its numbers and %d of its heat maps could not be read and "
-                    "are left out", path, unread_labels, unread_areas, unread_numbers, unread_heat)
+    landmarks, unread_landmarks = clean_landmarks(raw.get("landmarks"))
+    if unread_labels or unread_areas or unread_numbers or unread_heat or unread_landmarks:
+        log.warning("%s: %d of its labels, %d of its areas, %d of its numbers, %d of its heat maps and %d of its landmarks "
+                    "could not be read and are left out", path, unread_labels, unread_areas, unread_numbers, unread_heat,
+                    unread_landmarks)
     return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks, "labels": labels,
-            "areas": areas, "numbers": numbers, "heat": heat}, unread
+            "areas": areas, "numbers": numbers, "heat": heat, "landmarks": landmarks}, unread
 
 
 def read_marks(path: Path) -> dict | None:

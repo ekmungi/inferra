@@ -1,7 +1,8 @@
 // What the results window shows for each kind of output across a project's pictures: the request that gives its
 // table, the texts over it, the drawn parts, and the pictures it lists. results-window.js holds the window.
-// A view is {path, word, headline(table), detail(table), parts(table, cell, pick), list(table, cell)}: pick(cell)
-// chooses a cell whose pictures are listed, and list gives {title, rows, line(row), back: the button's text or ""}.
+// A view is {path, word, cover, headline(table), detail(table), parts(table, cell, pick), list(table, cell)}: cover, when
+// given, is the word for what one picture's reference holds; pick(cell) chooses a cell whose pictures are listed, and
+// list gives {title, rows, line(row), back: the button's text or ""}.
 
 const resultViews = (() => {
   const views = new Map();
@@ -101,6 +102,27 @@ const resultViews = (() => {
       return { title: cell ? "The chosen picture" : `${number(rows.length)} ${rows.length === 1 ? "picture" : "pictures"}, the largest error first`,
         rows, line: (r) => pictureNumbers.pictureLine(r, shown.unit), back: cell ? "Show every picture" : "" };
     },
+  });
+
+  /** Each point's distances across the pictures. */
+  function byPoint(shown) {
+    const far = (value) => (value === null ? "–" : pictureLandmarks.distanceText(value, shown.mpp));
+    const rows = shown.by_point.map((p) => {
+      const row = make("tr");
+      row.append(make("td", "label", p.name), make("td", "num", far(p.mean)), make("td", "num", far(p.largest)),
+        ...(shown.within === null ? [] : [make("td", "num", p.share === null ? "–" : `${Math.round(100 * p.share)}%`)]), make("td", "num", number(p.missed)));
+      return row;
+    });
+    return table([["", "Point"], ["num", "Mean"], ["num", "Largest"], ...(shown.within === null ? [] : [["num", "Within"]]), ["num", "Not found"]], rows);
+  }
+
+  views.set("landmarks", {
+    path: "landmark-table", word: "landmarks", cover: "landmark",
+    headline: pictureLandmarks.headline,
+    detail: pictureLandmarks.detail,
+    parts: (shown) => (shown.marked ? [byPoint(shown)] : []),
+    list: (shown) => ({ title: `${number(shown.rows.length)} ${shown.rows.length === 1 ? "picture" : "pictures"}, the largest mean distance first`,
+      rows: shown.rows, line: (r) => pictureLandmarks.pictureLine(r, shown.mpp), back: "" }),
   });
 
   return views;

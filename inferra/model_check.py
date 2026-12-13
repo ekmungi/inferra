@@ -151,7 +151,8 @@ def _run_whole(source, detector, spec: ModelSpec, name: str) -> dict:
     areas = {output: packed(held, side=None) for output, held in found.get("areas", {}).items()}
     heat = {output: packed_heat(held, side=None) for output, held in found.get("heat", {}).items()}
     return {**entry, "labels": found.get("labels", {}), **({"areas": areas} if areas else {}),
-            **({"numbers": found["numbers"]} if "numbers" in found else {}), **({"heat": heat} if heat else {})}
+            **({"numbers": found["numbers"]} if "numbers" in found else {}),
+            **({"landmarks": found["landmarks"]} if "landmarks" in found else {}), **({"heat": heat} if heat else {})}
 
 
 def _declares_outputs(spec: ModelSpec) -> bool:

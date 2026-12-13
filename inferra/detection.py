@@ -149,7 +149,8 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
         log.warning("model %s: %s", spec.id, warnings[-1])
     area = (x1 - x0) * source.mpp / 1000 * (y1 - y0) * source.mpp / 1000 if source.mpp else None
     region = (x0, y0, x1, y1)
-    shown = Shown((left, top, left + width, top + height), region, region == (0, 0, source.width, source.height))
+    shown = Shown((left, top, left + width, top + height), region, region == (0, 0, source.width, source.height),
+                  (image.shape[1], image.shape[0]))
     also, dropped = beside(given, spec, shown)
     for text in dropped:
         log.warning("model %s: %s", spec.id, text)

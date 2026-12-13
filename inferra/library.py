@@ -302,8 +302,8 @@ class Library:
 
     def annotations(self, media_id: str) -> list[dict]:
         """The picture's annotations in every human set that holds it: {"id", "label", "shape", "note", "distance",
-        "marks", "labels", "numbers", "outputs", "areas", "heat"} each, in the order the project lists its sets.
-        labels and numbers are the picture's own by output name, outputs what the set declares, and areas and heat what
+        "marks", "labels", "numbers", "outputs", "areas", "heat", "landmarks"} each, in the order the project lists its sets.
+        labels, numbers and landmarks are the picture's own by output name, outputs what the set declares, and areas and heat what
         the page needs of each of the picture's map files (inferra.areas.describe). A file that cannot be read is
         left out."""
         found = []
@@ -312,7 +312,7 @@ class Library:
             if document is not None:
                 found.append({"id": index.id, "label": index.entry.label, "shape": index.entry.shape,
                               "note": document["note"], "distance": document["distance"], "marks": document["marks"],
-                              "labels": document["labels"], "numbers": document["numbers"],
+                              "labels": document["labels"], "numbers": document["numbers"], "landmarks": document["landmarks"],
                               "outputs": [output.to_json() for output in index.entry.outputs],
                               "areas": described_maps(path, document["areas"]), "heat": described_maps(path, document["heat"])})
         return found
@@ -329,11 +329,11 @@ class Library:
         return Areas(found.array, found.extent, classes, named=bool(declared))
 
     def marks(self, media_id: str, set_id: str | None = None) -> dict | None:
-        """A picture's annotations, {"note", "distance", "marks", "labels", "areas", "numbers", "heat"}, in the set with
+        """A picture's annotations, {"note", "distance", "marks", "labels", "areas", "numbers", "heat", "landmarks"}, in the set with
         set_id, or in the first set that holds it; None when there are none."""
         for found in self.annotations(media_id):
             if set_id is None or found["id"] == set_id:
-                return {key: found[key] for key in ("note", "distance", "marks", "labels", "areas", "numbers", "heat")}
+                return {key: found[key] for key in ("note", "distance", "marks", "labels", "areas", "numbers", "heat", "landmarks")}
         return None
 
     def is_marked(self, media_id: str) -> bool:
