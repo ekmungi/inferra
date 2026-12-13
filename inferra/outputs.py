@@ -1,14 +1,16 @@
 """Named outputs: what a set of annotations or a model gives beside objects, each with a name and a kind.
 
 An output is {"name", "kind"} and what its kind adds. The name tells two outputs of one kind apart, such as a
-diagnosis and a grade. This Inferra shows three kinds:
+diagnosis and a grade. This Inferra shows four kinds:
 
 - "label", one class for the whole picture, with its "classes" in the order a table shows them; "ordered": true says
   that the order is one of steps, as in a grade from 1 to 5, so that an answer can be one step off;
 - "areas", a class for each pixel (inferra.areas), with its "classes" in the order of their class numbers, the first
   being number 1;
 - "number", one value for the whole picture (inferra.picture_numbers), with an optional "unit" and the "low" and
-  "high" ends of the values it can take.
+  "high" ends of the values it can take;
+- "heat", a strength for each pixel (inferra.heat_maps), with optionally "low" and "high", the values that its weakest
+  and its strongest pixel stand for, given together, and their "unit".
 
 A manifest or a model card may declare an output of a kind a later Inferra shows; it is skipped and named, never
 refused, so a new kind needs no new format number.
@@ -24,7 +26,8 @@ from inferra.json_files import real_number
 LABEL = "label"  # one class for the whole picture
 AREAS = "areas"  # a class for each pixel
 NUMBER = "number"  # one value for the whole picture
-KINDS = (LABEL, AREAS, NUMBER)  # the kinds this Inferra shows
+HEAT = "heat"  # a strength for each pixel
+KINDS = (LABEL, AREAS, NUMBER, HEAT)  # the kinds this Inferra shows
 AREA_CLASSES_MAX = 255  # classes of one areas output: a pixel of an areas file holds a number from 0 to 255
 NAME_MAX = 80  # characters of an output's name and of a class, as a marks file allows for a class
 OUTPUTS_MAX = 16  # outputs one set or one model may declare
@@ -95,15 +98,18 @@ def _ends(entry: Mapping, where: str) -> tuple[float | None, float | None]:
 
 
 def _numbered(entry: Mapping, name: str, kind: str, where: str) -> Output:
-    """A number as its entry declares it. Raises ValueError."""
+    """A number or a heat map as its entry declares it. Raises ValueError."""
     unit = entry.get("unit") or ""
     if not isinstance(unit, str) or len(unit) > UNIT_MAX:
         raise ValueError(f"{where}: unit must be text of at most {UNIT_MAX} characters")
     low, high = _ends(entry, where)
+    if kind == HEAT and (low is None) != (high is None):
+        raise ValueError(f"{where}: low and high are the two ends of one scale, so give both or neither")
     return Output(name, kind, unit=unit, low=low, high=high)
 
 
-READERS: dict[str, Callable[[Mapping, str, str, str], Output]] = {LABEL: _classed, AREAS: _classed, NUMBER: _numbered}
+READERS: dict[str, Callable[[Mapping, str, str, str], Output]] = {LABEL: _classed, AREAS: _classed, NUMBER: _numbered,
+                                                                    HEAT: _numbered}
 
 
 def read_outputs(raw: object, where: str) -> tuple[tuple[Output, ...], tuple[str, ...]]:

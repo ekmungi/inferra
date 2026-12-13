@@ -28,7 +28,7 @@ class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, byOverlap, areaStrength, setId}, onFrame(frame), onMove(),
+   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, byOverlap, areaStrength, heat, setId}, onFrame(frame), onMove(),
    *   onResults(answers set id, {name, kind} of the output)}
    */
   constructor(index, host, hooks) {
@@ -50,6 +50,7 @@ class Pane {
     this.pending = false;
     this.expanded = false;
     this.hidden = new Set();
+    this.heatShown = undefined; // the heat map chosen in the card, "" for none; undefined until one is chosen
     this.build(host);
   }
 

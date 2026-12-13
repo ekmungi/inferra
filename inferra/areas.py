@@ -150,11 +150,11 @@ def describe(path: Path, scale: float) -> dict | None:
     return {"scale": scale, "extent": [width * scale, height * scale]}
 
 
-def described_areas(marks_file: Path, document: Mapping) -> dict:
-    """What the page needs of each areas file a set's document names for a picture, by output name; the files
-    lie beside the picture's marks file, and one that cannot be used is left out."""
-    found = {name: describe(Path(marks_file).parent / named["file"], named["scale"])
-             for name, named in document["areas"].items()}
+def described_maps(marks_file: Path, named: Mapping[str, Mapping]) -> dict:
+    """What the page needs of each map file, areas or heat, that a set's document names for a picture, by output
+    name; the files lie beside the picture's marks file, and one that cannot be used is left out."""
+    found = {name: describe(Path(marks_file).parent / entry["file"], entry["scale"])
+             for name, entry in named.items()}
     return {name: described for name, described in found.items() if described is not None}
 
 

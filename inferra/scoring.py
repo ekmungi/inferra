@@ -38,9 +38,10 @@ ALL = "all"  # the row that ignores class
 
 
 def read_marks_counted(path: Path) -> tuple[dict | None, int]:
-    """A marks file as {"note", "distance", "marks", "labels", "areas", "numbers"}, and how many boxes and outlines
-    in it could not be read. A label, an areas entry or a number that cannot be read is left out and logged, and is
-    not part of that count. areas names the picture's areas files by output name (inferra.areas).
+    """A marks file as {"note", "distance", "marks", "labels", "areas", "numbers", "heat"}, and how many boxes and
+    outlines in it could not be read. A label, a number, or an entry of areas or heat that cannot be read is left out
+    and logged, and is not part of that count. areas and heat name the picture's map files by output name
+    (inferra.areas, inferra.heat_maps).
 
     (None, 0) when the file cannot be read. An entry without a finite centre is dropped; an entry whose box or
     outline is malformed keeps its centre and class without it (inferra.objects.clean_object). At most MAX_MARKS
@@ -65,11 +66,12 @@ def read_marks_counted(path: Path) -> tuple[dict | None, int]:
     labels, unread_labels = clean_labels(raw.get("labels"))
     areas, unread_areas = clean_areas(raw.get("areas"))
     numbers, unread_numbers = clean_numbers(raw.get("numbers"))
-    if unread_labels or unread_areas or unread_numbers:
-        log.warning("%s: %d of its labels, %d of its areas and %d of its numbers could not be read and are left out", path,
-                    unread_labels, unread_areas, unread_numbers)
+    heat, unread_heat = clean_areas(raw.get("heat"))  # a heat map's file is named as an areas file is
+    if unread_labels or unread_areas or unread_numbers or unread_heat:
+        log.warning("%s: %d of its labels, %d of its areas, %d of its numbers and %d of its heat maps could not be read and "
+                    "are left out", path, unread_labels, unread_areas, unread_numbers, unread_heat)
     return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks, "labels": labels,
-            "areas": areas, "numbers": numbers}, unread
+            "areas": areas, "numbers": numbers, "heat": heat}, unread
 
 
 def read_marks(path: Path) -> dict | None:

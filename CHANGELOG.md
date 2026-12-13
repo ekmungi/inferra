@@ -1,4 +1,15 @@
 # Changelog
+## 0.10.0 (2026-12-13)
+
+- **Heat maps.** A project may hold heat maps, a strength for each pixel, such as how much a model looked at each
+  place: an output of the kind `heat`, and an 8-bit grey picture beside the marks file that names it under `heat`.
+  A pane draws one at a time in one colour over the picture, more solid where it is stronger. Its card chooses the
+  map and shows a legend, and two sliders under Display set how strongly it is drawn and the share of the strongest
+  below which nothing is drawn. Nothing scores a heat map, and the card says so.
+- **Heat maps from a model.** A Python model whose card declares an output of the kind `heat` returns `heat` beside
+  its objects, and `inferra model check` writes each map whole.
+- The contract's formats stay 2. An Inferra before 0.10 skips a heat output with a warning.
+
 ## 0.9.0 (2026-12-13)
 
 - **A number for the whole picture.** A project may hold one value for each picture, such as an age or a count,

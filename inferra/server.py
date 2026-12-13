@@ -27,6 +27,7 @@ from inferra import __version__, sources
 from inferra.area_results import area_routes, set_references, with_areas
 from inferra.detection import detect_frames, detect_region, frame_numbers
 from inferra.file_lock import LockTimeout
+from inferra.heat_maps import heat_routes, with_heat
 from inferra.label_results import label_routes, picture_answers
 from inferra.number_results import number_routes
 from inferra.library import Library
@@ -127,6 +128,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     app.include_router(label_routes(library))
     app.include_router(number_routes(library))
     app.include_router(area_routes(library))
+    app.include_router(heat_routes(library))
 
     @app.get("/api/media")
     def media(project: str | None = None) -> list[dict]:
@@ -225,7 +227,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         compared = scored(result, sets, spec.classes)
         if "areas" in compared:  # the model's areas against each set's, and packed for the page
             compared = with_areas(compared, set_references(library, request.media, sets))
-        return {**compared, "cancelled": False, "model": spec.id, "media": request.media}
+        return {**with_heat(compared), "cancelled": False, "model": spec.id, "media": request.media}
 
     @app.post("/api/detect-range")
     def detect_range(request: RangeRequest) -> dict:

@@ -27,7 +27,7 @@ from fastapi import HTTPException
 
 from inferra import project_actions
 from inferra.annotation_sets import SetIndex, find_set, index_set, new_set, read_document
-from inferra.areas import Areas, described_areas, load_map
+from inferra.areas import Areas, described_maps
 from inferra.case_files import CASE_SUFFIX, sidecar
 from inferra.case_keys import key_map, translated
 from inferra.file_lock import held
@@ -41,6 +41,7 @@ from inferra.project_file import Project, SetEntry, read_project, with_set, writ
 from inferra.project_list import Listed, folder_key, list_projects, read_outside
 from inferra.projects import is_path
 from inferra.sources import Added, MediaInfo, added_models
+from inferra.stored_maps import stored_map
 
 log = logging.getLogger(__name__)
 
@@ -301,9 +302,10 @@ class Library:
 
     def annotations(self, media_id: str) -> list[dict]:
         """The picture's annotations in every human set that holds it: {"id", "label", "shape", "note", "distance",
-        "marks", "labels", "numbers", "outputs", "areas"} each, in the order the project lists its sets. labels and
-        numbers are the picture's own by output name, outputs what the set declares, and areas what the page needs of each of
-        the picture's areas files (inferra.areas.describe). A file that cannot be read is left out."""
+        "marks", "labels", "numbers", "outputs", "areas", "heat"} each, in the order the project lists its sets.
+        labels and numbers are the picture's own by output name, outputs what the set declares, and areas and heat what
+        the page needs of each of the picture's map files (inferra.areas.describe). A file that cannot be read is
+        left out."""
         found = []
         for index, path in self._holding(media_id):
             document = read_document(path)
@@ -312,38 +314,26 @@ class Library:
                               "note": document["note"], "distance": document["distance"], "marks": document["marks"],
                               "labels": document["labels"], "numbers": document["numbers"],
                               "outputs": [output.to_json() for output in index.entry.outputs],
-                              "areas": described_areas(path, document)})
+                              "areas": described_maps(path, document["areas"]), "heat": described_maps(path, document["heat"])})
         return found
 
     def areas_of(self, media_id: str, set_id: str, name: str) -> Areas | None:
         """A picture's areas called name in one listed set, a human set or a model's stored answers: the map, the
         picture pixels it covers and its classes; None when the set holds none or the file cannot be read. A
         set that does not declare the output's classes gets "class 1", "class 2" and so on."""
-        item = self.info(media_id)
-        if item.kind == "video":
+        found = stored_map(self, media_id, set_id, "areas", name)
+        if found is None:
             return None
-        index = next((s for s in self.listing(item.project).sets if s.id == set_id), None)
-        path = index.file_for(item.name) if index is not None else None
-        document = read_document(path) if path is not None else None
-        named = document["areas"].get(name) if document is not None else None
-        if named is None:
-            return None
-        try:
-            array = load_map(path.parent / named["file"])
-        except ValueError as error:
-            log.warning("%s", error)
-            return None
-        declared = classes_of(index.entry.outputs, name, AREAS)
-        classes = declared or tuple(f"class {n}" for n in range(1, int(array.max()) + 1))
-        height, width = array.shape[:2]
-        return Areas(array, (0.0, 0.0, width * named["scale"], height * named["scale"]), classes, named=bool(declared))
+        declared = classes_of(found.index.entry.outputs, name, AREAS)
+        classes = declared or tuple(f"class {n}" for n in range(1, int(found.array.max()) + 1))
+        return Areas(found.array, found.extent, classes, named=bool(declared))
 
     def marks(self, media_id: str, set_id: str | None = None) -> dict | None:
-        """A picture's annotations, {"note", "distance", "marks", "labels", "areas", "numbers"}, in the set with
+        """A picture's annotations, {"note", "distance", "marks", "labels", "areas", "numbers", "heat"}, in the set with
         set_id, or in the first set that holds it; None when there are none."""
         for found in self.annotations(media_id):
             if set_id is None or found["id"] == set_id:
-                return {key: found[key] for key in ("note", "distance", "marks", "labels", "areas", "numbers")}
+                return {key: found[key] for key in ("note", "distance", "marks", "labels", "areas", "numbers", "heat")}
         return None
 
     def is_marked(self, media_id: str) -> bool:

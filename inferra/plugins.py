@@ -15,7 +15,7 @@ than 200 points is simplified, and one that cannot be read is left out with a wa
 A card may declare "outputs", named results beside objects (inferra.outputs), such as a label for the whole
 picture: {"name": "diagnosis", "kind": "label", "classes": ["benign", "malignant"]}. Its detect may then return
 {"objects": [...], "labels": {"diagnosis": {"cls": "benign", "score": 0.9, "scores": {...}}}} in place of the
-list of objects; an output of the kind "areas" or "number" comes back under "areas" or "numbers" in the same way,
+list of objects; an output of the kind "areas", "number" or "heat" comes back under "areas", "numbers" or "heat" in the same way,
 as docs/export-contract.md describes. Such a card says "format": 2: in a card of format 1, or without a format, "outputs" is not read,
 because a card written before outputs existed may use the key for something of its own.
 

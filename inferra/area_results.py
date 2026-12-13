@@ -29,6 +29,15 @@ SetId = Annotated[str, Query(min_length=1, max_length=40)]
 OutputName = Annotated[str, Query(min_length=1, max_length=80)]
 
 
+def cut_to(whole: Areas, region: Rectangle) -> Areas:
+    """The part of a map of the picture a model was shown that lies in the region, as fine as the model gave it."""
+    rows, columns = whole.array.shape[:2]
+    shown = whole.extent
+    inside = (max(1, round(rows * (region[3] - region[1]) / (shown[3] - shown[1]))),
+              max(1, round(columns * (region[2] - region[0]) / (shown[2] - shown[0]))))
+    return Areas(sample(whole, region, inside), region, whole.classes)
+
+
 def run_areas(raw: object, spec, shown: Rectangle, region: Rectangle) -> tuple[dict[str, Areas], int]:
     """The areas a model gave for the picture it was shown, cut to the region, and how many were dropped.
 
@@ -52,11 +61,7 @@ def run_areas(raw: object, spec, shown: Rectangle, region: Rectangle) -> tuple[d
             dropped += 1
             continue
         numbers = np.where((array >= 0) & (array <= len(declared[name])), array, 0).astype(np.uint8)
-        whole = Areas(numbers, shown, declared[name])
-        # As fine as the model gave it: the part of its map inside the region, point for point
-        rows = max(1, round(numbers.shape[0] * (region[3] - region[1]) / (shown[3] - shown[1])))
-        columns = max(1, round(numbers.shape[1] * (region[2] - region[0]) / (shown[2] - shown[0])))
-        kept[name] = Areas(sample(whole, region, (rows, columns)), region, declared[name])
+        kept[name] = cut_to(Areas(numbers, shown, declared[name]), region)
     return kept, dropped
 
 

@@ -377,3 +377,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 /* Areas: the strength slider under Display */
 .areas-row { display: flex; align-items: center; gap: 8px; }
 .areas-row input { flex: 1; min-width: 0; accent-color: var(--accent); }
+
+/* Heat maps: the choice and the legend in a pane's card */
+.heat-choice { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.heat-choice select { flex: 1; min-width: 0; }
+.heat-bar { height: 10px; border-radius: 2px; background-color: #8a8a8a; }
+.heat-ends { display: flex; justify-content: space-between; margin-top: 2px; }

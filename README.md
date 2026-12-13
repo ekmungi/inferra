@@ -105,6 +105,13 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   right, the model's value upward, so a right answer lies on the diagonal), and the pictures with the largest
   error first. A click on a point finds its picture. The 95% range assumes that the differences spread evenly
   around their mean, which few pictures or one far-off picture can spoil; the plot shows whether they do.
+- **Heat maps**: a project may also hold heat maps, a strength for each pixel, such as how much a model looked at
+  each place or how unsure it was there. They come as a small grey picture, from white for the strongest to black,
+  at the picture's size or coarser. A pane draws one at a time in one colour, more solid where the strength is
+  higher; the list in its card chooses which, or none, and the legend says what the weakest and the strongest stand
+  for. Under Display, **Heat maps** sets how strongly they are drawn, and **Leave out below** clears everything
+  weaker than a share of the strongest. Nothing scores a heat map, because it shows where and not whether an answer
+  is right.
 - **A label with steps**: when a label's classes are steps in an order, such as a grade from 1 to 5, the window
   also says how many answers are right or one step off, and the quadratic weighted kappa, an agreement that
   counts an answer two steps off four times as much as one step.
@@ -474,6 +481,10 @@ whose output channel is highest: `"areas": {"output": "tissue", "channels": [1, 
 A model may give one number for the picture: the card declares `{"name": "age", "kind": "number", "unit": "years"}`,
 and `detect` adds `"numbers": {"age": 41.5}`, or `{"value": 41.5, "low": 38, "high": 45}` with the range the model
 gives for it.
+
+A model may give heat maps: the card declares `{"name": "attention", "kind": "heat"}`, and `detect` adds `"heat":
+{"attention": <a 2-D array>}`, of whole numbers from 0 to 255 or of other numbers from 0 to 1. When the values are on
+another scale, the card says so with `"low"`, `"high"` and `"unit"`.
 
 `outputs` is read only in a card that says `"format": 2`. A model that finds objects too adds `"objects": [...]`
 to what it returns. The model sees the region that was

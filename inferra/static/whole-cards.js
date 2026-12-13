@@ -40,6 +40,17 @@ function wholeAnswer(found, outputs, set, whole) {
     heads: numbers.map((r) => ({ big: pictureNumbers.valueText(r.value, r.unit), label: r.name, line: pictureNumbers.verdictText(r, setLabel, whole) })) };
 }
 
+/**
+ * The headline {big, label, line} of a card whose picture has maps and nothing else to show first: its areas, or else
+ * its heat maps; null without either. where says which part of the picture they are of.
+ */
+function mapsHead(areaNames, heatNames, where) {
+  const names = areaNames.length ? areaNames : heatNames, many = names.length !== 1;
+  if (!names.length) return null;
+  const label = areaNames.length ? (many ? "sets of areas" : "areas") : (many ? "heat maps" : "heat map");
+  return { big: many ? number(names.length) : names[0], label, line: where };
+}
+
 /** The buttons that open the results window on each output of a model's stored answers that a table can be made of. */
 function acrossButtons(pane, stored) {
   return stored.outputs.filter((o) => resultViews.has(o.kind)).map((o, n, all) => allPicturesButton(pane, stored.id, o, all.length > 1));

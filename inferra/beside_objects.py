@@ -1,7 +1,7 @@
-"""What a model gives beside its objects for the picture it was shown: labels, areas and numbers.
+"""What a model gives beside its objects for the picture it was shown: labels, areas, numbers and heat maps.
 
 A model's detect returns the list of its objects, or an object {"objects": [...], "labels": {...}, "areas": {...},
-"numbers": {...}}, every key optional. Only what the model's card declares (inferra.outputs) is kept, and a run says
+"numbers": {...}, "heat": {...}}, every key optional. Only what the model's card declares (inferra.outputs) is kept, and a run says
 how much of the rest it dropped, so that a wrong name in a card is seen rather than guessed at.
 """
 
@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 from typing import NamedTuple
 
 from inferra.area_results import run_areas
+from inferra.heat_maps import run_heat
 from inferra.labels import clean_labels
 from inferra.outputs import LABEL, NUMBER
 from inferra.picture_numbers import clean_numbers
@@ -55,6 +56,12 @@ def _numbers_warning(count: int) -> str:
             "or they are no numbers.")
 
 
+def _heat_warning(count: int) -> str:
+    """What a run says when the model gave heat maps that could not be used."""
+    maps = "1 heat map from the model was" if count == 1 else f"{count:,} heat maps from the model were"
+    return f"{maps} dropped, because the model's card declares no heat output of that name or it is no 2-D array of numbers."
+
+
 def declared_labels(raw: object, spec: ModelSpec) -> tuple[dict, int]:
     """The labels a model gave that its card declares, and how many were dropped: one that cannot be read, one
     for an output the card does not declare as a label, and one whose class is not among the output's classes."""
@@ -78,8 +85,8 @@ def beside(given: Mapping, spec: ModelSpec, shown: Shown) -> tuple[dict, list[st
 
     For a model whose card declares outputs the result holds "labels" (inferra.labels) and "whole", whether the run
     covered the whole picture. It holds "areas", each output's map inside the region (inferra.areas.Areas, for the
-    caller to pack), and "numbers" (inferra.picture_numbers) when the model gave any that its card declares. A model
-    without outputs keeps the result it always had.
+    caller to pack), "numbers" (inferra.picture_numbers) and "heat", as areas are (inferra.heat_maps), when the model
+    gave any that its card declares. A model without outputs keeps the result it always had.
     """
     result, warnings = {}, []
     if spec.outputs or given.get("labels") is not None:
@@ -95,4 +102,8 @@ def beside(given: Mapping, spec: ModelSpec, shown: Shown) -> tuple[dict, list[st
         numbers, dropped = declared_of(given["numbers"], spec, NUMBER, clean_numbers)
         warnings += [_numbers_warning(dropped)] if dropped else []
         result = {**result, **({"numbers": numbers} if numbers else {})}
+    if given.get("heat") is not None:
+        heat, dropped = run_heat(given["heat"], spec, shown.box, shown.region)
+        warnings += [_heat_warning(dropped)] if dropped else []
+        result = {**result, **({"heat": heat} if heat else {})}
     return result, warnings

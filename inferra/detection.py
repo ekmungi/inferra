@@ -1,6 +1,6 @@
 """Run a model on a region of a picture, a slide or a video frame, and return what it found in image pixels.
 
-A model whose card declares outputs (inferra.outputs) may also give labels, areas and numbers for what it was shown
+A model whose card declares outputs (inferra.outputs) may also give labels, areas, numbers and heat maps for what it was shown
 (inferra.beside_objects); a run that covers the whole picture is the only one whose label or number can be compared
 with the picture's reference.
 """
@@ -190,7 +190,7 @@ def detect_frames(source, detector, spec: ModelSpec, frames: list[int], x: float
             break  # the video turned out shorter than its stated frame count
         try:
             found = detect_region(source, detector, spec, x, y, w, h, frame=frame, cancel=stop, max_pixels=max_pixels, report=False)
-            results.append({key: value for key, value in found.items() if key != "areas"})  # a range of frames keeps no maps
+            results.append({key: value for key, value in found.items() if key not in ("areas", "heat")})  # a range of frames keeps no maps
         except ValueError:
             if frame >= source.frames:  # this frame was past the real end, and the count is now corrected
                 break

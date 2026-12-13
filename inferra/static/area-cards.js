@@ -6,10 +6,8 @@ const share = (value) => (value === null || value === undefined ? "–" : `${(10
 /** A set's areas for the open file as sources: where the map comes from, the picture pixels it covers, its classes. */
 function setAreaSources(file, held, group, scores = {}) {
   const declared = Object.fromEntries((held.outputs || []).filter((o) => o.kind === "areas").map((o) => [o.name, o.classes]));
-  return Object.entries(held.areas || {}).map(([name, found]) => ({
-    name, group, classes: declared[name] || [], rect: [0, 0, found.extent[0], found.extent[1]], score: scores[name] || null,
-    address: `/api/media/${encodeURIComponent(file.id)}/areas?set=${encodeURIComponent(held.id)}&output=${encodeURIComponent(name)}&v=${encodeURIComponent(file.version || "")}`,
-  }));
+  return setMapSources(file, held, "areas").map((source) => ({
+    ...source, group, classes: declared[source.name] || [], score: scores[source.name] || null }));
 }
 
 /** A run's areas as sources; scores holds the chosen set's comparison of each, by output name. */

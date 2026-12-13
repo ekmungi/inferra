@@ -53,7 +53,7 @@ function labelCard(pane, rows, setLabel, whole, more) {
  * null when the model's run saved none for it; set: the human set the answer is compared with, or null.
  */
 function answersCard(pane, stored, set) {
-  const beside = stored ? [stored.areas, stored.numbers].some((held) => Object.keys(held || {}).length) : false;
+  const beside = stored ? [stored.areas, stored.numbers, stored.heat].some((held) => Object.keys(held || {}).length) : false;
   if (stored && (stored.marks.length || stored.classes.length || beside)) { storedObjectsCard(pane, stored, set); return; }
   pane.layer.clear();
   const rows = stored ? pictureLabels.rows(stored.labels, set ? set.labels : null) : [];
@@ -88,6 +88,7 @@ function storedObjectsCard(pane, stored, set) {
   const classes = unique([...stored.classes, ...Object.keys(counts)]);
   const result = { objects: stored.marks, counts, scores: stored.scores || {}, labels: stored.labels, numbers: stored.numbers, whole: true, area_mm2: null, stored: true,
     areaNames: Object.keys(stored.areas || {}), areaSources: (scores) => setAreaSources(pane.file, stored, "found", scores),
+    heatSources: setMapSources(pane.file, stored, "heat"),
     modelInfo: { outputs: stored.outputs, classes, target_classes: classes, colors: {}, count_label: "", description: STORED_NOTE } };
   resultCard(pane, result, humanSets.scoreFor(result, set, pane.hooks.options().byOverlap), set,
     acrossButtons(pane, stored));

@@ -79,7 +79,7 @@ class MarkLayer {
     this.visible = new Set();
     this.ringRadius = 8;
     this.strengths = { dim: false, onlyMistakes: false };
-    this.areas = []; // the areas drawn under the marks: [{canvas, rect: [x, y, width, height] in image pixels}]
+    this.areas = []; // the areas drawn under the marks: [{canvas, rect: [x, y, width, height] in image pixels, strength}]
     this.areaStrength = 0.45;
     this.drawn = null; // where the view was at the last drawing (viewKey)
     // While the view moves the viewer reports each frame twice, as an animation and as an update: draw it once
@@ -125,6 +125,9 @@ class MarkLayer {
     this.areas = areas;
     this.areaStrength = strength;
   }
+
+  /** One more map to draw over the areas and under the marks, {canvas, rect, strength}, at the next drawing. */
+  addMap(map) { this.areas = [...this.areas, map]; }
 
   /**
    * One batch per class, shape and strength for the items on screen, each a few paths of up to PATH_POINTS
@@ -180,8 +183,8 @@ class MarkLayer {
     // Areas lie under everything else: each map is stretched over the picture pixels it covers, its pixels kept
     // sharp, so a class never blurs into its neighbour
     ctx.imageSmoothingEnabled = false;
-    ctx.globalAlpha = this.areaStrength;
-    for (const { canvas: map, rect } of this.areas) {
+    for (const { canvas: map, rect, strength = this.areaStrength } of this.areas) {
+      ctx.globalAlpha = strength;
       ctx.drawImage(map, origin.x + rect[0] * scale, origin.y + rect[1] * scale, rect[2] * scale, rect[3] * scale);
     }
     ctx.globalAlpha = 1;

@@ -11,7 +11,7 @@ const areaText = (mm2) => `${mm2.toFixed(mm2 < 0.1 ? 3 : 2)} mm²`;
  * marks, labels, numbers}. A picture without objects shows its label, or else its number, as the card's headline.
  */
 function marksCard(pane, set) {
-  const areaParts = showAreas(pane, setAreaSources(pane.file, set, "marked"));
+  const areaParts = [...showAreas(pane, setAreaSources(pane.file, set, "marked")), ...showHeat(pane, setMapSources(pane.file, set, "heat"), set.outputs)];
   const marks = set.marks.filter((m) => inside(m, pane.region));
   const counts = {};
   marks.forEach((m) => { counts[m.cls] = (counts[m.cls] || 0) + 1; });
@@ -32,10 +32,9 @@ function marksCard(pane, set) {
     fillCard(pane, big, label, line, [...whole.blocks, ...areaParts, make("p", "note small", set.note)]);
     return;
   }
-  const areaNames = Object.keys(set.areas || {});
-  if (areaNames.length && !set.marks.length) {
-    fillCard(pane, areaNames.length === 1 ? areaNames[0] : number(areaNames.length), areaNames.length === 1 ? "areas" : "sets of areas",
-      "a class for each pixel, on the whole picture", [...areaParts, make("p", "note small", set.note)]);
+  const maps = mapsHead(Object.keys(set.areas || {}), Object.keys(set.heat || {}), "on the whole picture");
+  if (maps && !set.marks.length) {
+    fillCard(pane, maps.big, maps.label, maps.line, [...areaParts, make("p", "note small", set.note)]);
     return;
   }
   fillCard(pane, number(marks.length), marks.length === 1 ? "human annotation" : "human annotations",
@@ -61,12 +60,12 @@ function resultCard(pane, result, scored, set, more = []) {
   const setLabel = set ? set.label : null, whole = result.whole !== false;
   const beside = wholeAnswer(result, model.outputs, set, whole);
   const setScores = (set && result.scores && result.scores[set.id] && result.scores[set.id].areas) || {};
-  const areaParts = showAreas(pane, result.areaSources ? result.areaSources(setScores) : runAreaSources(result, setScores));
+  const areaParts = [...showAreas(pane, result.areaSources ? result.areaSources(setScores) : runAreaSources(result, setScores)),
+    ...showHeat(pane, result.heatSources || runHeatSources(result), model.outputs)];
   if (!names.length && !labelRows.length && (areaParts.length || beside.heads.length)) {
     pane.layer.clear();
-    const areaNames = result.areaNames || Object.keys(result.areas || {});
-    const head = beside.heads[0] || { big: areaNames.length === 1 ? areaNames[0] : number(areaNames.length),
-      label: areaNames.length === 1 ? "areas" : "sets of areas", line: result.stored ? "on the whole picture" : pane.where() };
+    const heatNames = (result.heatSources || runHeatSources(result)).map((source) => source.name);
+    const head = beside.heads[0] || mapsHead(result.areaNames || Object.keys(result.areas || {}), heatNames, result.stored ? "on the whole picture" : pane.where());
     fillCard(pane, head.big, head.label, head.line,
       [...beside.blocks, ...areaParts, make("p", "muted small", result.stored ? STORED_NOTE : `Run in ${result.seconds.toFixed(2)} s.`),
         make("p", "muted small", (!result.stored && model.description) || ""), ...modelNotes(model), ...more]);

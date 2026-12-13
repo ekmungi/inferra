@@ -1,6 +1,6 @@
 [project]
 name = "inferra"
-version = "0.9.0"
+version = "0.10.0"
 description = "See what an image model finds in your pictures, videos and slides, with up to four models side by side."
 readme = "README.md"
 license = "MIT"
