@@ -8,7 +8,8 @@ The class has load(folder, device, options) and detect(image). The image is an R
 returns one dictionary per object found, {"x", "y", "cls", "score"}, with the centre in pixels from
 the image's top-left corner, and optionally "box": [left, top, right, bottom] and "outline": [[x, y], ...]
 (at least 3 points, the first not written again at the end) in the same pixels. The centre is what is
-counted and compared with human annotations; the box and the outline are only drawn. An outline of more
+counted and compared with human annotations; the box and the outline are drawn, and compared when the page pairs
+by overlap. An outline of more
 than 200 points is simplified, and one that cannot be read is left out with a warning, its object kept.
 
 A card may declare "outputs", named results beside objects (inferra.outputs), such as a label for the whole

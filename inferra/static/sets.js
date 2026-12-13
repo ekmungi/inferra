@@ -91,17 +91,22 @@ const humanSets = (() => {
   }
 
   /**
-   * A run's result compared with one set: {score: {rows, by_class, distance}, objects, marks}, where objects
-   * and marks (the set's marks inside the region) carry "paired". null when the result was not scored against
-   * the set. Neither the result nor the set is changed.
+   * A run's result compared with one set: {score: {rows, by_class, distance, rule, share, noOverlap}, objects,
+   * marks}, where objects and marks (the set's marks inside the region) carry "paired". byOverlap asks for the
+   * comparison by how much the shapes overlap: rule is then "overlap" and share the overlap that pairs. When
+   * that comparison could not be made, because a find or an annotation here has no shape, the comparison by
+   * distance is given with noOverlap true. null when the result was not scored against the set. Neither the
+   * result nor the set is changed.
    */
-  function scoreFor(result, set) {
+  function scoreFor(result, set, byOverlap = false) {
     const scored = set && result.scores && result.scores[set.id];
     if (!scored) return null;
+    const used = byOverlap && scored.overlap ? scored.overlap : scored;
     return {
-      score: { rows: scored.rows, by_class: scored.by_class, distance: scored.distance },
-      objects: result.objects.map((o, i) => ({ ...o, paired: !!scored.paired[i] })),
-      marks: scored.in_region.map((index, k) => ({ ...set.marks[index], paired: !!scored.mark_paired[k] })),
+      score: { rows: used.rows, by_class: used.by_class, distance: scored.distance, rule: used === scored ? "distance" : "overlap",
+        share: used === scored ? null : used.share, noOverlap: !!byOverlap && !scored.overlap },
+      objects: result.objects.map((o, i) => ({ ...o, paired: !!used.paired[i] })),
+      marks: scored.in_region.map((index, k) => ({ ...set.marks[index], paired: !!used.mark_paired[k] })),
     };
   }
 

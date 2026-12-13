@@ -42,7 +42,8 @@ def test_the_project_lists_its_human_sets_and_its_stored_answers_apart(pets):
     (reference,) = project["sets"]
     assert reference["label"] == "Reference standard" and reference["outputs"] == [ANIMAL]
     (stored,) = project["answers"]
-    assert stored == {"id": stored["id"], "model": RUN, "label": f"{RUN} (stored answers)", "outputs": [ANIMAL]}
+    assert stored == {"id": stored["id"], "model": RUN, "label": f"{RUN} (stored answers)", "outputs": [ANIMAL],
+                      "classes": []}
     assert stored["id"] != reference["id"] and project["models"] == []
 
 

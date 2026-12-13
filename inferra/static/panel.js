@@ -16,9 +16,10 @@ class Panel {
     this.marks = $("show-marks");
     this.mistakes = $("only-mistakes");
     this.dim = $("dim-correct");
+    this.overlap = $("by-overlap");
     // The boxes start as they were left at the last visit, and each change is kept for the next
     const kept = display.read(localStorage.getItem(display.STORE));
-    [[this.marks, kept.marks], [this.mistakes, kept.onlyMistakes], [this.dim, kept.dim]].forEach(([box, checked]) => {
+    [[this.marks, kept.marks], [this.mistakes, kept.onlyMistakes], [this.dim, kept.dim], [this.overlap, kept.byOverlap]].forEach(([box, checked]) => {
       box.checked = checked;
       box.addEventListener("change", () => {
         localStorage.setItem(display.STORE, display.write(this.options()));
@@ -63,17 +64,19 @@ class Panel {
    * file: the open file's details, or null when no file is open. */
   showMarksState(file) {
     const hasMarks = !!(file && file.sets && file.sets.length);
-    [this.marks, this.mistakes, this.dim, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
+    [this.marks, this.mistakes, this.dim, this.overlap, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
     $("display-body").classList.toggle("no-marks", !hasMarks);
     $("no-marks-note").hidden = hasMarks || !file;
   }
 
   /**
    * The display options: whether the models' panes show the marks, whether only mistakes, whether the correct
-   * matches are dimmed, and the set the models' panes use.
+   * matches are dimmed, whether finds pair with annotations by the overlap of their shapes, and the set the
+   * models' panes use.
    */
   options() {
-    return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, dim: this.dim.checked, setId: this.setId };
+    return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, dim: this.dim.checked,
+      byOverlap: this.overlap.checked, setId: this.setId };
   }
 
   /**

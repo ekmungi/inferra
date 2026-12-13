@@ -1,4 +1,4 @@
-"""A model's stored answers for a picture, and one label across the pictures of a project.
+"""A model's stored answers for a picture, labels and objects, and one label across the pictures of a project.
 
 A project made from a hand-over folder may hold, beside its human annotation sets, sets of stored answers: what a
 model's own run saved for each picture (inferra.project_file.SetEntry.answers_of). This module reads them for the
@@ -8,6 +8,7 @@ page: the answers of one picture, and the table of right and wrong answers acros
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -15,8 +16,12 @@ from fastapi import APIRouter, HTTPException, Query
 from inferra.annotation_sets import SetIndex, read_document
 from inferra.label_scores import table
 from inferra.outputs import LABEL, classes_of
+from inferra.scoring import scored
 
 SET_ID_MAX = 40  # characters of a set id in a request; an id is 12 hex digits
+# A region [x, y, w, h] that holds every mark, because stored objects are of the whole picture. Its numbers are
+# finite on purpose: an infinite corner plus an infinite width is not a number, and nothing would lie inside.
+WHOLE = (-1e18, -1e18, 2e18, 2e18)
 SetId = Annotated[str, Query(min_length=1, max_length=SET_ID_MAX)]  # a set id as a request names it
 OutputName = Annotated[str, Query(min_length=1, max_length=80)]  # an output's name as a request names it
 
@@ -30,12 +35,22 @@ def answers_json(index: SetIndex) -> dict:
     """A set of stored answers as the project list names it."""
     entry = index.entry
     return {"id": index.id, "model": entry.answers_of, "label": entry.label,
-            "outputs": [output.to_json() for output in entry.outputs]}
+            "outputs": [output.to_json() for output in entry.outputs], "classes": list(entry.classes)}
 
 
-def picture_answers(library, media_id: str) -> list[dict]:
+def _object_scores(index: SetIndex, document: Mapping, sets: Sequence[Mapping]) -> dict:
+    """A model's stored objects of one picture compared with each human set of the picture, as a run's objects are
+    (inferra.scoring.scored), for the whole picture; with the verdicts on the stored labels."""
+    result = {"objects": document["marks"], "region": WHOLE, "labels": document["labels"], "whole": True}
+    return scored(result, sets, index.entry.classes)["scores"]
+
+
+def picture_answers(library, media_id: str, sets: Sequence[Mapping] = ()) -> list[dict]:
     """The stored answers of one picture: for each answers set of its project that holds the picture, the set's
-    id, its model, its label, its outputs and the picture's labels. A file that cannot be read is left out."""
+    id, its model, its label, its outputs, its object classes, and the picture's labels and stored objects
+    ("marks"). A set that holds objects also gives "scores": the objects compared with each of the picture's
+    human sets, which sets holds as inferra.library.Library.annotations gives them. A file that cannot be read is
+    left out."""
     item = library.info(media_id)
     if item.kind == "video":
         return []
@@ -43,8 +58,12 @@ def picture_answers(library, media_id: str) -> list[dict]:
     for index in library.listing(item.project).sets:
         path = index.file_for(item.name) if is_answers(index) else None
         document = read_document(path) if path is not None else None
-        if document is not None:
-            found.append({**answers_json(index), "labels": document["labels"]})
+        if document is None:
+            continue
+        answer = {**answers_json(index), "labels": document["labels"], "marks": document["marks"]}
+        if index.entry.classes or document["marks"]:
+            answer["scores"] = _object_scores(index, document, sets)
+        found.append(answer)
     return found
 
 

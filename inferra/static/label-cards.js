@@ -53,6 +53,7 @@ function labelCard(pane, rows, setLabel, whole, more) {
  * null when the model's run saved none for it; set: the human set the answer is compared with, or null.
  */
 function answersCard(pane, stored, set) {
+  if (stored && (stored.marks.length || stored.classes.length)) { storedObjectsCard(pane, stored, set); return; }
   pane.layer.clear();
   const rows = stored ? pictureLabels.rows(stored.labels, set ? set.labels : null) : [];
   if (!rows.length) {
@@ -60,10 +61,30 @@ function answersCard(pane, stored, set) {
       stored ? "The stored answer for this picture holds no label." : "The model's run saved no answer for this picture.", []);
     return;
   }
+  labelCard(pane, rows, set ? set.label : null, true, [allPicturesButton(pane, stored.id, rows[0].name), make("p", "muted small", STORED_NOTE)]);
+}
+
+const STORED_NOTE = "Stored answers: what the model's own run saved. Nothing was run here.";
+
+/** The button that opens the results window on one label of a model's stored answers. */
+function allPicturesButton(pane, answersId, output) {
   const all = make("button", "all-pictures", "All pictures of this project");
   all.type = "button";
   all.title = "Right and wrong answers across this project's pictures, with the worst mistakes first";
-  all.addEventListener("click", () => pane.hooks.onResults(stored.id, rows[0].name));
-  labelCard(pane, rows, set ? set.label : null, true,
-    [all, make("p", "muted small", "Stored answers: what the model's own run saved. Nothing was run here.")]);
+  all.addEventListener("click", () => pane.hooks.onResults(answersId, output));
+  return all;
+}
+
+/**
+ * The card of stored answers that hold objects: drawn and compared with the set as a model's run is, for the
+ * whole picture, by distance or by the overlap of the shapes as the display options say.
+ */
+function storedObjectsCard(pane, stored, set) {
+  const counts = {};
+  stored.marks.forEach((o) => { counts[o.cls] = (counts[o.cls] || 0) + 1; });
+  const result = { objects: stored.marks, counts, scores: stored.scores || {}, labels: stored.labels, whole: true, area_mm2: null, stored: true,
+    modelInfo: { classes: stored.classes, target_classes: stored.classes, colors: {}, count_label: "", description: STORED_NOTE } };
+  const labelled = Object.keys(stored.labels);
+  resultCard(pane, result, humanSets.scoreFor(result, set, pane.hooks.options().byOverlap), set,
+    labelled.length ? [allPicturesButton(pane, stored.id, labelled[0])] : []);
 }

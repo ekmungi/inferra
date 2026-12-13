@@ -119,6 +119,7 @@
         </div>
         <label class="needs-marks"><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
         <label class="needs-marks" title="A model's find and a human annotation that match are drawn faint, so the missed and extra ones stand out"><input id="dim-correct" type="checkbox"> Dim the correct ones</label>
+        <label class="needs-marks" title="A find and a human annotation pair when their outlines or boxes overlap by at least half, not when their centres are near. It needs an outline or a box on every find and every annotation; otherwise they pair by distance, and the card says so."><input id="by-overlap" type="checkbox"> Pair by how much the shapes overlap</label>
         <p id="no-marks-note" class="small muted" hidden>This file has no human annotations, so there is nothing to show or to score the models against. Add annotations made with another tool in Project settings, part 2.</p>
       </div>
       </section>

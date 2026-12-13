@@ -35,8 +35,10 @@ function marksCard(pane, set) {
  * {score: {rows, by_class, distance}, objects, marks} with "paired" on each object and mark, or null when the
  * file has no set; set: that set {id, label, note}, whose note the card shows. A model that gave labels for the
  * picture shows them above its counts, and a model that finds no objects shows its label as the headline.
+ * result.stored marks a model's stored answers, which were not run and are of the whole picture; more holds
+ * parts to add at the end of the details.
  */
-function resultCard(pane, result, scored, set) {
+function resultCard(pane, result, scored, set, more = []) {
   const model = result.modelInfo;
   const names = unique([...model.classes, ...Object.keys(result.counts)]);
   const colors = Object.fromEntries(names.map((n) => [n, classColor("found", n, model.colors)]));
@@ -55,10 +57,10 @@ function resultCard(pane, result, scored, set) {
     pane.layer.show(result.objects, colors, visible);
     const total = model.target_classes.reduce((sum, c) => sum + (result.counts[c] || 0), 0);
     const label = model.count_label || (total === 1 ? "object" : "objects");
-    const line = result.area_mm2 ? `${pane.where()}: ${areaText(result.area_mm2)}, ${number(Math.round(total / result.area_mm2))} per mm²` : pane.where();
+    const where = result.stored ? "on the whole picture" : pane.where();
+    const line = result.area_mm2 ? `${where}: ${areaText(result.area_mm2)}, ${number(Math.round(total / result.area_mm2))} per mm²` : where;
     fillCard(pane, number(total), label, line, [...labelParts, countTable(result.counts, names, colors, result.area_mm2, pane.hidden, toggle),
-      make("p", "muted small", `${number(result.objects.length)} found in all, in ${result.seconds.toFixed(2)} s.`),
-      make("p", "muted small", model.description || ""), ...modelNotes(model)]);
+      make("p", "muted small", foundText(result)), make("p", "muted small", model.description || ""), ...modelNotes(model), ...more]);
     return;
   }
   const options = pane.hooks.options();
@@ -73,12 +75,23 @@ function resultCard(pane, result, scored, set) {
   const extra = all.found - all.paired;
   // Which set the counts come from, when there is a choice or the chosen set does not hold this file
   const named = pane.file.sets.length > 1 || set.id !== options.setId ? ` The counts come from the set "${set.label}".` : "";
-  const rule = `A find pairs with a human annotation within ${number(score.distance)} pixels`
-    + (score.by_class ? ", when both are the same class." : ", whatever its class.") + named;
+  const how = score.rule === "overlap"
+    ? `when their shapes overlap by at least ${Math.round(score.share * 100)}% (the shared area over the area of both together)`
+    : `within ${number(score.distance)} pixels`;
+  const rule = `A find pairs with a human annotation ${how}`
+    + (score.by_class ? ", when both are the same class." : ", whatever its class.")
+    + (score.noOverlap ? " Paired by distance, because a find or an annotation here has no outline and no box to overlap." : "")
+    + (result.stored ? " Stored answers are compared on the whole picture." : "") + named;
   fillCard(pane, all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
     extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
-    [...labelParts, scoreTable(score.rows, colors, pane.hidden, toggle), make("p", "muted small", rule),
-      make("p", "note small", set.note), make("p", "muted small", model.description || ""), ...modelNotes(model)]);
+    [...labelParts, scoreTable(score.rows, colors, pane.hidden, toggle, score.rule === "overlap"), make("p", "muted small", rule),
+      make("p", "note small", set.note), make("p", "muted small", model.description || ""), ...modelNotes(model), ...more]);
+}
+
+/** How many objects a result holds and how long the run took; stored answers were not run. */
+function foundText(result) {
+  const found = `${number(result.objects.length)} found in all`;
+  return result.stored ? `${found}, in the stored answers.` : `${found}, in ${result.seconds.toFixed(2)} s.`;
 }
 
 /** What the server notes about a model, such as an output of its card that this Inferra does not show. */

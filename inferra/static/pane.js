@@ -28,7 +28,7 @@ class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, setId}, onFrame(frame), onMove(),
+   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, byOverlap, setId}, onFrame(frame), onMove(),
    *   onResults(answers set id, output name)}
    */
   constructor(index, host, hooks) {
@@ -268,7 +268,7 @@ class Pane {
     else if (this.result) {
       // Every set was scored, so the set chosen in the panel can change without running again
       const set = humanSets.shownSet(this.hooks.options().setId, this.file.sets);
-      resultCard(this, this.result, humanSets.scoreFor(this.result, set), set);
+      resultCard(this, this.result, humanSets.scoreFor(this.result, set, this.hooks.options().byOverlap), set);
     } else if (this.range) notRunCard(this);
     else { this.layer.clear(); this.card.hidden = true; }
   }

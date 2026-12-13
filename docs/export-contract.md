@@ -11,7 +11,8 @@ each other, and how another program opens one project in Inferra.
 The hand-over folder is read by Inferra's project command (section 4), and the model card and the files beside
 a picture are read whenever Inferra shows a picture. The model check (section 6), the plugin (section 7) and
 the `inferra open` command (section 8) come with Inferra 0.5. Labels for a whole picture, a model's stored
-answers and format 2 of every format below come with Inferra 0.6.
+answers and format 2 of every format below come with Inferra 0.6. Inferra 0.7 also shows and scores the objects
+of a model's stored answers.
 
 ## 1. How the formats are numbered
 
@@ -191,7 +192,14 @@ so that Inferra shows and scores the model's answers without running it. A model
 A model's label may add `score`, its confidence from 0 to 1, and `scores`, the confidence of each class it
 reports. Inferra keeps the 64 highest. A picture the run has no answer for has no file. The exporter writes
 stored answers only for the exported pictures and takes them from the run's own records; it never runs a model
-to make them. Inferra 0.6 reads the labels of a stored-answers file and leaves its `marks` unread.
+to make them.
+
+**Stored objects.** A stored-answers file may also hold the objects the model found on the picture, in `marks`,
+each as a mark of the marks file with its `score`, the model's confidence, and best with its `box` or `outline`.
+The model's entry in the manifest then lists the objects' classes under `answers.classes` (section 3). Inferra
+0.7 shows them and compares them with the ground truth on the whole picture, as it compares a model it runs.
+Inferra 0.6 reads only the labels of a stored-answers file and leaves its `marks` unread, so the formats stay 2.
+The exporter hands over a picture's stored objects whole, as the run saved them, not cut at a confidence.
 
 **Class spelling.** Inferra pairs a found object with a mark by class only when the model knows every class
 that the marks use, so a spelling difference silently changes what is scored. Class names in the marks
@@ -259,6 +267,7 @@ A model's entry may hold `answers`:
 | `folder` | string | the model's answers folder: exactly `answers/<model id>`, so no two models share a folder and no other folder of the export is read as answers; anything else is refused |
 | `outputs` | list | the outputs the answers carry, as in `ground_truth.outputs` |
 | `files` | list | one entry per answers file: `file` (`answers/<model id>/<stem>.marks.json`) and `sha256` |
+| `classes` | list of strings, optional | the classes of the objects the answers files hold in `marks`, each at most 80 characters; left out or empty when they hold labels only |
 
 A model with `answers` may have `"folder": null`: it has stored answers and no model folder, so Inferra shows
 its answers and offers no model to run. Its `packaged` is false; a model without a folder whose `packaged` is

@@ -1,0 +1,178 @@
+"""How much two objects' shapes overlap, and a model's objects paired with marks by that overlap.
+
+An object's shape is its outline, or else its box (inferra.objects). Two shapes overlap by their intersection over
+their union, from 0 to 1. Two boxes are compared exactly; an outline is filled into a grid of GRID cells a side
+around the two shapes, so a small shape is drawn as finely as a large one, and the share is right to a few
+hundredths. A found object pairs with a mark when the two overlap by at least SHARE, one object to one mark, the
+largest overlaps first; pairing goes by class under the rule that pairing by distance uses (inferra.scoring).
+
+Beside precision, recall and F1, a class gets the mean overlap of its pairs and its panoptic quality: the sum of
+the pairs' overlaps divided by the pairs plus half of the marks and half of the objects left unpaired.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+
+import cv2
+import numpy as np
+
+SHARE = 0.5  # the overlap from which an object and a mark pair, the usual limit for outlined objects
+GRID = 128  # cells along the longer side of the grid two outlines are filled into
+CELLS_MAX = 64  # grid cells one shape may be listed in while candidates are sought; a larger shape meets every other
+ALL = "all"  # the row that ignores class, as in inferra.scoring
+
+Bounds = tuple[float, float, float, float]
+
+
+def has_shape(item: Mapping) -> bool:
+    """Whether an object carries an outline or a box."""
+    return bool(item.get("outline")) or bool(item.get("box"))
+
+
+def bounds(item: Mapping) -> Bounds | None:
+    """The rectangle around an object's shape as (x0, y0, x1, y1), or None when it has none."""
+    if item.get("outline"):
+        xs, ys = zip(*item["outline"])
+        return min(xs), min(ys), max(xs), max(ys)
+    if item.get("box"):
+        x0, y0, x1, y1 = item["box"]
+        return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+    return None
+
+
+def _corners(item: Mapping) -> list[list[float]]:
+    """The points around an object's shape: its outline, or the four corners of its box."""
+    if item.get("outline"):
+        return item["outline"]
+    x0, y0, x1, y1 = bounds(item)
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def _box_iou(a: Bounds, b: Bounds) -> float:
+    """The exact overlap of two rectangles."""
+    width, height = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if width <= 0 or height <= 0:
+        return 0.0
+    shared = width * height
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - shared
+    return shared / union if union > 0 else 0.0
+
+
+def _filled(item: Mapping, left: float, top: float, scale: float) -> np.ndarray:
+    """An object's shape filled into the grid whose corner is (left, top), scale cells to a pixel."""
+    points = np.rint((np.asarray(_corners(item), dtype=float) - (left, top)) * scale).astype(np.int32)
+    mask = np.zeros((GRID + 1, GRID + 1), dtype=np.uint8)
+    cv2.fillPoly(mask, [points], 1)
+    return mask.astype(bool)
+
+
+def iou(a: Mapping, b: Mapping) -> float:
+    """How much two objects' shapes overlap, from 0 to 1; 0 when either has no shape or they do not touch."""
+    first, second = bounds(a), bounds(b)
+    if first is None or second is None:
+        return 0.0
+    if not a.get("outline") and not b.get("outline"):
+        return _box_iou(first, second)
+    if min(first[2], second[2]) < max(first[0], second[0]) or min(first[3], second[3]) < max(first[1], second[1]):
+        return 0.0
+    left, top = min(first[0], second[0]), min(first[1], second[1])
+    side = max(max(first[2], second[2]) - left, max(first[3], second[3]) - top)
+    if side <= 0:
+        return 0.0
+    one, other = _filled(a, left, top, GRID / side), _filled(b, left, top, GRID / side)
+    union = np.count_nonzero(one | other)
+    return float(np.count_nonzero(one & other) / union) if union else 0.0
+
+
+def _candidates(marks: Sequence[Mapping], objects: Sequence[Mapping]) -> list[tuple[int, int]]:
+    """The (mark, object) pairs whose rectangles touch, found through a grid so that not every pair is tried."""
+    mark_bounds, object_bounds = [bounds(m) for m in marks], [bounds(o) for o in objects]
+    sides = [max(b[2] - b[0], b[3] - b[1]) for b in (*mark_bounds, *object_bounds) if b is not None]
+    cell = max(float(np.median(sides)) if sides else 1.0, 1e-6)
+
+    def cells(b: Bounds) -> list[tuple[int, int]] | None:
+        """The grid cells a rectangle covers; None for one that covers too many to list."""
+        x0, y0, x1, y1 = (math.floor(v / cell) for v in b)
+        if (x1 - x0 + 1) * (y1 - y0 + 1) > CELLS_MAX:
+            return None
+        return [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+
+    grid: dict[tuple[int, int], list[int]] = defaultdict(list)
+    large: list[int] = []  # objects too large for the grid meet every mark
+    for j, b in enumerate(object_bounds):
+        if b is None:
+            continue
+        covered = cells(b)
+        if covered is None:
+            large.append(j)
+        else:
+            for key in covered:
+                grid[key].append(j)
+    pairs: set[tuple[int, int]] = set()
+    for i, b in enumerate(mark_bounds):
+        if b is None:
+            continue
+        covered = cells(b)
+        near = range(len(objects)) if covered is None else {j for key in covered for j in grid.get(key, ())} | set(large)
+        for j in near:
+            o = object_bounds[j]
+            if o is not None and min(b[2], o[2]) >= max(b[0], o[0]) and min(b[3], o[3]) >= max(b[1], o[1]):
+                pairs.add((i, j))
+    return sorted(pairs)
+
+
+def pair_by_overlap(marks: Sequence[Mapping], objects: Sequence[Mapping], share: float,
+                    by_class: bool) -> tuple[list[bool], list[bool], list[float | None]]:
+    """Pair objects with marks one to one, the largest overlaps first, when they overlap by at least share.
+
+    Returns (mark paired?, object paired?, the overlap of each mark's pair or None). Equal overlaps pair in the
+    order of the marks, then of the objects.
+    """
+    found = []
+    for i, j in _candidates(marks, objects):
+        if by_class and marks[i]["cls"] != objects[j]["cls"]:
+            continue
+        overlap = iou(marks[i], objects[j])
+        if overlap >= share:
+            found.append((-overlap, i, j))
+    marked, taken = [False] * len(marks), [False] * len(objects)
+    overlaps: list[float | None] = [None] * len(marks)
+    for negative, i, j in sorted(found):
+        if not marked[i] and not taken[j]:
+            marked[i] = taken[j] = True
+            overlaps[i] = -negative
+    return marked, taken, overlaps
+
+
+def _row(name: str, marked: int, found: int, overlaps: Sequence[float]) -> dict:
+    """One class's numbers by overlap; a rate without anything to divide by is None."""
+    paired = len(overlaps)
+    return {"name": name, "marked": marked, "found": found, "paired": paired,
+            "precision": paired / found if found else None, "recall": paired / marked if marked else None,
+            "f1": 2 * paired / (marked + found) if marked + found else None,
+            "overlap": sum(overlaps) / paired if paired else None,
+            "pq": 2 * sum(overlaps) / (marked + found) if marked + found else None}
+
+
+def score_overlap(marks: Sequence[Mapping], objects: Sequence[Mapping], model_classes, share: float = SHARE) -> dict | None:
+    """Compare a model's objects with the marks of the same region by how much their shapes overlap.
+
+    Returns {"rows", "by_class", "share", "mark_paired", "object_paired"}, with one row per class when pairing
+    goes by class and always a row for all classes together; each row adds "overlap", the mean overlap of its
+    pairs, and "pq", its panoptic quality. None when a mark or an object has no outline and no box, because such
+    a one could never pair and would count as a mistake that it is not.
+    """
+    if not all(has_shape(item) for item in (*marks, *objects)):
+        return None
+    by_class = bool(marks) and {m["cls"] for m in marks} <= set(model_classes)
+    mark_ok, object_ok, overlaps = pair_by_overlap(marks, objects, share, by_class)
+    rows = []
+    if by_class:
+        for name in dict.fromkeys([*model_classes, *(m["cls"] for m in marks)]):
+            rows.append(_row(name, sum(m["cls"] == name for m in marks), sum(o["cls"] == name for o in objects),
+                             [v for m, v in zip(marks, overlaps) if m["cls"] == name and v is not None]))
+    rows.append(_row(ALL, len(marks), len(objects), [v for v in overlaps if v is not None]))
+    return {"rows": rows, "by_class": by_class, "share": share, "mark_paired": mark_ok, "object_paired": object_ok}

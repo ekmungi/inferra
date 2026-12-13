@@ -174,7 +174,8 @@ def answers_sets(handed: Handed) -> tuple[SetEntry, ...]:
     """Each model's stored answers as an external set that names its model, so the page offers it under the model
     and never as a person's annotations."""
     return tuple(SetEntry(as_entry(str(found.folder), True), ANSWERS_LABEL.format(model=found.model)[:LABEL_MAX],
-                          "marks", outputs=found.outputs, answers_of=found.model) for found in handed.answers)
+                          "marks", classes=found.classes, outputs=found.outputs, answers_of=found.model)
+                 for found in handed.answers)
 
 
 def picture_entries(handed: Handed) -> tuple[str, ...]:

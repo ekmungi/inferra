@@ -145,7 +145,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         return {"id": media_id, "name": item.name, "kind": item.kind, "width": source.width, "height": source.height,
                 "version": f"{stat.st_size}-{int(stat.st_mtime)}",  # in frame addresses, so a replaced video is not shown from the cache
                 "frames": source.frames, "fps": source.fps, "mpp": source.mpp, "case": library.case(media_id), "sets": sets,
-                "answers": picture_answers(library, media_id)}  # what each model's own run saved for the picture
+                "answers": picture_answers(library, media_id, sets)}  # what each model's own run saved for the picture
 
     @app.get("/api/media/{media_id}/thumbnail")
     def thumbnail(media_id: str) -> Response:

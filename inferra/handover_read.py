@@ -63,13 +63,14 @@ class Model:
 
 @dataclass(frozen=True)
 class Answers:
-    """A model's stored answers: the model's id, the folder of its marks files, the outputs they hold and the
-    files the manifest lists."""
+    """A model's stored answers: the model's id, the folder of its marks files, the outputs they hold, the files
+    the manifest lists, and the classes of the objects the files hold, () when they hold none."""
 
     model: str
     folder: Path
     outputs: tuple[Output, ...]
     files: tuple[Path, ...]
+    classes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -124,7 +125,7 @@ _MODEL = {"id": (True, *_TEXT), "folder": (True, lambda v: v is None or _filled(
           "packaged": (True, lambda v: type(v) is bool, "true or false"),
           "seen": (False, *_TEXT), "run_id": (False, lambda v: v is None or isinstance(v, str), "text or null"),
           "revision": (False, *_TEXT), "answers": (False, *_OBJECT)}
-_ANSWERS = {"folder": (True, *_FILLED), "outputs": (True, *_LIST), "files": (True, *_LIST)}
+_ANSWERS = {"folder": (True, *_FILLED), "outputs": (True, *_LIST), "files": (True, *_LIST), "classes": (False, *_TEXTS)}
 _LICENCE = {"dataset": (False, *_TEXT), "licence": (False, *_TEXT), "source": (False, *_TEXT)}
 
 
@@ -327,7 +328,12 @@ def _answers(folder: Path, entries: list[dict]) -> tuple[tuple[Answers, ...], tu
                 raise Refusal(f'the answers file "{listed["file"]}" of model "{model}" is not in the model\'s answers '
                               f'folder "{raw["folder"]}"')
             files.append(path)
-        found.append(Answers(model, where, outputs, tuple(files)))
+        classes = raw.get("classes", [])
+        long = next((name for name in classes if len(name) > CLASS_MAX), None)
+        if long is not None or len(classes) > ENTRIES_MAX:
+            raise Refusal(f'the answers of model "{model}": ' + (f'the class "{long[:40]}..." is longer than {CLASS_MAX} '
+                          "characters" if long is not None else f"more than {ENTRIES_MAX} classes are listed"))
+        found.append(Answers(model, where, outputs, tuple(files), tuple(classes)))
         skipped += passed
     return tuple(found), tuple(skipped)
 

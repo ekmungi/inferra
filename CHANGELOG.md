@@ -1,4 +1,18 @@
 # Changelog
+## 0.7.0 (2026-12-13)
+
+- **Pairing by how much the shapes overlap.** Until now a find paired with a human annotation only by the
+  distance between their centres, so a find far too large or too small counted as correct. "Pair by how much
+  the shapes overlap", under Display, pairs them when their outlines or boxes overlap by at least half
+  (intersection over union), one to one, the largest overlaps first. The table adds the mean overlap of the
+  pairs and the panoptic quality. Every run is compared both ways, so the box switches without running again;
+  where a find or an annotation has no outline and no box, the pairs are made by distance and the card says so.
+  Pairing by distance stays the default, and its scores are unchanged.
+- **A model's stored objects.** Stored answers may hold the objects a model's run found, in the `marks` of its
+  answers files, with their classes under `answers.classes` in the manifest. A pane that shows the stored
+  answers draws them and compares them with the human annotations on the whole picture, by distance or by
+  overlap. The contract's formats stay 2.
+
 ## 0.6.0 (2026-12-13)
 
 - **A label for the whole picture, beside objects.** Until now every result and every annotation was an object

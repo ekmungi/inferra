@@ -1,0 +1,100 @@
+"""How much two objects' shapes overlap, and a model's objects paired with marks by that overlap."""
+
+from __future__ import annotations
+
+import pytest
+
+from inferra.overlap import SHARE, has_shape, iou, pair_by_overlap, score_overlap
+from inferra.scoring import score, scored
+
+
+def box(x0, y0, x1, y1, cls="cell", **more):
+    """An object with a box, its centre in the middle."""
+    return {"x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "cls": cls, "box": [x0, y0, x1, y1], **more}
+
+
+def outlined(x0, y0, x1, y1, cls="cell"):
+    """An object whose outline is the rectangle's four corners."""
+    return {"x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "cls": cls, "outline": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]}
+
+
+def test_two_boxes_overlap_by_their_exact_share():
+    assert iou(box(0, 0, 10, 10), box(5, 0, 15, 10)) == pytest.approx(1 / 3)
+    assert iou(box(0, 0, 10, 10), box(0, 0, 10, 10)) == 1.0
+    assert iou(box(0, 0, 10, 10), box(10, 0, 20, 10)) == 0.0
+    assert iou(box(0, 0, 10, 10), box(40, 40, 50, 50)) == 0.0
+
+
+def test_outlines_overlap_by_about_their_share_whatever_their_size():
+    for size in (4, 10, 4000):  # a small shape is drawn as finely as a large one
+        assert iou(outlined(0, 0, size, size), outlined(0, 0, size, size)) > 0.97
+        assert iou(outlined(0, 0, size, size), outlined(size / 2, 0, size * 1.5, size)) == pytest.approx(1 / 3, abs=0.03)
+    assert iou(outlined(0, 0, 10, 10), box(5, 0, 15, 10)) == pytest.approx(1 / 3, abs=0.03)
+    triangle = {"x": 3, "y": 3, "cls": "cell", "outline": [[0, 0], [10, 0], [0, 10]]}
+    assert iou(triangle, box(0, 0, 10, 10)) == pytest.approx(0.5, abs=0.03)
+
+
+def test_an_object_without_an_outline_or_a_box_has_no_shape():
+    assert has_shape(box(0, 0, 1, 1)) and has_shape(outlined(0, 0, 1, 1)) and not has_shape({"x": 1, "y": 1, "cls": "a"})
+    assert iou({"x": 1, "y": 1, "cls": "a"}, box(0, 0, 2, 2)) == 0.0
+
+
+def test_an_object_far_too_large_pairs_by_distance_and_not_by_overlap():
+    marks, found = [box(0, 0, 10, 10)], [box(-5, -5, 15, 15)]  # the same centre, four times the area
+    assert score(marks, found, ["cell"], 10.0)["rows"][-1]["paired"] == 1
+    compared = score_overlap(marks, found, ["cell"])
+    assert compared["rows"][-1]["paired"] == 0 and compared["mark_paired"] == [False] and compared["object_paired"] == [False]
+    assert compared["share"] == SHARE == 0.5
+
+
+def test_pairs_are_made_one_to_one_with_the_largest_overlap_first():
+    marks = [box(0, 0, 10, 10), box(20, 0, 30, 10)]
+    found = [box(1, 0, 11, 10), box(0, 0, 10, 10), box(40, 40, 50, 50)]  # two on the first mark, one on nothing
+    mark_ok, object_ok, overlaps = pair_by_overlap(marks, found, SHARE, by_class=False)
+    assert mark_ok == [True, False] and object_ok == [False, True, False]
+    assert overlaps == [1.0, None]
+
+
+def test_an_overlap_below_the_share_does_not_pair_and_the_share_itself_does():
+    mark = box(0, 0, 10, 10)
+    assert pair_by_overlap([mark], [box(5, 0, 15, 10)], SHARE, False)[0] == [False]  # a third
+    assert pair_by_overlap([mark], [box(0, 0, 10, 20)], SHARE, False)[0] == [True]  # exactly a half
+
+
+def test_scores_by_overlap_give_each_class_its_mean_overlap_and_panoptic_quality():
+    marks = [box(0, 0, 10, 10, "a"), box(20, 0, 30, 10, "a"), box(0, 20, 10, 30, "b")]
+    found = [box(0, 0, 10, 10, "a"), box(20, 0, 30, 8, "a", score=0.9), box(0, 20, 10, 30, "a"), box(50, 50, 60, 60, "b")]
+    compared = score_overlap(marks, found, ["a", "b"])
+    rows = {row["name"]: row for row in compared["rows"]}
+    assert compared["by_class"] is True and list(rows) == ["a", "b", "all"]
+    assert (rows["a"]["marked"], rows["a"]["found"], rows["a"]["paired"]) == (2, 3, 2)
+    assert rows["a"]["overlap"] == pytest.approx(0.9) and rows["a"]["pq"] == pytest.approx(1.8 / 2.5)
+    assert (rows["b"]["paired"], rows["b"]["overlap"], rows["b"]["pq"]) == (0, None, 0.0)
+    assert rows["all"]["paired"] == 2 and rows["all"]["f1"] == pytest.approx(4 / 7)
+    assert rows["all"]["pq"] == pytest.approx(1.8 / 3.5)
+
+
+def test_a_class_the_model_does_not_know_pairs_whatever_the_class():
+    compared = score_overlap([box(0, 0, 10, 10, "odd")], [box(0, 0, 10, 10, "a")], ["a"])
+    assert compared["by_class"] is False and [row["name"] for row in compared["rows"]] == ["all"]
+    assert compared["rows"][0]["paired"] == 1
+
+
+def test_there_is_no_overlap_score_when_a_mark_or_an_object_has_no_shape():
+    point = {"x": 5, "y": 5, "cls": "cell"}
+    assert score_overlap([point], [box(0, 0, 10, 10)], ["cell"]) is None
+    assert score_overlap([box(0, 0, 10, 10)], [point], ["cell"]) is None
+    assert score_overlap([], [], ["cell"])["rows"][-1]["pq"] is None
+
+
+def test_a_run_is_scored_both_ways_and_the_distance_scores_stay_as_they_were():
+    marks = [box(0, 0, 10, 10), box(100, 100, 110, 110), box(500, 500, 510, 510)]  # the last is outside the region
+    found = [box(-5, -5, 15, 15), box(100, 100, 110, 111)]
+    document = {"id": "s1", "marks": marks, "distance": 10.0, "labels": {}}
+    result = scored({"objects": found, "region": [0, 0, 200, 200]}, [document], ["cell"])["scores"]["s1"]
+    before = score(marks[:2], found, ["cell"], 10.0)
+    assert result["rows"] == before["rows"] and result["paired"] == [True, True] and result["in_region"] == [0, 1]
+    assert result["overlap"]["rows"][-1]["paired"] == 1
+    assert result["overlap"]["mark_paired"] == [False, True] and result["overlap"]["paired"] == [False, True]
+    points = {"id": "s2", "marks": [{"x": 5, "y": 5, "cls": "cell"}], "distance": 10.0, "labels": {}}
+    assert scored({"objects": found, "region": [0, 0, 200, 200]}, [points], ["cell"])["scores"]["s2"]["overlap"] is None

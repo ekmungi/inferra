@@ -48,20 +48,24 @@ function countTable(counts, names, colors, area, hidden, onToggle) {
 
 const ratio = (value) => (value === null || value === undefined ? "–" : value.toFixed(2));
 
-/** The comparison table: marked, found, paired, precision, recall and F1 per class, then all classes. */
-function scoreTable(rows, colors, hidden, onToggle) {
+/**
+ * The comparison table: marked, found, paired, precision, recall and F1 per class, then all classes. byOverlap
+ * adds, for a comparison by the overlap of shapes, the mean overlap of the pairs and the panoptic quality.
+ */
+function scoreTable(rows, colors, hidden, onToggle, byOverlap = false) {
   const built = rows.filter((r) => r.name === ALL_ROW || r.marked || r.found).map((r) => {
     const row = make("tr", r.name === ALL_ROW ? "sum" : "");
     const few = r.marked < FEW;
     row.append(r.name === ALL_ROW ? make("td", "toggle") : toggleCell(r.name, hidden, onToggle),
       r.name === ALL_ROW ? make("td", "label", "All classes") : labelCell(r.name, colors[r.name]),
       make("td", "num", number(r.marked)), make("td", "num", number(r.found)));
-    [r.precision, r.recall, r.f1].forEach((value) => {
+    [r.precision, r.recall, r.f1, ...(byOverlap ? [r.overlap, r.pq] : [])].forEach((value) => {
       const cell = make("td", "num", ratio(value));
       if (few) { cell.style.opacity = "0.55"; cell.title = `Fewer than ${FEW} human annotations: too few to trust`; }
       row.append(cell);
     });
     return row;
   });
-  return table([["toggle", ""], ["", "Class"], ["num", "Human"], ["num", "Found"], ["num", "Precision"], ["num", "Recall"], ["num", "F1"]], built);
+  const more = byOverlap ? [["num", "Overlap"], ["num", "PQ"]] : [];
+  return table([["toggle", ""], ["", "Class"], ["num", "Human"], ["num", "Found"], ["num", "Precision"], ["num", "Recall"], ["num", "F1"], ...more], built);
 }

@@ -73,10 +73,22 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   the pictures of the open project only, so its numbers can differ from a run's own scores when the project
   holds only a part of the run's pictures. A picture without a reference label is counted apart and is
   never counted as wrong.
+- **Pairing by overlap**: a find pairs with a human annotation when their centres lie within the set's
+  distance, so a find twice the right size still counts as correct. Tick **Pair by how much the shapes
+  overlap** under Display to pair them instead when their outlines or boxes overlap by at least half (the
+  shared area over the area of both together), one find to one annotation, the largest overlaps first. The
+  table then adds **Overlap**, the mean overlap of the pairs, and **PQ**, the panoptic quality: the sum of the
+  pairs' overlaps over the pairs plus half of the missed annotations and half of the extra finds. Every run is
+  compared both ways, so the box switches without running again. It needs an outline or a box on every find
+  and every annotation in the region; where one has neither, the pairs are made by distance and the card says
+  so. Scores by distance are what they always were.
+- **Stored objects**: stored answers may also hold the objects a model's run found. A pane that shows them
+  draws them and compares them with the human annotations as it does for a model it runs, always on the whole
+  picture.
 - **Shapes**: each object, whether a model's find or a human annotation, is drawn as its outline when it
   has one and the outline is large enough on screen to read, else as its box under the same rule, else
-  as a dot for a model's find or a ring as wide as the matching distance for a human annotation. Only
-  the object's centre is counted and scored; the box and the outline are only drawn.
+  as a dot for a model's find or a ring as wide as the matching distance for a human annotation. The
+  object's centre is what is counted, and what is scored unless you pair by overlap.
 - **Display**, in the side panel, explains each shape and holds the options about human annotations,
   which are greyed out for a file that has none. "Show the human annotations on the models' panes" draws
   them over each model's finds. When the project has more than one set, the **Set** picker under it
