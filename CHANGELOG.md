@@ -1,5 +1,5 @@
 # Changelog
-## 0.9.0 (unreleased)
+## 0.9.0 (2026-12-14)
 
 - **Open a project on the answers of one run.** Another program, such as a dashboard of experiments, can send a
   reader to what one run answered: `inferra open <what> --answers <model id>`, or the address
