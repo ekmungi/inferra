@@ -35,7 +35,7 @@ def stored_map(library, media_id: str, set_id: str, key: str, name: str) -> Stor
     if named is None:
         return None
     try:
-        array = load_map(path.parent / named["file"])
+        array = load_map(path.parent / named["file"], palette=key == "areas")
     except ValueError as error:
         log.warning("%s", error)
         return None

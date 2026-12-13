@@ -88,6 +88,16 @@ def test_differences_too_large_for_a_number_do_not_break_the_table():
     assert found["compared"] == 1 and found["rows"][-1]["difference"] is None
 
 
+def test_the_limits_are_left_out_when_they_are_no_numbers():
+    assert table([picture(1, 0.0, 1e308), picture(2, 0.0, -1e308)])["limits"] is None
+
+
+def test_what_only_rounding_left_is_no_difference():
+    assert table([picture(1, 0.3, 0.1 + 0.2)])["rows"][0]["difference"] == 0
+    assert table([picture(1, 41.0, 41.3), picture(2, 42.0, 41.9), picture(3, 43.0, 42.8)])["bias"] == 0
+    assert table([picture(1, 1e-9, 2e-9)])["bias"] == pytest.approx(1e-9)  # small values keep their differences
+
+
 def test_an_ordered_label_tells_how_far_the_answers_are_off():
     from inferra.label_scores import table as label_table
 

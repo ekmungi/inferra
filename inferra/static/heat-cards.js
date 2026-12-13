@@ -5,7 +5,7 @@
 function setMapSources(file, held, kind) {
   return Object.entries(held[kind] || {}).map(([name, found]) => ({
     name, rect: [0, 0, found.extent[0], found.extent[1]],
-    address: `/api/media/${encodeURIComponent(file.id)}/${kind}?set=${encodeURIComponent(held.id)}&output=${encodeURIComponent(name)}&v=${encodeURIComponent(file.version || "")}`,
+    address: `/api/media/${encodeURIComponent(file.id)}/${kind}?set=${encodeURIComponent(held.id)}&output=${encodeURIComponent(name)}&v=${encodeURIComponent(found.version)}`,
   }));
 }
 

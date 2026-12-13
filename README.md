@@ -118,7 +118,8 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   pixels, and as a length when the picture's micrometres per pixel are known. A point the model did not find is
   counted beside the mean distance and never hidden in it. For stored answers, **All pictures of this project** shows
   each point's mean and largest distance, the share within the distance that the project calls right, and the
-  pictures with the largest mean distance first.
+  pictures with the largest mean distance first. It gives distances in pixels, because each picture may have its own
+  resolution.
 - **A label with steps**: when a label's classes are steps in an order, such as a grade from 1 to 5, the window
   also says how many answers are right or one step off, and the quadratic weighted kappa, an agreement that
   counts an answer two steps off four times as much as one step.
@@ -491,7 +492,8 @@ gives for it.
 
 A model may give heat maps: the card declares `{"name": "attention", "kind": "heat"}`, and `detect` adds `"heat":
 {"attention": <a 2-D array>}`, of whole numbers from 0 to 255 or of other numbers from 0 to 1. When the values are on
-another scale, the card says so with `"low"`, `"high"` and `"unit"`.
+another scale, the card says so with `"low"`, `"high"` and `"unit"`; only an array of 8-bit whole numbers (`uint8`)
+then still holds strengths from 0 to 255.
 
 A model may give landmarks: the card declares `{"name": "hand", "kind": "landmarks", "points": ["wrist", "thumb tip"]}`,
 and `detect` adds `"landmarks": {"hand": {"wrist": [120.5, 88], "thumb tip": None}}`, in the pixels of the image it was

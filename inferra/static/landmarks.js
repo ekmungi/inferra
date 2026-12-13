@@ -74,28 +74,35 @@ const pictureLandmarks = (() => {
     return s.right === null || !s.marked ? "" : `${s.right} of ${s.marked} within ${distanceText(output.within, mpp)}`;
   }
 
-  /** The results window's headline. */
-  const headline = (table) => (table.mean === null ? "Nothing to compare" : `Mean distance ${distanceText(table.mean, table.mpp)}`);
+  /** A share as a percentage that says 100% or 0% only when it is exactly that. */
+  function shareText(share) {
+    const percent = 100 * share, whole = Math.round(percent);
+    if (percent > 0 && whole === 0) return `${Math.max(0.1, percent).toFixed(1)}%`;
+    return percent < 100 && whole === 100 ? `${Math.min(99.9, percent).toFixed(1)}%` : `${whole}%`;
+  }
+
+  /** The results window's headline. Distances across pictures stay in pixels: each may have its own resolution. */
+  const headline = (table) => (table.mean === null ? "Nothing to compare" : `Mean distance ${distanceText(table.mean)}`);
 
   /** How many points were compared, the largest distance, the share within the distance and the points not found. */
   function detail(table) {
     if (!table.marked) return "";
     const pictures = `${table.with_both} ${table.with_both === 1 ? "picture" : "pictures"}`;
     const parts = [`${table.compared} of ${pointsText(table.marked)} in ${pictures} compared`];
-    if (table.largest !== null) parts.push(`largest ${distanceText(table.largest, table.mpp)}`);
-    if (table.share !== null) parts.push(`${Math.round(100 * table.share)}% within ${distanceText(table.within, table.mpp)}`);
+    if (table.largest !== null) parts.push(`largest ${distanceText(table.largest)}`);
+    if (table.share !== null) parts.push(`${shareText(table.share)} within ${distanceText(table.within)}`);
     if (table.missed) parts.push(`${table.missed} not found, and not in the mean`);
     return `${parts.join("; ")}.`;
   }
 
   /** One listed picture's mean and worst point. */
-  function pictureLine(row, mpp) {
+  function pictureLine(row) {
     const missed = row.missed ? `${row.missed} not found` : "";
     if (row.mean === null) return missed || "no point marked";
-    return [`mean ${distanceText(row.mean, mpp)}, largest ${distanceText(row.largest, mpp)} at ${row.worst}`, missed].filter(Boolean).join("; ");
+    return [`mean ${distanceText(row.mean)}, largest ${distanceText(row.largest)} at ${row.worst}`, missed].filter(Boolean).join("; ");
   }
 
-  return { distanceText, points, summary, answerHead, referenceHead, pointText, rightText, headline, detail, pictureLine };
+  return { distanceText, points, summary, answerHead, referenceHead, pointText, rightText, shareText, headline, detail, pictureLine };
 })();
 
 if (typeof module !== "undefined") module.exports = pictureLandmarks; // for the tests, which run in Node

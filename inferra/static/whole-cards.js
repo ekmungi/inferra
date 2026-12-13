@@ -35,7 +35,7 @@ function wholeReference(set) {
  * declares, set is the human set compared with or null, and whole is false for a run on a part of the picture.
  */
 function wholeAnswer(found, outputs, set, whole) {
-  const numbers = pictureNumbers.rows(found.numbers, set ? set.numbers : null, outputs), setLabel = set ? set.label : null;
+  const numbers = pictureNumbers.rows(found.numbers, set ? set.numbers : null, outputs, set ? set.outputs : null), setLabel = set ? set.label : null;
   return { blocks: numberBlocks(numbers, setLabel, whole),
     heads: numbers.map((r) => ({ big: pictureNumbers.valueText(r.value, r.unit), label: r.name, line: pictureNumbers.verdictText(r, setLabel, whole) })) };
 }

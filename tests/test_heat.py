@@ -13,6 +13,7 @@ from PIL import Image
 
 from conftest import small_picture, write_model
 from handover_kit import change_manifest, make_kind_handover
+from inferra.areas import describe, load_map
 from inferra.handover_read import Refusal, read_handed
 from inferra.heat_maps import run_heat, shown_heat, strengths
 from inferra.model_check import run as check
@@ -50,6 +51,8 @@ def test_whole_numbers_are_strengths_and_others_are_read_on_the_outputs_scale():
     assert strengths(np.array([[0, 128, 300, -4]]), one()).tolist() == [[0, 128, 255, 0]]
     assert strengths(np.array([[0.0, 0.5, 1.0, 7.0, np.nan]]), one()).tolist() == [[0, 128, 255, 255, 0]]
     assert strengths(np.array([[0.0, 10.0, 20.0]]), one(low=0, high=20)).tolist() == [[0, 128, 255]]
+    assert strengths(np.array([[0, 10, 20]]), one(low=0, high=20)).tolist() == [[0, 128, 255]]  # values, not strengths
+    assert strengths(np.array([[0, 10, 20]], dtype=np.uint8), one(low=0, high=20)).tolist() == [[0, 10, 20]]
     assert strengths(np.array([[False, True]]), one()).tolist() == [[0, 255]]
     assert strengths(np.array([[np.inf, -np.inf]]), one()).tolist() == [[255, 0]]
 
@@ -90,12 +93,35 @@ def heated(tmp_path):
     return served(tmp_path, handover)
 
 
+def unversioned(maps):
+    """The maps a picture's answer lists without the text that changes with their files, which must be there."""
+    assert all(found["version"] for found in maps.values())
+    return {name: {key: value for key, value in found.items() if key != "version"} for name, found in maps.items()}
+
+
+def test_a_map_with_a_colour_palette_is_no_heat_map(tmp_path):
+    picture = Image.new("P", (2, 2), 3)
+    picture.putpalette([0, 0, 0] * 3 + [255, 255, 255])
+    picture.save(tmp_path / "a.png")
+    assert load_map(tmp_path / "a.png").tolist() == [[3, 3], [3, 3]]  # as class numbers, its indexes are right
+    with pytest.raises(ValueError, match="grey"):
+        load_map(tmp_path / "a.png", palette=False)
+    assert describe(tmp_path / "a.png", 1.0) and describe(tmp_path / "a.png", 1.0, palette=False) is None
+
+
+def test_a_changed_map_file_gets_another_version(tmp_path):
+    (tmp_path / "a.png").write_bytes(png([[1, 2]]))
+    before = describe(tmp_path / "a.png", 1.0)["version"]
+    (tmp_path / "a.png").write_bytes(png([[1, 2], [200, 7]]))
+    assert describe(tmp_path / "a.png", 1.0)["version"] != before
+
+
 def test_a_stored_heat_map_is_listed_and_sent(heated):
     client, project = heated
     media = media_by_name(client, project)
     answers = project["answers"][0]["id"]
     first, second = (client.get(f"/api/media/{media[name]}").json() for name in ("pet-01.png", "pet-02.png"))
-    assert first["answers"][0]["heat"] == {"attention": {"scale": 2.0, "extent": [4.0, 4.0]}}
+    assert unversioned(first["answers"][0]["heat"]) == {"attention": {"scale": 2.0, "extent": [4.0, 4.0]}}
     assert first["answers"][0]["outputs"] == [HEAT] and first["sets"][0]["heat"] == {}
     assert second["answers"][0]["heat"] == {}  # its file is not there
     url = f"/api/media/{media['pet-01.png']}/heat"

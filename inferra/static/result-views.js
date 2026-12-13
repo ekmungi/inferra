@@ -106,11 +106,11 @@ const resultViews = (() => {
 
   /** Each point's distances across the pictures. */
   function byPoint(shown) {
-    const far = (value) => (value === null ? "–" : pictureLandmarks.distanceText(value, shown.mpp));
+    const far = (value) => (value === null ? "–" : pictureLandmarks.distanceText(value));
     const rows = shown.by_point.map((p) => {
       const row = make("tr");
       row.append(make("td", "label", p.name), make("td", "num", far(p.mean)), make("td", "num", far(p.largest)),
-        ...(shown.within === null ? [] : [make("td", "num", p.share === null ? "–" : `${Math.round(100 * p.share)}%`)]), make("td", "num", number(p.missed)));
+        ...(shown.within === null ? [] : [make("td", "num", p.share === null ? "–" : pictureLandmarks.shareText(p.share))]), make("td", "num", number(p.missed)));
       return row;
     });
     return table([["", "Point"], ["num", "Mean"], ["num", "Largest"], ...(shown.within === null ? [] : [["num", "Within"]]), ["num", "Not found"]], rows);
@@ -122,7 +122,7 @@ const resultViews = (() => {
     detail: pictureLandmarks.detail,
     parts: (shown) => (shown.marked ? [byPoint(shown)] : []),
     list: (shown) => ({ title: `${number(shown.rows.length)} ${shown.rows.length === 1 ? "picture" : "pictures"}, the largest mean distance first`,
-      rows: shown.rows, line: (r) => pictureLandmarks.pictureLine(r, shown.mpp), back: "" }),
+      rows: shown.rows, line: (r) => pictureLandmarks.pictureLine(r), back: "" }),
   });
 
   return views;

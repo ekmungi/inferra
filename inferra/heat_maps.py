@@ -32,8 +32,8 @@ STRONGEST = 255  # the strongest value of an 8-bit grey picture
 def strengths(given: object, output: Output) -> np.ndarray | None:
     """A model's map as strengths from 0 to 255, or None when it is no 2-D array of numbers.
 
-    Whole numbers are strengths already. Other numbers are read on the output's own scale, from its low to its high,
-    0 to 1 when it says none. A value beyond an end takes that end, and one that is not a number is the weakest.
+    8-bit whole numbers are strengths already, and so is every whole number when the output declares no scale. Other
+    numbers are read on the output's own scale, from its low to its high, 0 to 1 when it says none. A value beyond an end takes that end, and one that is not a number is the weakest.
     """
     try:
         array = np.asarray(given)
@@ -41,7 +41,7 @@ def strengths(given: object, output: Output) -> np.ndarray | None:
         return None
     if array.ndim != 2 or array.size == 0 or array.dtype.kind not in "iubf":
         return None
-    if array.dtype.kind in "iu":
+    if array.dtype == np.uint8 or (array.dtype.kind in "iu" and output.low is None):
         return np.clip(array, 0, STRONGEST).astype(np.uint8)
     low, high = (0.0, 1.0) if output.low is None or array.dtype.kind == "b" else (output.low, output.high)
     share = (array.astype(np.float64) - low) / (high - low)

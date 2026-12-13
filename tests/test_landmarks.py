@@ -9,7 +9,7 @@ import math
 import pytest
 
 from conftest import small_picture, write_model
-from handover_kit import make_kind_handover
+from handover_kit import change_manifest, make_kind_handover
 from inferra.landmark_scores import distances, table
 from inferra.landmarks import clean_landmarks, run_landmarks
 from inferra.model_check import run as check
@@ -101,10 +101,28 @@ def test_the_landmarks_of_a_project_are_compared_across_its_pictures(hands):
     url, answers = f"/api/projects/{project['id']}/landmark-table", project["answers"][0]["id"]
     found = client.get(url, params={"answers": answers}).json()
     assert [found[key] for key in ("marked", "compared", "missed", "mean", "largest")] == [5, 4, 1, 2.5, 5.0]
-    assert (found["share"], found["within"], found["output"], found["mpp"]) == (0.4, 2.0, "hand", None)
+    assert (found["share"], found["within"], found["output"], "mpp" in found) == (0.4, 2.0, "hand", False)
     assert [row["name"] for row in found["rows"]] == ["pet-01.png", "pet-02.png"]
     assert client.get(url, params={"answers": "none"}).status_code == 404
     assert client.get(url, params={"answers": answers, "output": "foot"}).status_code == 404
+
+
+def test_the_references_declaration_holds_and_the_models_fills_what_it_leaves_out(tmp_path):
+    def differ(manifest):
+        reference = {key: value for key, value in HAND.items() if key != "lines"}
+        manifest["ground_truth"]["outputs"] = [reference]
+        manifest["models"][0]["answers"]["outputs"] = [{**HAND, "points": ["elbow", "wrist"], "lines": [["elbow", "wrist"]], "within": 10}]
+
+    handover = make_kind_handover(tmp_path, [HAND], TRUTH, ANSWERS)
+    change_manifest(handover, differ)
+    client, project = served(tmp_path, handover)
+    found = client.get(f"/api/projects/{project['id']}/landmark-table", params={"answers": project["answers"][0]["id"]}).json()
+    assert [found[key] for key in ("marked", "missed", "within")] == [5, 1, 2.0]
+    assert [point["name"] for point in found["by_point"]] == ["wrist", "thumb", "index", "elbow"]
+
+
+def test_a_place_far_beyond_any_picture_is_not_read():
+    assert clean_landmarks({"hand": {"wrist": [1e300, 1], "thumb": [5, -1e8], "index": [1, 2]}}) == ({"hand": {"index": [1.0, 2.0]}}, 2)
 
 
 def test_a_model_gives_landmarks_in_picture_pixels(hands):

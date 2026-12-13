@@ -7,7 +7,7 @@ import json
 import pytest
 
 from conftest import small_picture, write_model
-from handover_kit import make_kind_handover
+from handover_kit import change_manifest, make_kind_handover
 from inferra.model_check import run as check
 from test_label_api import RUN, media_by_name, served
 
@@ -58,6 +58,14 @@ def test_the_number_across_the_projects_pictures(ages):
     assert client.get(url, params={"answers": "nothing"}).status_code == 404
     assert client.get(url, params={"answers": answers, "reference": "nothing"}).status_code == 404
     assert client.get(f"/api/projects/{project['id']}/label-table", params={"answers": answers}).status_code == 404
+
+
+def test_numbers_in_two_units_are_not_compared(tmp_path):
+    handover = make_kind_handover(tmp_path, [AGE], TRUTH, ANSWERS)
+    change_manifest(handover, lambda m: m["models"][0]["answers"].update(outputs=[{**AGE, "unit": "months"}]))
+    client, project = served(tmp_path, handover)
+    found = client.get(f"/api/projects/{project['id']}/number-table", params={"answers": project["answers"][0]["id"]})
+    assert found.status_code == 409 and "years" in found.json()["detail"] and "months" in found.json()["detail"]
 
 
 def test_a_model_gives_a_number_for_what_it_was_shown(ages):

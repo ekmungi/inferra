@@ -25,7 +25,7 @@ test("a difference carries its sign", () => {
 
 test("a picture's numbers become rows with the reference of the same name", () => {
   const [age, share] = numbers.rows({ age: { value: 43, low: 38, high: 48 }, share: { value: 5 } }, { age: { value: 40 } }, AGE);
-  assert.deepEqual(age, { name: "age", value: 43, low: 38, high: 48, unit: "years", reference: 40, difference: 3 });
+  assert.deepEqual(age, { name: "age", otherUnit: "", value: 43, low: 38, high: 48, unit: "years", reference: 40, difference: 3 });
   assert.equal(share.reference, null);
   assert.equal(numbers.rangeText(age), "the model's range is 38 to 48 years");
   assert.equal(numbers.rangeText(share), "");
@@ -64,4 +64,16 @@ test("the plot puts a right answer on the diagonal and one too high above it", (
 test("the axis marks are round values", () => {
   assert.deepEqual(numbers.ticks(38, 52), [40, 45, 50]);
   assert.deepEqual(numbers.ticks(0, 1).map((v) => numbers.plain(v)), ["0", "0.2", "0.4", "0.6", "0.8", "1"]);
+});
+
+test("numbers in two units are shown and not compared", () => {
+  const declared = (unit) => [{ name: "age", kind: "number", unit }];
+  const [row] = numbers.rows({ age: { value: 48 } }, { age: { value: 4 } }, declared("months"), declared("years"));
+  assert.equal(row.difference, null);
+  assert.equal(numbers.verdictText(row, "Reference"), "Not compared: Reference says 4 years, in another unit");
+});
+
+test("what only rounding left is no difference, and two listed values differ when they do", () => {
+  assert.equal(numbers.rows({ a: { value: 0.1 + 0.2 } }, { a: { value: 0.3 } }, [])[0].difference, 0);
+  assert.equal(numbers.pictureLine({ difference: 0.4, answer: 12345.4, reference: 12345 }, "cells"), "+0.4 cells: answered 12,345.4, reference 12,345");
 });

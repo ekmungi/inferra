@@ -40,7 +40,7 @@ def test_a_marks_file_names_its_areas_files(tmp_path):
 
 def test_a_map_is_read_as_class_numbers_and_anything_else_is_refused(tmp_path):
     grey = write_map(tmp_path / "grey.png", [[0, 1], [2, 2]])
-    assert load_map(grey).tolist() == [[0, 1], [2, 2]] and describe(grey, 4.0) == {"scale": 4.0, "extent": [8.0, 8.0]}
+    assert load_map(grey).tolist() == [[0, 1], [2, 2]] and describe(grey, 4.0).items() >= {"scale": 4.0, "extent": [8.0, 8.0]}.items()
     Image.new("RGB", (2, 2), "red").save(tmp_path / "colour.png")
     with pytest.raises(ValueError, match="8-bit grey"):
         load_map(tmp_path / "colour.png")
@@ -113,7 +113,7 @@ def test_a_file_damaged_anywhere_is_refused_with_a_plain_reason_and_never_anothe
         try:
             assert load_map(damaged).ndim == 2  # a flipped byte that Pillow reads over is no fault
         except ValueError as error:
-            assert "areas file" in str(error)
+            assert "map file" in str(error)
 
 
 def _grey_png(path, depth: int, row: bytes, width: int):

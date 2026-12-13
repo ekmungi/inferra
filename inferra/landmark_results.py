@@ -13,15 +13,14 @@ from inferra.outputs import LANDMARKS
 
 
 def project_table(library, project_id: str, answers_id: str, reference_id: str | None, output: str | None) -> dict:
-    """One output's landmarks across the pictures of a project: inferra.landmark_scores.table's numbers with the
-    project's "mpp", the micrometres one pixel covers, when it says so, and what inferra.label_results.Across names.
-    Raises HTTPException 404 as across does."""
+    """One output's landmarks across the pictures of a project: inferra.landmark_scores.table's numbers and
+    what inferra.label_results.Across names. Distances stay in pixels, because each picture may have its own
+    resolution. Raises HTTPException 404 as across does."""
     found = across(library, project_id, answers_id, reference_id, output, LANDMARKS, "landmarks")
     pictures = [{"media": item.id, "name": item.name, "reference": truth, "answer": answer}
                 for item, truth, answer in found.pairs("landmarks")]
     declared = found.declared()
-    return {**table(pictures, declared.points, declared.within), **found.named(),
-            "mpp": library.listing(project_id).project.mpp}
+    return {**table(pictures, declared.points, declared.within), **found.named()}
 
 
 def landmark_routes(library) -> APIRouter:

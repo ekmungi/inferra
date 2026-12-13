@@ -59,7 +59,8 @@ function resultCard(pane, result, scored, set, more = []) {
   // Stored labels are compared here, because the server scores only a run and stored objects and areas
   const labelRows = result.stored ? pictureLabels.rows(result.labels, set ? set.labels : null) : pictureLabels.resultRows(result, set);
   const setLabel = set ? set.label : null, whole = result.whole !== false;
-  const landmarks = showLandmarks(pane, { found: result.landmarks, reference: set ? set.landmarks : null, outputs: result.landmarks ? model.outputs : [],
+  const landmarks = showLandmarks(pane, { found: result.landmarks, reference: set ? set.landmarks : null, outputs: result.landmarks ? sharedOutputs.merged(model.outputs, set && set.outputs) : [],
+    drawn: pane.hooks.options().marks,
     region: whole || !result.region ? null : { x: result.region[0], y: result.region[1], w: result.region[2], h: result.region[3] }, setLabel, colors: model.colors });
   const beside = joinParts(wholeAnswer(result, model.outputs, set, whole), landmarks);
   const setScores = (set && result.scores && result.scores[set.id] && result.scores[set.id].areas) || {};

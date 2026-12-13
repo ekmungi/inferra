@@ -9,7 +9,7 @@ page: the answers of one picture, and the table of right and wrong answers acros
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -73,7 +73,7 @@ def picture_answers(library, media_id: str, sets: Sequence[Mapping] = (), size: 
         areas = described_maps(path, document["areas"])
         answer = {**answers_json(index), "labels": document["labels"], "numbers": document["numbers"],
                   "landmarks": document["landmarks"],
-                  "marks": document["marks"], "areas": areas, "heat": described_maps(path, document["heat"])}
+                  "marks": document["marks"], "areas": areas, "heat": described_maps(path, document["heat"], palette=False)}
         if index.entry.classes or document["marks"] or areas:
             scores = _object_scores(index, document, sets)
             compared = _area_scores(library, media_id, index, areas, sets, size) if areas else {}
@@ -100,9 +100,21 @@ class Across:
                 yield item, _held(self.reference, item.name, key, self.output), _held(self.answers, item.name, key, self.output)
 
     def declared(self) -> Output:
-        """The output as the human set declares it, or as the answers do when that set does not."""
-        return (output_of(self.reference.entry.outputs, self.output, self.kind)
-                or output_of(self.answers.entry.outputs, self.output, self.kind))
+        """The output as the human set declares it, filled with what only the answers declare: points the set does not
+        name come after its own, and a distance, lines or unit it does not give are the answers'. The page's cards
+        follow the same rule (static/outputs.js)."""
+        theirs = output_of(self.answers.entry.outputs, self.output, self.kind)
+        own = output_of(self.reference.entry.outputs, self.output, self.kind)
+        if own is None or theirs is None:
+            return own or theirs
+        return replace(own, points=(*own.points, *(point for point in theirs.points if point not in own.points)),
+                       lines=own.lines or theirs.lines, within=own.within if own.within is not None else theirs.within,
+                       unit=own.unit or theirs.unit)
+
+    def units(self) -> tuple[str, ...]:
+        """The different units the human set and the answers give the output; more than one cannot be compared."""
+        declared = (output_of(index.entry.outputs, self.output, self.kind) for index in (self.reference, self.answers))
+        return tuple(dict.fromkeys(output.unit for output in declared if output is not None and output.unit))
 
     def named(self) -> dict:
         """What a table says it is of: {"output", "model", "answers", "reference"}, the last two {"id", "label"}."""

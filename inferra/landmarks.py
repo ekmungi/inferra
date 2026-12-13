@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from inferra.json_files import real_number
 from inferra.outputs import CLASSES_MAX, LANDMARKS, NAME_MAX, Output, clean_named
 
+PLACE_MAX = 1e7  # pixels from the picture's corner: far beyond any slide, so a place farther away is a mistake
 Places = dict[str, list[float]]  # a point's name and its [x, y]
 
 
@@ -27,7 +28,7 @@ def _place(raw: object) -> list[float] | None:
     except (TypeError, ValueError):
         return None
     found = [real_number(x), real_number(y)]
-    return None if None in found else found
+    return None if any(value is None or abs(value) > PLACE_MAX for value in found) else found
 
 
 def clean_landmarks(raw: object) -> tuple[dict[str, Places], int]:

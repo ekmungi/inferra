@@ -15,13 +15,14 @@ function pointTable(list, mpp, compared) {
  * Draw the landmarks of a set or of a model's answer and return what they add to the card, {blocks, heads}. Call it
  * before the card draws the layer. found: the model's places by output, null for a human set alone; reference: the
  * set's, null without one; outputs: what the model or the set declares; region: the part of the picture that a model
- * ran on, null for all of it; colors: the model's own colours.
+ * ran on, null for all of it; colors: the model's own colours; drawn: whether the picture shows the set's places too,
+ * which the list compares with either way.
  */
-function showLandmarks(pane, { found, reference, outputs, region = null, setLabel = null, colors = null }) {
+function showLandmarks(pane, { found, reference, outputs, region = null, setLabel = null, colors = null, drawn = true }) {
   const held = found || reference || {}, mpp = pane.file.mpp;
   const shown = (outputs || []).filter((o) => o.kind === "landmarks" && Object.prototype.hasOwnProperty.call(held, o.name))
     .map((output) => ({ output, list: pictureLandmarks.points(output, found && found[output.name], reference && reference[output.name], region) }));
-  pane.layer.setLandmarks(shown.map(({ output, list }) => ({ points: list, lines: output.lines || [],
+  pane.layer.setLandmarks(shown.map(({ output, list }) => ({ points: drawn ? list : list.map((p) => ({ ...p, reference: null })), lines: output.lines || [],
     markColor: classColor("marked", output.name), color: classColor("found", output.name, colors) })));
   return {
     heads: shown.map(({ output, list }) => (found ? pictureLandmarks.answerHead(output, list, setLabel, mpp) : pictureLandmarks.referenceHead(output, list))),

@@ -14,12 +14,18 @@ from collections.abc import Mapping, Sequence
 
 from inferra.label_scores import Z_95
 
+# A difference smaller than this share of its values is what is left of rounding in the computer, not a difference
+NOISE = 1e-12
+
 
 def difference(reference: float | None, answer: float | None) -> float | None:
-    """The answer minus the reference; None without one of them, or when the result is no finite number."""
+    """The answer minus the reference; None without one of them, or when the result is no finite number, and
+    0 for what only rounding left."""
     if reference is None or answer is None:
         return None
     off = answer - reference
+    if abs(off) <= NOISE * max(abs(reference), abs(answer)):
+        return 0.0
     return off if math.isfinite(off) else None
 
 
@@ -46,14 +52,17 @@ def table(pictures: Sequence[Mapping]) -> dict:
     rows = [{**p, "difference": difference(p["reference"], p["answer"])} for p in pictures]
     off = [row["difference"] for row in rows if row["difference"] is not None]
     bias = _finite(math.fsum(d / len(off) for d in off)) if off else None
+    if bias is not None and abs(bias) <= NOISE * len(off) * max(abs(row["reference"]) for row in rows if row["difference"] is not None):
+        bias = 0.0
     spread = None
     if len(off) > 1 and bias is not None:
         try:
             spread = _finite(statistics.stdev(off))
         except OverflowError:
             spread = None
+    limits = [_finite(bias - Z_95 * spread), _finite(bias + Z_95 * spread)] if spread is not None else [None]
     return {"pictures": len(rows), "with_reference": sum(p["reference"] is not None for p in pictures),
             "with_answer": sum(p["answer"] is not None for p in pictures), "compared": len(off),
             "mean_error": _finite(math.fsum(abs(d) / len(off) for d in off)) if off else None, "bias": bias,
-            "limits": [bias - Z_95 * spread, bias + Z_95 * spread] if spread is not None else None,
+            "limits": None if None in limits else limits,
             "largest": max(map(abs, off)) if off else None, "rows": sorted(rows, key=_rank)}

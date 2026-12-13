@@ -238,7 +238,7 @@ picture's map of strengths, in the form of an areas file:
 ```
 
 The file is an 8-bit grey PNG beside the marks file whose pixel values are strengths, from 0, the weakest, to 255,
-the strongest. `scale`, the limits of its size and what happens to a file that cannot be read are as for areas.
+the strongest; a PNG with a colour palette is not used, because its values are places in the palette. `scale`, the limits of its size and what happens to a file that cannot be read are as for areas.
 Inferra draws one heat map at a time over the picture and scores none: a heat map shows where, not whether an
 answer is right.
 
@@ -253,6 +253,11 @@ A point that is `null` or not named has no place: the person did not mark it, or
 gives the distance between the reference's and the model's place of every point that has both, and counts a point
 that the reference marks and the model has no place for as not found, outside the mean distance. A place that cannot
 be read is left out.
+
+**Two declarations of one output.** `ground_truth.outputs` and a model's `answers.outputs` may both declare an output
+of the same name and kind, and should say the same. Where they differ, Inferra compares as `ground_truth` says: its
+points, its distance `within` and its unit hold, and the model's declaration fills only what it leaves out. Numbers
+whose two units differ are not compared, and Inferra says so.
 
 **Stored answers (folder format 2).** The exporter may hand over what a model's own run saved for each picture,
 so that Inferra shows and scores the model's answers without running it. A model's answers are marks files in
@@ -701,9 +706,10 @@ the region the model was shown, so Inferra compares it with a set's number only 
 picture. It drops a number that the card does not declare or that is not finite, with a warning.
 
 A model whose card declares an output of the kind `heat` may return `"heat"`: for each such output's name a 2-D
-array of any size, which covers the picture the model was shown. An array of whole numbers holds strengths from 0
-to 255. Any other array of numbers is read on the output's own scale, from its `low` to its `high`, or from 0 to 1
-when the output says neither; a value beyond an end takes that end. Inferra keeps the part inside the region that
+array of any size, which covers the picture the model was shown. An array of 8-bit whole numbers
+(`uint8`) holds strengths from 0 to 255, and so does any array of whole numbers when the output says no scale. Any
+other array of numbers is read on the output's own scale, from its `low` to its `high`, or from 0 to 1 when the output
+says neither; a value beyond an end takes that end. Inferra keeps the part inside the region that
 was run, and drops a map the card does not declare or that is no such array, with a warning.
 
 A model whose card declares an output of the kind `landmarks` may return `"landmarks"`: for each such output's name

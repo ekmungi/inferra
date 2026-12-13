@@ -55,3 +55,7 @@ test("the coverage of a table of points counts pictures, not points", () => {
   const table = { pictures: 3, with_reference: 2, with_answer: 3, with_both: 2, compared: 9 };
   assert.match(labels.coverText(table, "landmark"), /^2 of this project's 3 pictures/);
 });
+
+test("a share says all or none only when it is exactly that", () => {
+  assert.deepEqual([1, 0, 0.5, 0.999, 0.99999, 0.0001, 0.994].map(marks.shareText), ["100%", "0%", "50%", "99.9%", "99.9%", "0.1%", "99%"]);
+});
