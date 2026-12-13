@@ -8,8 +8,15 @@ The class has load(folder, device, options) and detect(image). The image is an R
 returns one dictionary per object found, {"x", "y", "cls", "score"}, with the centre in pixels from
 the image's top-left corner, and optionally "box": [left, top, right, bottom] and "outline": [[x, y], ...]
 (at least 3 points, the first not written again at the end) in the same pixels. The centre is what is
-counted and compared with human annotations; the box and the outline are only drawn. An outline of more
+counted and compared with human annotations; the box and the outline are drawn, and compared when the page pairs
+by overlap. An outline of more
 than 200 points is simplified, and one that cannot be read is left out with a warning, its object kept.
+
+A card may declare "outputs", named results beside objects (inferra.outputs), such as a label for the whole
+picture: {"name": "diagnosis", "kind": "label", "classes": ["benign", "malignant"]}. Its detect may then return
+{"objects": [...], "labels": {"diagnosis": {"cls": "benign", "score": 0.9, "scores": {...}}}} in place of the
+list of objects. Such a card says "format": 2: in a card of format 1, or without a format, "outputs" is not read,
+because a card written before outputs existed may use the key for something of its own.
 
 A model exported to ONNX needs no Python file: "adapter": "builtin:onnx" runs it on Inferra's built-in
 runner, and model.json's "onnx" block says how to feed the network and decode its output (see
@@ -29,14 +36,16 @@ from pathlib import Path
 from inferra.json_files import positive_number, read_json
 from inferra.onnx import ADAPTER as ONNX_ADAPTER
 from inferra.onnx import OnnxModel, check_model
+from inferra.outputs import Output, read_outputs
 
 log = logging.getLogger(__name__)
 
 EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"  # the example models that ship with Inferra
 MODEL_FILE = "model.json"
-# The model.json format this Inferra reads. A card without "format" is format 1, so cards written before the
-# number existed keep working; a later Inferra that changes the card's fields raises it.
-MODEL_FORMAT = 1
+# The highest model.json format this Inferra reads. A card without "format" is format 1, so cards written before
+# the number existed keep working. Format 2 added "outputs"; a later Inferra that changes the card's fields raises it.
+MODEL_FORMAT = 2
+OUTPUTS_FORMAT = 2  # the card format from which "outputs" is read
 RESERVED_ID = "marks"  # the page's choice that shows a file's marks, so no model may take it as its id
 # The page names a choice of annotation set with a colon (such as "marks:<set id>"), so model ids never hold one
 SET_CHOICE_MARK = ":"
@@ -66,6 +75,8 @@ class ModelSpec:
     available: bool = True
     error: str = ""
     example: bool = False
+    outputs: tuple[Output, ...] = ()  # the named results the model gives beside objects, such as a picture label
+    skipped: tuple[str, ...] = ()  # the card's outputs of a kind this Inferra does not show, a few words each
 
     def public(self) -> dict:
         """The fields the page needs."""
@@ -73,7 +84,13 @@ class ModelSpec:
             "id": self.id, "name": self.name, "classes": list(self.classes), "target_classes": list(self.target_classes),
             "colors": self.colors, "count_label": self.count_label, "mpp": self.mpp, "projects": list(self.projects),
             "description": self.description, "available": self.available, "error": self.error, "example": self.example,
+            "outputs": [output.to_json() for output in self.outputs], "notes": list(self.notes()),
         }
+
+    def notes(self) -> tuple[str, ...]:
+        """One sentence for each output of the card that this Inferra does not show."""
+        return tuple(f"The model's card declares the output {what}, which this Inferra does not show."
+                     for what in self.skipped)
 
     def serves(self, project: str) -> bool:
         """Whether the model is offered in a project."""
@@ -133,7 +150,7 @@ def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
     card = read_json(Path(folder) / MODEL_FILE, whole_text=True)
     if not isinstance(card, dict):
         raise ValueError("model.json must hold one JSON object")
-    _card_format(card)  # before any other field, because a later format may rename them
+    card_format = _card_format(card)  # before any other field, because a later format may rename them
     adapter = card["adapter"]
     classes = _strings(card.get("classes", ["object"]), "classes")
     targets = _strings(card["target_classes"], "target_classes") if "target_classes" in card else classes
@@ -148,13 +165,17 @@ def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
     colors = card.get("colors", {})
     colors = {str(k)[:NAME_MAX]: v for k, v in colors.items() if isinstance(v, str) and COLOR.fullmatch(v)} if isinstance(colors, dict) else {}
     projects = card.get("projects", card.get("use_cases", []))  # "use_cases" is the name Inferra 0.1 read
+    # Outputs came with format 2; an earlier card's own "outputs" key is ignored, as any unknown key is. An output
+    # of a kind a later Inferra shows is passed over and named, so the model still runs for what this one shows.
+    declared = card.get("outputs", []) if card_format >= OUTPUTS_FORMAT else []
+    outputs, skipped = read_outputs(declared, "model.json")
     return ModelSpec(
         id=model_id, name=str(card.get("name", model_id))[:NAME_MAX], folder=Path(folder), adapter=str(adapter),
         classes=classes, target_classes=targets, colors=colors, count_label=str(card.get("count_label", ""))[:40],
         mpp=float(mpp) if mpp is not None else None, options=options,
         projects=tuple(u.lower() for u in _strings(projects, "projects")) if projects else (),
         description=str(card.get("description", ""))[:TEXT_MAX], weights=weights, available=not error, error=error,
-        example=example,
+        example=example, outputs=outputs, skipped=skipped,
     )
 
 

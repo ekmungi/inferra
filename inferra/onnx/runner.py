@@ -103,9 +103,10 @@ class OnnxModel:
         self.output_name = _output_name(self.session, self.settings)
         log.info("ONNX model %s runs on %s", folder.name, self.session.get_providers()[0])
 
-    def detect(self, image: np.ndarray, cancel: Callable[[], bool] | None = None) -> list[dict]:
+    def detect(self, image: np.ndarray, cancel: Callable[[], bool] | None = None) -> list[dict] | dict:
         """The objects in an RGB picture, {"x", "y", "cls", "score"} and for pieces "box" and "outline", in the
-        picture's pixels.
+        picture's pixels. A network whose settings read areas gives {"objects", "areas"}: beside the objects, a
+        map of class numbers at the size the network saw the picture, by the output's name.
 
         cancel is called before each patch and raises Cancelled when it returns True; when it also has
         progress(done, total), that is called after each patch.
@@ -114,7 +115,9 @@ class OnnxModel:
         small = resize_area(picture, self.settings.scale)
         maps = self._maps(small, cancel)
         ratio_y, ratio_x = picture.shape[0] / small.shape[0], picture.shape[1] / small.shape[1]
-        return decode_maps(maps, self.settings.decode, ratio_x, ratio_y)
+        objects = decode_maps(maps, self.settings.decode, ratio_x, ratio_y)
+        areas = self.settings.areas
+        return {"objects": objects, "areas": {areas.output: class_map(maps, areas)}} if areas else objects
 
     def _run(self, image: np.ndarray) -> np.ndarray:
         """The network's output maps (C, H, W) as float32 for one uint8 picture. Raises ValueError for an unusable output."""
@@ -158,6 +161,18 @@ class OnnxModel:
             joined[:, top:bottom, left:right] = maps[:, top - ys[j] : bottom - ys[j], left - xs[i] : right - xs[i]]
             _report(cancel, done, len(jobs))
         return joined
+
+
+def class_map(maps: np.ndarray, areas) -> np.ndarray:
+    """The class number of each pixel from output maps (C, H, W): the class whose channel holds the highest
+    value, counted from 1 in the order of the setting's channels, or 0 where the channel for no class is higher.
+    Raises ValueError when the network has fewer channels than the setting names."""
+    wanted = [*([areas.none_channel] if areas.none_channel is not None else []), *areas.channels]
+    if max(wanted) >= maps.shape[0]:
+        raise ValueError(f"onnx.areas names channel {max(wanted)}, but the network's output has {maps.shape[0]} channels, "
+                         "counted from 0.")
+    highest = np.argmax(maps[wanted], axis=0)
+    return (highest if areas.none_channel is not None else highest + 1).astype(np.uint8)
 
 
 def _report(cancel, done: int, total: int) -> None:

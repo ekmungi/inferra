@@ -98,7 +98,8 @@ test("a result is scored against the chosen set", () => {
     },
   };
   const scored = humanSets.scoreFor(result, a);
-  assert.deepEqual(scored.score, { rows: result.scores[a.id].rows, by_class: false, distance: 10 });
+  assert.deepEqual(scored.score, { rows: result.scores[a.id].rows, by_class: false, distance: 10, rule: "distance", share: null,
+    noOverlap: "" });
   assert.deepEqual(scored.objects.map((o) => o.paired), [true, false]);
   assert.deepEqual(scored.marks.map((m) => [m.x, m.paired]), [[50, true], [90, false]]);
   assert.equal(scored.marks[0].outline, a.marks[1].outline);
@@ -107,4 +108,39 @@ test("a result is scored against the chosen set", () => {
   assert.equal(humanSets.scoreFor(result, b), null);
   assert.equal(humanSets.scoreFor({ objects: [] }, a), null);
   assert.equal(humanSets.scoreFor(result, null), null);
+});
+
+test("a set that declares a label names it, with the open picture's label, and says nothing of objects it lacks", () => {
+  const animal = { format: "marks", shape: "points", classes: [], outputs: [{ name: "animal", kind: "label", classes: ["dog", "cat"] }] };
+  assert.equal(humanSets.setLine(animal, null), 'Label "animal"');
+  assert.equal(humanSets.setLine(animal, 0, { animal: { cls: "cat" } }), 'Label "animal" · cat on this picture');
+  assert.equal(humanSets.setLine(animal, 0, {}), 'Label "animal" · none on this picture');
+  const both = { ...animal, classes: ["cell"], outputs: [...animal.outputs, { name: "grade", kind: "label", classes: ["1", "2"] }] };
+  assert.equal(humanSets.setLine(both, 3, { animal: { cls: "cat" }, grade: { cls: "2" } }),
+    "Labels animal, grade · animal: cat, grade: 2 on this picture; Points · 3 on this picture");
+  assert.equal(humanSets.setLine({ format: "marks", shape: "points" }, 2), "Points · 2 on this picture"); // as before
+});
+
+test("a label called constructor is not read from the object's own machinery", () => {
+  const odd = { format: "marks", shape: "points", classes: [], outputs: [{ name: "constructor", kind: "label", classes: ["a"] }] };
+  assert.equal(humanSets.setLine(odd, 0, {}), 'Label "constructor" \u00b7 none on this picture');
+});
+
+test("a result is compared by overlap when that is asked for and was computed, else by distance", () => {
+  const set = { id: "s1", marks: [{ x: 1, y: 1, cls: "a" }, { x: 9, y: 9, cls: "a" }] };
+  const result = { objects: [{ x: 1, y: 1, cls: "a" }, { x: 9, y: 9, cls: "a" }], scores: { s1: {
+    rows: [{ name: "all", paired: 2 }], by_class: false, distance: 10, in_region: [0, 1], mark_paired: [true, true], paired: [true, true],
+    overlap: { rows: [{ name: "all", paired: 1, overlap: 0.8, pq: 0.4 }], by_class: false, share: 0.5, mark_paired: [true, false], paired: [false, true] } } } };
+  const byDistance = humanSets.scoreFor(result, set);
+  assert.deepEqual([byDistance.score.rule, byDistance.score.share, byDistance.score.noOverlap], ["distance", null, ""]);
+  assert.deepEqual(byDistance.objects.map((o) => o.paired), [true, true]);
+  const byOverlap = humanSets.scoreFor(result, set, true);
+  assert.deepEqual([byOverlap.score.rule, byOverlap.score.share, byOverlap.score.rows[0].paired], ["overlap", 0.5, 1]);
+  assert.deepEqual([byOverlap.objects.map((o) => o.paired), byOverlap.marks.map((m) => m.paired)], [[false, true], [true, false]]);
+  const points = { ...result, scores: { s1: { ...result.scores.s1, overlap: null } } };
+  const fallen = humanSets.scoreFor(points, set, true);
+  assert.deepEqual([fallen.score.rule, fallen.score.noOverlap, fallen.score.rows[0].paired], ["distance", "shapes", 2]);
+  const crowded = { ...result, scores: { s1: { ...result.scores.s1, overlap: null, no_overlap: "many" } } };
+  assert.equal(humanSets.scoreFor(crowded, set, true).score.noOverlap, "many");
+  assert.equal(humanSets.scoreFor(crowded, set, false).score.noOverlap, "");
 });

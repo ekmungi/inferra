@@ -25,6 +25,7 @@ from inferra.safe_write import write_text_safely
 log = logging.getLogger(__name__)
 
 OUTPUT_FORMAT = 1  # the format of the output file, in the contract's section 6
+LABELS_FORMAT = 2  # the format of the output file for a model whose card declares outputs, which adds labels
 DEVICES = ("auto", "cuda", "cpu")
 
 
@@ -132,14 +133,26 @@ def _opened(path: Path):
 
 
 def _run_whole(source, detector, spec: ModelSpec, name: str) -> dict:
-    """One picture's entry: the objects found on it run as one region that covers it, and the run's warnings."""
+    """One picture's entry: the objects found on it run as one region that covers it, the run's warnings, and
+    for a model whose card declares outputs the labels it gave and, when it gave areas, each map as a PNG."""
+    from inferra.area_results import packed
     from inferra.detection import detect_region
 
     try:
         found = detect_region(source, detector, spec, 0, 0, source.width, source.height, max_pixels=math.inf)
     except Exception as error:
         raise _computer_fault(error) or Stop(REFUSED, f"the model failed on {name}: {error}") from None
-    return {"picture": name, "objects": found["objects"], "warnings": found["warnings"]}
+    entry = {"picture": name, "objects": found["objects"], "warnings": found["warnings"]}
+    if not _declares_outputs(spec):
+        return entry
+    # A model's areas are written whole, every pixel as the model gave it, for an exporter to compare
+    areas = {output: packed(held, side=None) for output, held in found.get("areas", {}).items()}
+    return {**entry, "labels": found.get("labels", {}), **({"areas": areas} if areas else {})}
+
+
+def _declares_outputs(spec: ModelSpec) -> bool:
+    """Whether the model's card declares outputs, of a kind this Inferra shows or not: its check is then format 2."""
+    return bool(spec.outputs or spec.skipped)
 
 
 def _checked(args) -> dict:
@@ -156,7 +169,11 @@ def _checked(args) -> dict:
             close = getattr(source, "close", None)
             if close is not None:
                 close()
-    return {"format": OUTPUT_FORMAT, "inferra": __version__, "model": {"name": spec.name, "classes": list(spec.classes)},
+    model = {"name": spec.name, "classes": list(spec.classes)}
+    labelled = _declares_outputs(spec)
+    if labelled:  # a model without outputs keeps the format 1 output an exporter already reads
+        model = {**model, "outputs": [output.to_json() for output in spec.outputs]}
+    return {"format": LABELS_FORMAT if labelled else OUTPUT_FORMAT, "inferra": __version__, "model": model,
             "pictures": entries}
 
 

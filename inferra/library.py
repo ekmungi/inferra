@@ -27,12 +27,14 @@ from fastapi import HTTPException
 
 from inferra import project_actions
 from inferra.annotation_sets import SetIndex, find_set, index_set, new_set, read_document
+from inferra.areas import Areas, described_areas, load_map
 from inferra.case_files import CASE_SUFFIX, sidecar
 from inferra.case_keys import key_map, translated
 from inferra.file_lock import held
 from inferra.json_files import read_json
 from inferra.media import open_media
 from inferra.migration import prepare_projects
+from inferra.outputs import AREAS, classes_of
 from inferra.plugins import ModelSpec, holds_model, list_models, load_detector
 from inferra.project_actions import offered
 from inferra.project_file import Project, SetEntry, read_project, with_set, write_project
@@ -287,31 +289,62 @@ class Library:
     # ---- Annotation sets -------------------------------------------------------------------------
 
     def _holding(self, media_id: str) -> list[tuple[SetIndex, Path]]:
-        """Each shown set of the picture's project that holds the picture, with the picture's file in it; none
-        for a video, which carries no annotations yet."""
+        """Each shown human set of the picture's project that holds the picture, with the picture's file in it;
+        none for a video, which carries no annotations yet. A model's stored answers are not a human set
+        (inferra.label_results)."""
         item = self.info(media_id)
         if item.kind == "video":
             return []
         listed = self.listing(item.project)
-        return [(index, path) for index in listed.sets if (path := index.file_for(item.name)) is not None]
+        return [(index, path) for index in listed.sets
+                if not index.entry.answers_of and (path := index.file_for(item.name)) is not None]
 
     def annotations(self, media_id: str) -> list[dict]:
-        """The picture's annotations in every set that holds it: {"id", "label", "shape", "note", "distance",
-        "marks"} each, in the order the project lists its sets. A file that cannot be read is left out."""
+        """The picture's annotations in every human set that holds it: {"id", "label", "shape", "note", "distance",
+        "marks", "labels", "outputs", "areas"} each, in the order the project lists its sets. labels are the
+        picture's labels by output name, outputs what the set declares, and areas what the page needs of each of
+        the picture's areas files (inferra.areas.describe). A file that cannot be read is left out."""
         found = []
         for index, path in self._holding(media_id):
             document = read_document(path)
             if document is not None:
                 found.append({"id": index.id, "label": index.entry.label, "shape": index.entry.shape,
-                              "note": document["note"], "distance": document["distance"], "marks": document["marks"]})
+                              "note": document["note"], "distance": document["distance"], "marks": document["marks"],
+                              "labels": document["labels"],
+                              "outputs": [output.to_json() for output in index.entry.outputs],
+                              "areas": described_areas(path, document)})
         return found
 
+    def areas_of(self, media_id: str, set_id: str, name: str) -> Areas | None:
+        """A picture's areas called name in one listed set, a human set or a model's stored answers: the map, the
+        picture pixels it covers and its classes; None when the set holds none or the file cannot be read. A
+        set that does not declare the output's classes gets "class 1", "class 2" and so on."""
+        item = self.info(media_id)
+        if item.kind == "video":
+            return None
+        index = next((s for s in self.listing(item.project).sets if s.id == set_id), None)
+        path = index.file_for(item.name) if index is not None else None
+        document = read_document(path) if path is not None else None
+        named = document["areas"].get(name) if document is not None else None
+        if named is None:
+            return None
+        try:
+            array = load_map(path.parent / named["file"])
+        except ValueError as error:
+            log.warning("%s", error)
+            return None
+        declared = classes_of(index.entry.outputs, name, AREAS)
+        classes = declared or tuple(f"class {n}" for n in range(1, int(array.max()) + 1))
+        height, width = array.shape[:2]
+        return Areas(array, (0.0, 0.0, width * named["scale"], height * named["scale"]), classes, named=bool(declared))
+
     def marks(self, media_id: str, set_id: str | None = None) -> dict | None:
-        """A picture's annotations, {"note", "distance", "marks"}, in the set with set_id, or in the first set
-        that holds it; None when there are none."""
+        """A picture's annotations, {"note", "distance", "marks", "labels", "areas"}, in the set with set_id, or
+        in the first set that holds it; None when there are none."""
         for found in self.annotations(media_id):
             if set_id is None or found["id"] == set_id:
-                return {"note": found["note"], "distance": found["distance"], "marks": found["marks"]}
+                return {"note": found["note"], "distance": found["distance"], "marks": found["marks"],
+                        "labels": found["labels"], "areas": found["areas"]}
         return None
 
     def is_marked(self, media_id: str) -> bool:

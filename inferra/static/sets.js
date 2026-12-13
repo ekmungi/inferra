@@ -71,26 +71,42 @@ const humanSets = (() => {
   /** The file's set the models' panes show: the chosen one when the file is in it, else the file's first, else null. */
   const shownSet = (setId, fileSets) => fileSets.find((s) => s.id === setId) || fileSets[0] || null;
 
-  /** A project set's line: its shape, where it came from, and its count on the open picture (null: no count). */
-  function setLine(set, count) {
+  /**
+   * A project set's line: its shape, where it came from, and its count on the open picture (null: no count). A
+   * set that declares labels for the whole picture names them first, with the open picture's labels (labels: the
+   * picture's labels in the set by output name), and says nothing of objects when it holds none.
+   */
+  function setLine(set, count, labels) {
     const made = FORMAT_TEXT[set.format];
     const kind = (SHAPE_TEXT[set.shape] || SHAPE_TEXT.points) + (made ? `, ${made}` : "");
-    if (count === null || count === undefined) return kind;
-    return `${kind} · ${count ? number(count) : "none"} on this picture`;
+    const counted = !(count === null || count === undefined);
+    const objects = counted ? `${kind} · ${count ? number(count) : "none"} on this picture` : kind;
+    const names = (set.outputs || []).filter((o) => o.kind === "label").map((o) => o.name);
+    if (!names.length) return objects;
+    const has = (n) => !!labels && Object.prototype.hasOwnProperty.call(labels, n); // "constructor" is a name like any other
+    const given = names.filter(has).map((n) => (names.length === 1 ? labels[n].cls : `${n}: ${labels[n].cls}`));
+    const label = (names.length === 1 ? `Label "${names[0]}"` : `Labels ${names.join(", ")}`)
+      + (counted ? ` · ${given.length ? given.join(", ") : "none"} on this picture` : "");
+    return count || (set.classes || []).length ? `${label}; ${objects}` : label;
   }
 
   /**
-   * A run's result compared with one set: {score: {rows, by_class, distance}, objects, marks}, where objects
-   * and marks (the set's marks inside the region) carry "paired". null when the result was not scored against
-   * the set. Neither the result nor the set is changed.
+   * A run's result compared with one set: {score: {rows, by_class, distance, rule, share, noOverlap}, objects,
+   * marks}, where objects and marks (the set's marks inside the region) carry "paired". byOverlap asks for the
+   * comparison by how much the shapes overlap: rule is then "overlap" and share the overlap that pairs. When
+   * that comparison was not made, the comparison by distance is given, and noOverlap says why: "shapes" when a
+   * find or an annotation here has no shape, "many" when there are too many shapes to compare; "" otherwise.
+   * null when the result was not scored against the set. Neither the result nor the set is changed.
    */
-  function scoreFor(result, set) {
+  function scoreFor(result, set, byOverlap = false) {
     const scored = set && result.scores && result.scores[set.id];
     if (!scored) return null;
+    const used = byOverlap && scored.overlap ? scored.overlap : scored;
     return {
-      score: { rows: scored.rows, by_class: scored.by_class, distance: scored.distance },
-      objects: result.objects.map((o, i) => ({ ...o, paired: !!scored.paired[i] })),
-      marks: scored.in_region.map((index, k) => ({ ...set.marks[index], paired: !!scored.mark_paired[k] })),
+      score: { rows: used.rows, by_class: used.by_class, distance: scored.distance, rule: used === scored ? "distance" : "overlap",
+        share: used === scored ? null : used.share, noOverlap: byOverlap && !scored.overlap ? scored.no_overlap || "shapes" : "" },
+      objects: result.objects.map((o, i) => ({ ...o, paired: !!used.paired[i] })),
+      marks: scored.in_region.map((index, k) => ({ ...set.marks[index], paired: !!used.mark_paired[k] })),
     };
   }
 

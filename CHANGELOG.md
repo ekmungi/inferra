@@ -1,4 +1,60 @@
 # Changelog
+## 0.8.0 (2026-12-13)
+
+- **Areas, a class for each pixel.** A project may hold areas such as tumour and stroma: an 8-bit grey picture
+  of class numbers beside a picture's annotations, at the picture's size or coarser, named in the marks file
+  under `areas`. A pane draws them over the picture in the classes' colours; the Areas slider under Display sets
+  how strongly, and each class has a box to hide it. The card lists each class's share of the picture.
+- **Dice and overlap for areas.** A model's areas are compared with the chosen set's areas of the same name,
+  class by class by name: the Dice score, the overlap (intersection over union) and the mean Dice. A run is
+  compared inside its region, stored answers over the whole picture.
+- **Areas from a model.** A Python model whose card declares an output of the kind `areas` returns a map of
+  class numbers beside its objects. The built-in ONNX runner reads areas with the new `areas` setting, the class
+  whose output channel is highest at each pixel. `inferra model check` writes a model's areas whole.
+- **In the export contract**, areas are an output kind of format 2, with the `areas` key of a marks file and the
+  lists `area_files` in the manifest; the formats stay 2. An Inferra before 0.8 skips an areas output with a
+  warning, as the contract says of a kind it does not know.
+
+## 0.7.0 (2026-12-13)
+
+- **Pairing by how much the shapes overlap.** Until now a find paired with a human annotation only by the
+  distance between their centres, so a find far too large or too small counted as correct. "Pair by how much
+  the shapes overlap", under Display, pairs them when their outlines or boxes overlap by at least half
+  (intersection over union), one to one, the largest overlaps first. The table adds the mean overlap of the
+  pairs and the panoptic quality. Every run is compared both ways, so the box switches without running again;
+  where a find or an annotation has no outline and no box, the pairs are made by distance and the card says so.
+  Pairing by distance stays the default, and its scores are unchanged.
+- **A model's stored objects.** Stored answers may hold the objects a model's run found, in the `marks` of its
+  answers files, with their classes under `answers.classes` in the manifest. A pane that shows the stored
+  answers draws them and compares them with the human annotations on the whole picture, by distance or by
+  overlap. The contract's formats stay 2.
+
+## 0.6.0 (2026-12-13)
+
+- **A label for the whole picture, beside objects.** Until now every result and every annotation was an object
+  with a centre. A marks file may now also hold `labels`: one class for the whole picture under a name, such as
+  a digit or a diagnosis, so a classification project no longer needs a point in the picture's centre. A pane
+  that shows the human annotations shows the picture's label, and the side panel's list of sets names it.
+- **A model's stored answers.** A hand-over folder may bring what a model's own run saved for each picture, in
+  `answers/<model id>/`. They are an entry of their own in a pane's list, and nothing is run for them: the card
+  shows the answer, the model's confidence and whether the reference label says the same. A model may be handed
+  over with stored answers and no model folder.
+- **A results window across a project's pictures.** From a stored-answers card, "All pictures of this project"
+  shows how many answers are correct, the accuracy with its 95% interval, macro F1, a table of reference
+  classes against answered classes, each class's recall and precision, and the wrong answers with the most
+  confident first. A number of the table lists its pictures, and a picture opens with one click. A picture
+  without a reference label or without an answer is counted apart, never as wrong.
+- **A Python model may give labels.** A card declares them under `outputs`, and `detect` may return
+  `{"objects": [...], "labels": {...}}`. A run on the whole picture is compared with the reference label; a run
+  on a region says that its label belongs to the region. `inferra model check` writes such a model's labels.
+- **Format 2 of the export contract.** The hand-over folder, the manifest, the model card and the model check's
+  output each have a format 2 for named outputs and stored answers; `docs/export-contract.md` describes them
+  with a second worked example. Everything written in format 1 is read as before, a writer keeps format 1 for
+  content without labels, and an output of a kind this Inferra does not show is left out with a warning in
+  place of a refusal. A model card's `outputs` is read only in a card that says format 2, so a card written
+  before outputs existed keeps running whatever it holds under that key. A project that holds labels or stored answers has project file format 4, which Inferra
+  0.5 refuses to open; every other project file is written as before.
+
 ## 0.5.0 (2026-12-12)
 
 - **`inferra open` shows one project, starting Inferra when needed.** Give it a hand-over folder, a folder

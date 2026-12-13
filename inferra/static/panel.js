@@ -16,9 +16,16 @@ class Panel {
     this.marks = $("show-marks");
     this.mistakes = $("only-mistakes");
     this.dim = $("dim-correct");
+    this.overlap = $("by-overlap");
+    this.areas = $("areas-strength");
+    this.areas.value = String(Math.round(100 * pictureAreas.readStrength(localStorage.getItem(pictureAreas.STORE))));
+    this.areas.addEventListener("input", () => {
+      localStorage.setItem(pictureAreas.STORE, String(this.areas.value / 100));
+      hooks.onOptions();
+    });
     // The boxes start as they were left at the last visit, and each change is kept for the next
     const kept = display.read(localStorage.getItem(display.STORE));
-    [[this.marks, kept.marks], [this.mistakes, kept.onlyMistakes], [this.dim, kept.dim]].forEach(([box, checked]) => {
+    [[this.marks, kept.marks], [this.mistakes, kept.onlyMistakes], [this.dim, kept.dim], [this.overlap, kept.byOverlap]].forEach(([box, checked]) => {
       box.checked = checked;
       box.addEventListener("change", () => {
         localStorage.setItem(display.STORE, display.write(this.options()));
@@ -63,17 +70,19 @@ class Panel {
    * file: the open file's details, or null when no file is open. */
   showMarksState(file) {
     const hasMarks = !!(file && file.sets && file.sets.length);
-    [this.marks, this.mistakes, this.dim, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
+    [this.marks, this.mistakes, this.dim, this.overlap, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
     $("display-body").classList.toggle("no-marks", !hasMarks);
     $("no-marks-note").hidden = hasMarks || !file;
   }
 
   /**
    * The display options: whether the models' panes show the marks, whether only mistakes, whether the correct
-   * matches are dimmed, and the set the models' panes use.
+   * matches are dimmed, whether finds pair with annotations by the overlap of their shapes, how strongly areas
+   * are drawn over the picture (0 to 1), and the set the models' panes use.
    */
   options() {
-    return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, dim: this.dim.checked, setId: this.setId };
+    return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, dim: this.dim.checked,
+      byOverlap: this.overlap.checked, areaStrength: this.areas.value / 100, setId: this.setId };
   }
 
   /**
@@ -97,7 +106,7 @@ class Panel {
     const items = sets.map((s) => {
       const held = counted ? file.sets.find((f) => f.id === s.id) : null;
       const item = make("li", "set");
-      item.append(make("span", "set-name", s.label), make("span", "set-line small muted", humanSets.setLine(s, counted ? (held ? held.marks.length : 0) : null)));
+      item.append(make("span", "set-name", s.label), make("span", "set-line small muted", humanSets.setLine(s, counted ? (held ? held.marks.length : 0) : null, held ? held.labels : null)));
       return item;
     });
     $("set-list").replaceChildren(...(items.length ? items

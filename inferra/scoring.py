@@ -7,7 +7,7 @@ per picture, which names the picture it belongs to:
      "marks": [{"x": 120.5, "y": 88.0, "cls": "spot"}, ...]}
 
 x and y are in picture pixels. A mark may also hold a "box" and an "outline" (inferra.objects), which are
-drawn and never change how it pairs. An object pairs with a mark when its centre lies within distance pixels
+drawn and never change how it pairs by distance. An object pairs with a mark when its centre lies within distance pixels
 of it, one object to one mark, closest pairs first; when the model knows every class the marks use, an object
 pairs only with a mark of its own class. A picture may be annotated in several sets, and a run is compared with
 each of them (scored).
@@ -21,8 +21,12 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from inferra.areas import clean_areas
 from inferra.json_files import positive_number, read_json
+from inferra.label_scores import verdict
+from inferra.labels import clean_labels
 from inferra.objects import clean_object
+from inferra.overlap import TooMany, score_overlap
 
 log = logging.getLogger(__name__)
 
@@ -33,11 +37,13 @@ ALL = "all"  # the row that ignores class
 
 
 def read_marks_counted(path: Path) -> tuple[dict | None, int]:
-    """A marks file as {"note", "distance", "marks"}, and how many boxes and outlines in it could not be read.
+    """A marks file as {"note", "distance", "marks", "labels", "areas"}, and how many boxes and outlines in it
+    could not be read. A label or an areas entry that cannot be read is left out and logged, and is not part of
+    that count. areas names the picture's areas files by output name (inferra.areas).
 
     (None, 0) when the file cannot be read. An entry without a finite centre is dropped; an entry whose box or
     outline is malformed keeps its centre and class without it (inferra.objects.clean_object). At most MAX_MARKS
-    entries are read.
+    entries are read. labels holds the picture's labels by output name (inferra.labels), {} when the file has none.
     """
     try:
         raw = read_json(path)
@@ -54,12 +60,18 @@ def read_marks_counted(path: Path) -> tuple[dict | None, int]:
             marks.append(item)
             unread += dropped
     distance = positive_number(raw.get("distance")) or DEFAULT_DISTANCE
-    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks}, unread
+    labels, unread_labels = clean_labels(raw.get("labels"))
+    areas, unread_areas = clean_areas(raw.get("areas"))
+    if unread_labels or unread_areas:
+        log.warning("%s: %d of its labels and %d of its areas could not be read and are left out", path, unread_labels,
+                    unread_areas)
+    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks, "labels": labels,
+            "areas": areas}, unread
 
 
 def read_marks(path: Path) -> dict | None:
-    """A marks file as {"note", "distance", "marks"}, or None when it cannot be read; bad entries and shapes are
-    dropped (read_marks_counted counts the shapes)."""
+    """A marks file as {"note", "distance", "marks", "labels"}, or None when it cannot be read; bad entries and
+    shapes are dropped (read_marks_counted counts them)."""
     return read_marks_counted(path)[0]
 
 
@@ -119,24 +131,52 @@ def score(marks: list[dict], objects: list[dict], model_classes, distance: float
     return {"rows": rows, "by_class": by_class, "distance": distance, "mark_paired": mark_ok, "object_paired": object_ok}
 
 
-def _set_score(document: Mapping, objects: list[dict], region: list | tuple, model_classes) -> dict:
-    """One set's comparison with a run: its rows, and its marks inside the region named by their indexes."""
+def _set_score(document: Mapping, objects: list[dict], region: list | tuple | None, model_classes) -> dict:
+    """One set's comparison with a run: its rows, and its marks inside the region named by their indexes. A
+    region of None is the whole picture, with every mark. Under "overlap" is the same comparison by how much the
+    shapes overlap (inferra.overlap), None when none was made; "no_overlap" then says why: "shapes" when a mark
+    or an object here has no shape, "many" when there are too many shapes, or too many lying on each other, to
+    compare in a few seconds."""
     marks = document["marks"]
-    in_region = [i for i, mark in enumerate(marks) if inside(mark, region)]
-    compared = score([marks[i] for i in in_region], objects, model_classes, document["distance"])
+    in_region = [i for i, mark in enumerate(marks) if region is None or inside(mark, region)]
+    here = [marks[i] for i in in_region]
+    compared = score(here, objects, model_classes, document["distance"])
+    try:
+        shaped = score_overlap(here, objects, model_classes)
+        why = "" if shaped else "shapes"
+    except TooMany:
+        shaped, why = None, "many"
+    overlap = shaped and {"rows": shaped["rows"], "by_class": shaped["by_class"], "share": shaped["share"],
+                          "mark_paired": shaped["mark_paired"], "paired": shaped["object_paired"]}
     return {"rows": compared["rows"], "by_class": compared["by_class"], "distance": compared["distance"],
-            "in_region": in_region, "mark_paired": compared["mark_paired"], "paired": compared["object_paired"]}
+            "in_region": in_region, "mark_paired": compared["mark_paired"], "paired": compared["object_paired"],
+            "overlap": overlap, "no_overlap": why}
+
+
+def _label_verdicts(result: Mapping, document: Mapping) -> dict:
+    """For each label of a run, the set's reference class and whether the run's class is it: {name: {"reference",
+    "correct"}}, both None without a reference label. A run on a part of the picture gets no verdicts, because
+    the reference label describes the whole picture."""
+    if not result.get("whole"):
+        return {}
+    reference = document.get("labels", {})
+    return {name: {"reference": reference[name]["cls"] if name in reference else None,
+                   "correct": verdict(reference.get(name), label)} for name, label in result["labels"].items()}
 
 
 def scored(result: dict, documents: Sequence[Mapping], model_classes) -> dict:
     """A run's result with "scores": its comparison with every annotation set of the picture, by set id.
 
     documents are the picture's sets as inferra.library.Library.annotations gives them. Each set's comparison is
-    {"rows", "by_class", "distance", "in_region", "mark_paired", "paired"}: in_region holds the indexes, into that
+    {"rows", "by_class", "distance", "in_region", "mark_paired", "paired", "overlap", "no_overlap"}: in_region holds the indexes, into that
     set's marks, of the marks inside the run's region, mark_paired whether each of those paired, and paired whether
     each of the run's objects did. Indexes rather than copies, so the marks' outlines are not sent a second time.
+    A result with "labels" also gets, for each set, "labels": the verdict on each label (_label_verdicts).
     The result is not changed.
     """
     scores = {document["id"]: _set_score(document, result["objects"], result["region"], model_classes)
               for document in documents}
+    if "labels" in result:
+        scores = {document["id"]: {**scores[document["id"]], "labels": _label_verdicts(result, document)}
+                  for document in documents}
     return {**result, "scores": scores}

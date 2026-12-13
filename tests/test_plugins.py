@@ -106,10 +106,10 @@ def test_a_card_of_format_1_is_read(tmp_path):
 
 
 def test_a_card_from_a_newer_inferra_is_listed_with_both_numbers(tmp_path):
-    write_model(tmp_path / "new", {"format": 2}, TWO_ARGUMENT_LOAD)  # no adapter: a later format may rename it
+    write_model(tmp_path / "new", {"format": 3}, TWO_ARGUMENT_LOAD)  # no adapter: a later format may rename it
     spec = next(s for s in list_models(tmp_path) if s.id == "new")
     assert not spec.available
-    assert "format 2" in spec.error and "format 1" in spec.error and "update Inferra" in spec.error
+    assert "format 3" in spec.error and "format 2" in spec.error and "update Inferra" in spec.error
 
 
 @pytest.mark.parametrize("value", [True, 0, -1, 1.5, "1", None])

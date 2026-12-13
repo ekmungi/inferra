@@ -11,7 +11,7 @@
       "name": "inferra",
       "source": "./plugins/inferra",
       "description": "Open a project in Inferra, and bring a research project's export into Inferra, from Claude Code.",
-      "version": "0.5.0",
+      "version": "0.8.0",
       "homepage": "https://github.com/ekmungi/inferra"
     }
   ]

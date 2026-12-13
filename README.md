@@ -60,10 +60,47 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   the open picture is its own entry in a pane's list, named with its label, such as "Human annotations:
   Second reader", when the picture is in more than one set. The **Human annotations** section of the side
   panel lists the project's sets, with the shape of their objects and their count on the open picture.
+- **Labels for the whole picture**: a project may also hold one class for each picture, such as a digit or a
+  diagnosis, in place of objects or beside them. A pane that shows the human annotations then shows the
+  picture's label. A project made from a hand-over folder may bring a model's **stored answers**: what the
+  model's own run saved for each picture. They are an entry of their own in a pane's list, named after the
+  model with "(stored answers)", and nothing is run for them. The card shows the answer, how confident the
+  model was, and whether the reference label of the chosen set says the same. Click the card for the
+  confidence of the other classes and for **All pictures of this project**, which opens a window with the
+  number of correct answers, the accuracy with its 95% interval, a table of reference classes against
+  answered classes, each class's recall and precision, and the wrong answers with the most confident first.
+  A click on a number of the table lists its pictures, and a click on a picture opens it. The window covers
+  the pictures of the open project only, so its numbers can differ from a run's own scores when the project
+  holds only a part of the run's pictures. A picture without a reference label is counted apart and is
+  never counted as wrong.
+- **Pairing by overlap**: a find pairs with a human annotation when their centres lie within the set's
+  distance, so a find twice the right size still counts as correct. Tick **Pair by how much the shapes
+  overlap** under Display to pair them instead when their outlines or boxes overlap by at least half (the
+  shared area over the area of both together), one find to one annotation, the largest overlaps first. Two
+  boxes are compared exactly, and outlines to about 0.02. The
+  table then adds **Overlap**, the mean overlap of the pairs, and **PQ**, the panoptic quality: the sum of the
+  pairs' overlaps over the pairs plus half of the missed annotations and half of the extra finds. Every run is
+  compared both ways, so the box switches without running again. It needs an outline or a box on every find
+  and every annotation in the region; where one has neither, the pairs are made by distance and the card says
+  so. The same holds for more than 50,000 shapes at once, or for very many shapes lying on each other, which
+  would take too long to compare; draw a smaller region then. Scores by distance are what they always were.
+- **Stored objects**: stored answers may also hold the objects a model's run found. A pane that shows them
+  draws them and compares them with the human annotations as it does for a model it runs, always on the whole
+  picture.
+- **Areas**: a project may also hold areas, a class for each pixel, such as tumour and stroma on a tissue
+  picture. They come as a small grey picture of class numbers beside the annotations, at the picture's size or
+  coarser. A pane that shows the human annotations, a model's stored answers or a model's run draws the areas
+  over the picture in the classes' colours; the **Areas** slider under Display sets how strongly, and each class
+  has a box in the pane's card to hide it. The card lists each class's share of the picture. Where a model's
+  areas and the chosen set's areas carry the same name, it lists for each class the **Dice** score (twice the
+  shared area over the area of both) and the **Overlap** (the shared area over the area of either), with the
+  mean Dice: for a run inside the region that was run, for stored answers over the whole picture. The two maps
+  are compared at the pixels of the finer one, up to 2,048 by 2,048 points; a larger part is sampled. A class
+  that neither side has there gets no score, and a class that only one side has scores 0. A slide's areas are sent to the page at up to 2,048 pixels a side.
 - **Shapes**: each object, whether a model's find or a human annotation, is drawn as its outline when it
   has one and the outline is large enough on screen to read, else as its box under the same rule, else
-  as a dot for a model's find or a ring as wide as the matching distance for a human annotation. Only
-  the object's centre is counted and scored; the box and the outline are only drawn.
+  as a dot for a model's find or a ring as wide as the matching distance for a human annotation. The
+  object's centre is what is counted, and what is scored unless you pair by overlap.
 - **Display**, in the side panel, explains each shape and holds the options about human annotations,
   which are greyed out for a file that has none. "Show the human annotations on the models' panes" draws
   them over each model's finds. When the project has more than one set, the **Set** picker under it
@@ -236,8 +273,13 @@ Inferra starts. Inferra may be running or not, since the command does not start 
 picks up the new or updated project within 5 seconds, and the page shows it the next time it loads the list
 of projects.
 
+A hand-over folder may carry labels for the whole picture in its marks files and, for each model, the stored
+answers of the model's run (folder format 2). The command then lists each model's answers in the project, also
+for a model that has no model folder and so cannot run here. A folder written for an earlier Inferra (folder
+format 1) is read as before.
+
 It checks the whole folder before it writes anything: the manifest, the limits, the names and paths, and
-that every picture, case file and marks file is there with its listed size. A folder that fails a check is
+that every picture, case file, marks file and answers file is there, each picture with its listed size. A folder that fails a check is
 refused with the reason, and nothing is written. The project lists the pictures and the model folders where
 they are, and the ground truth as an annotation set labelled "Reference standard". Nothing is copied.
 Nothing is written in the hand-over folder or the model folders either. A model folder that is missing, or whose
@@ -394,9 +436,34 @@ the projects of an Inferra 0.1 data folder into project files; after that, each 
 own models. `weights` names a file in the folder; the model
 is listed as unable to run until that file is there. `mpp` (micrometres per pixel) is for microscopy
 models: Inferra then rescales each region to the resolution the model was trained at. `format` is the
-card's format number, 1 today. A card without it is read as format 1, and a card written for a newer
-Inferra is listed as unable to run, with the reason.
+card's format number: 2 for a card that declares `outputs`, and 1 for any other. A card without it is read as
+format 1, and a card written for a newer Inferra is listed as unable to run, with the reason.
 [docs/export-contract.md](docs/export-contract.md) lists every key with its type, default and check.
+
+A model may also give a label for the whole picture, such as a diagnosis. Its card declares the label under
+`outputs` and says `"format": 2`, and its `detect` returns an object in place of the list:
+
+```json
+{"format": 2, "adapter": "classifier.py:Classifier", "classes": [],
+ "outputs": [{"name": "diagnosis", "kind": "label", "classes": ["benign", "malignant"]}]}
+```
+
+```python
+def detect(self, image):
+    return {"labels": {"diagnosis": {"cls": "benign", "score": 0.91,
+                                     "scores": {"benign": 0.91, "malignant": 0.09}}}}
+```
+
+A model may give areas in the same way: the card declares `{"name": "tissue", "kind": "areas", "classes":
+["tumour", "stroma"]}`, and `detect` adds `"areas": {"tissue": <a 2-D array of class numbers>}`, where 1 is the
+first class and 0 no class. The array may have any size; it covers the picture the model was shown. A network
+exported to ONNX gives areas with the `areas` setting of its `onnx` block, which takes at each pixel the class
+whose output channel is highest: `"areas": {"output": "tissue", "channels": [1, 2], "none_channel": 0}`.
+
+`outputs` is read only in a card that says `"format": 2`. A model that finds objects too adds `"objects": [...]`
+to what it returns. The model sees the region that was
+run, so the label describes that region; Inferra compares it with the picture's reference label only when the
+run covered the whole picture. The built-in ONNX runner does not read a classifier's label yet.
 
 `detector.py`:
 

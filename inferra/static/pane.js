@@ -28,14 +28,16 @@ class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, setId}, onFrame(frame), onMove()}
+   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, byOverlap, areaStrength, setId}, onFrame(frame), onMove(),
+   *   onResults(answers set id, output name)}
    */
   constructor(index, host, hooks) {
     this.index = index;
     this.hooks = hooks;
-    this.wanted = null; // the choice made in this pane's list: a model id or a set's choice (sets.js)
+    this.wanted = null; // the choice made in this pane's list: a model id, a set's choice (sets.js) or a model's stored answers (labels.js)
     this.shown = null; // what the pane shows: the choice, the file's first set, or a stand-in model
     this.models = [];
+    this.stored = []; // the project's sets of stored answers: {id, model, label}
     this.file = null; // the open file's details
     this.opened = null; // the id of the file open in this pane's viewer
     this.ready = null; // the id of the file once the viewer has opened it (app.js sets it)
@@ -113,17 +115,21 @@ class Pane {
   get model() { return this.models.find((m) => m.id === this.shown); }
 
   /**
-   * Fill the pane's list with the file's human annotation sets and the project's models. A pane that wants a
-   * set the file lacks shows the file's first set; one whose choice cannot be shown at all shows standIn.
+   * Fill the pane's list with the file's human annotation sets, the project's stored answers and its models. A
+   * pane that wants a set the file lacks shows the file's first set; one whose choice cannot be shown at all
+   * shows standIn.
    */
-  setChoices(models, fileSets, standIn) {
+  setChoices(models, fileSets, standIn, stored = []) {
     this.models = models;
+    this.stored = stored;
     fillSelect(this.select, [
       ...humanSets.paneOptions(fileSets),
+      ...pictureLabels.paneOptions(stored),
       ...models.map((m) => ({ value: m.id, text: modelLabel(m), disabled: !m.available,
         title: m.available ? m.description : m.error })),
     ]);
     const usable = humanSets.isSetChoice(this.wanted) ? humanSets.usableChoice(this.wanted, fileSets)
+      : pictureLabels.isAnswersChoice(this.wanted) ? (pictureLabels.answersOf(this.wanted, stored) ? this.wanted : null)
       : models.some((m) => m.id === this.wanted && m.available) ? this.wanted : null;
     this.shown = usable || standIn;
     this.select.value = this.shown;
@@ -247,16 +253,23 @@ class Pane {
 
   /** Draw the marks and fill the card for what the pane holds. */
   render() {
+    this.layer.setAreas([], this.hooks.options().areaStrength); // a card that shows areas sets them again
     if (!this.file) { this.layer.clear(); this.card.hidden = true; return; }
     const model = this.model;
-    this.select.title = model ? model.description || model.name : "The human annotations of this file";
+    const stored = pictureLabels.answersOf(this.shown, this.stored);
+    this.select.title = model ? model.description || model.name
+      : stored ? `What the run of ${stored.model} saved for this file` : "The human annotations of this file";
     this.showSeen();
     const marks = humanSets.setOfChoice(this.shown, this.file.sets);
-    if (marks) marksCard(this, marks);
+    if (stored) {
+      // The answer is compared with the set chosen in the panel, so the set can change without anything running
+      answersCard(this, pictureLabels.answersOf(this.shown, this.file.answers),
+        humanSets.shownSet(this.hooks.options().setId, this.file.sets));
+    } else if (marks) marksCard(this, marks);
     else if (this.result) {
       // Every set was scored, so the set chosen in the panel can change without running again
       const set = humanSets.shownSet(this.hooks.options().setId, this.file.sets);
-      resultCard(this, this.result, humanSets.scoreFor(this.result, set), set);
+      resultCard(this, this.result, humanSets.scoreFor(this.result, set, this.hooks.options().byOverlap), set);
     } else if (this.range) notRunCard(this);
     else { this.layer.clear(); this.card.hidden = true; }
   }
@@ -285,9 +298,11 @@ class Pane {
     this.seen.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); });
   }
 
-  /** The badge for the pane's model and the open file, from the file's case file (badge.js chooses it). */
+  /** The badge for the pane's model and the open file, from the file's case file (badge.js chooses it). Stored
+   * answers get the badge of the model whose run saved them. */
   showSeen() {
-    const shown = badge.choose(this.file.case, this.shown, humanSets.isSetChoice(this.shown));
+    const stored = pictureLabels.answersOf(this.shown, this.stored);
+    const shown = badge.choose(this.file.case, stored ? stored.model : this.shown, humanSets.isSetChoice(this.shown));
     this.tip.hidden = true;
     this.seen.hidden = !shown;
     if (!shown) return;

@@ -2,7 +2,8 @@
 
 An object is {"x", "y", "cls"} with an optional "score", "box" [x0, y0, x1, y1] and "outline" [[x, y], ...], all in
 full-resolution picture pixels from the picture's top-left corner. The centre (x, y) is what matching and scores
-use; the box and the outline are only drawn. A set's shape says what its objects carry as a whole.
+use; the box and the outline are drawn, and pairing by overlap compares them (inferra.overlap). A set's shape says
+what its objects carry as a whole.
 """
 
 from __future__ import annotations

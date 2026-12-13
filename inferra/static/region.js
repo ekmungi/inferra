@@ -65,7 +65,7 @@ function setStale(on) {
 function updateHint() {
   const hint = $("hint");
   hint.textContent = !state.file ? HINTS.none : state.drawing ? HINTS.drawing : state.selection ? HINTS.region : HINTS.view;
-  const shown = state.running > 0 || panes.some((p) => p.result || (humanSets.isSetChoice(p.shown) && p.region));
+  const shown = state.running > 0 || panes.some((p) => p.result || (humanSets.isSetChoice(p.shown) && p.region) || pictureLabels.isAnswersChoice(p.shown));
   hint.hidden = !!state.file && !state.drawing && shown && !state.stale;
 }
 

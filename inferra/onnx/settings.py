@@ -34,7 +34,8 @@ ADAPTER = "builtin:onnx"  # the "adapter" of a model that runs on the built-in r
 INSTALL = ("this model runs on the built-in ONNX runner, which is not installed: "
            "run `uv sync --extra onnx` in the Inferra folder")
 SETTINGS = ("file", "scale", "patch", "overlap", "pad_multiple", "pad_mode", "channels", "pixels", "mean", "std",
-            "output", "decode")
+            "output", "decode", "areas")
+AREAS_SETTINGS = ("output", "channels", "none_channel")  # the settings of "areas"
 # The settings each decoding takes: peaks may be sized from an area map, pieces may take a circle's box
 DECODER_SETTINGS = {"centre_map": ("class", "channel", "decoding", "activation", "threshold", "min_distance",
                                    "area_channel", "area_activation", "area_threshold"),
@@ -66,6 +67,15 @@ class Decoder:
 
 
 @dataclass(frozen=True)
+class AreaDecoder:
+    """How output channels become areas, a class for each pixel: the class whose channel holds the highest value."""
+
+    output: str  # the name of the areas output the model's card declares
+    channels: tuple[int, ...]  # one output channel for each class of that output, in the classes' order
+    none_channel: int | None = None  # a channel that stands for no class, such as the background
+
+
+@dataclass(frozen=True)
 class OnnxSettings:
     """How the runner feeds the network a picture and reads objects from its output."""
 
@@ -81,6 +91,7 @@ class OnnxSettings:
     mean: tuple[float, ...] = (0.0, 0.0, 0.0)
     std: tuple[float, ...] = (1.0, 1.0, 1.0)
     output: str | None = None
+    areas: AreaDecoder | None = None  # None for a network that gives no areas
 
 
 def runtime_installed() -> bool:
@@ -182,6 +193,33 @@ def _decoder(entry, index: int, classes: tuple[str, ...]) -> Decoder:
                    box=_choice(entry, "box", BOXES, where), **_area(entry, activation, where))
 
 
+def _areas(block: dict, card: dict) -> AreaDecoder | None:
+    """The "areas" setting, checked against the areas output the card declares; None when there is none."""
+    entry = block.get("areas")
+    if entry is None:
+        return None
+    where = "onnx.areas"
+    if not isinstance(entry, dict):
+        raise ValueError(f'{where} must be a JSON object such as {{"output": "tissue", "channels": [1, 2], "none_channel": 0}}')
+    _known(entry, AREAS_SETTINGS, where)
+    declared = card.get("outputs") if isinstance(card.get("outputs"), list) and card.get("format") == 2 else []
+    wanted = entry.get("output")
+    named = next((o for o in declared if isinstance(o, dict) and o.get("name") == wanted and o.get("kind") == "areas"), None)
+    if not isinstance(wanted, str) or not wanted or named is None:
+        raise ValueError(f'{where}.output must name an output of the kind "areas" that the card declares under "outputs", '
+                         'in a card that says "format": 2')
+    channels = entry.get("channels")
+    whole = isinstance(channels, list) and all(type(c) is int and c >= 0 for c in channels)
+    classes = named.get("classes") if isinstance(named.get("classes"), list) else []
+    if not whole or not classes or len(channels) != len(classes) or len(set(channels)) != len(channels):
+        raise ValueError(f"{where}.channels must list one different output channel, counting from 0, for each of the "
+                         f"{len(classes)} classes of the output {wanted!r}, in their order; the output needs at least one class")
+    none_channel = _whole(entry, "none_channel", None, 0, where)
+    if none_channel in channels:
+        raise ValueError(f"{where}.none_channel ({none_channel}) is also one of {where}.channels")
+    return AreaDecoder(output=wanted, channels=tuple(channels), none_channel=none_channel)
+
+
 def _patching(block: dict) -> tuple[int | None, int, int]:
     """The patch size, overlap and padding multiple, checked against each other."""
     patch = _whole(block, "patch", None, 1, "onnx")
@@ -208,8 +246,9 @@ def read_settings(card: dict, folder: Path, classes: tuple[str, ...]) -> OnnxSet
     std = _three(block, "std", (1.0, 1.0, 1.0), "onnx")
     if 0 in std:
         raise ValueError("onnx.std must be three numbers that are not 0, because the pixels are divided by them")
-    entries = block.get("decode")
-    if not isinstance(entries, list) or not 1 <= len(entries) <= DECODE_MAX:
+    areas = _areas(block, card)
+    entries = block.get("decode", [] if areas else None)  # a network that gives only areas finds no objects
+    if not isinstance(entries, list) or not (0 if areas else 1) <= len(entries) <= DECODE_MAX:
         raise ValueError("onnx.decode must list, for each class, the output channel to read and how to decode it")
     output = block.get("output")
     if output is not None and (not isinstance(output, str) or not output):
@@ -220,7 +259,7 @@ def read_settings(card: dict, folder: Path, classes: tuple[str, ...]) -> OnnxSet
         scale=scale, patch=patch, overlap=overlap, pad_multiple=multiple,
         pad_mode=_choice(block, "pad_mode", PAD_MODES, "onnx"), channels=_choice(block, "channels", CHANNEL_ORDERS, "onnx"),
         pixels=_choice(block, "pixels", PIXEL_RANGES, "onnx"), mean=_three(block, "mean", (0.0, 0.0, 0.0), "onnx"), std=std,
-        output=output,
+        output=output, areas=areas,
     )
 
 

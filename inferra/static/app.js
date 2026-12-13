@@ -25,7 +25,8 @@ const panel = new Panel({
 const panes = [];
 // The hooks call through arrows: the functions they name live in files that load after this one
 const paneHooks = { onModel: (p, id) => modelChosen(p, id), options: () => panel.options(), onFrame: (f) => goToFrame(f),
-  onMove: () => setDrawing(false) };
+  onMove: () => setDrawing(false),
+  onResults: (answersId, output) => resultsWindow.open(state.project, answersId, panel.options().setId, output) };
 for (let i = 0; i < LAYOUTS[LAYOUTS.length - 1]; i++) panes.push(new Pane(i, $("panes"), paneHooks));
 const shownPanes = () => panes.slice(0, state.layout);
 /** The pane the others follow: the one the pointer was last on, or the first. */
@@ -50,6 +51,8 @@ const projectModels = () => {
 };
 /** The open file's human annotation sets, in the project's order: none for a video or when no file is open. */
 const fileSets = () => (state.file ? state.file.sets : []);
+/** The open project's sets of stored answers: what each model's own run saved for the pictures. */
+const projectAnswers = () => currentProject().answers || [];
 const projectLayout = () => currentProject().layout || {};
 
 /** A model for a pane whose choice cannot be shown: the first runnable model no other pane shows. */
@@ -60,7 +63,8 @@ function standIn(pane, models) {
 
 /**
  * The line-up a file opens with: the project's layout.json, then the file's first human annotation set, then
- * the runnable models. The human annotations a layout.json names are the file's first set.
+ * the project's stored answers, then the runnable models. The human annotations a layout.json names are the
+ * file's first set.
  */
 function lineUp() {
   const models = projectModels();
@@ -68,13 +72,14 @@ function lineUp() {
   const marks = first ? humanSets.choiceOf(first.id) : MARKS;
   const named = (projectLayout().line_up || []).filter((id) => id === MARKS || models.some((m) => m.id === id))
     .map((id) => (id === MARKS ? marks : id));
-  return unique([...named, ...(first ? [marks] : []), ...models.filter((m) => m.available).map((m) => m.id)]);
+  return unique([...named, ...(first ? [marks] : []), ...projectAnswers().map((a) => pictureLabels.choiceOf(a.id)),
+    ...models.filter((m) => m.available).map((m) => m.id)]);
 }
 
 /** Give every pane its list and its shown choice for the open file. */
 function fillPaneChoices() {
   const models = projectModels();
-  panes.forEach((p) => p.setChoices(models, fileSets(), standIn(p, models)));
+  panes.forEach((p) => p.setChoices(models, fileSets(), standIn(p, models), projectAnswers()));
 }
 
 /**
@@ -280,7 +285,7 @@ function modelChosen(pane, id) {
   pane.shown = id;
   pane.forget();
   pane.region = state.counted;
-  if (humanSets.isSetChoice(id)) pane.render();
+  if (pictureLabels.showsFile(id)) pane.render();
   else if (state.counted) runPane(pane, state.counted);
 }
 

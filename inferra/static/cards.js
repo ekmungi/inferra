@@ -6,8 +6,12 @@ const inside = (item, region) => !region
   || (item.x >= region.x && item.y >= region.y && item.x < region.x + region.w && item.y < region.y + region.h);
 const areaText = (mm2) => `${mm2.toFixed(mm2 < 0.1 ? 3 : 2)} mm²`;
 
-/** Draw one set of human annotations in the pane, and count them per class on the card. set: {label, note, distance, marks}. */
+/**
+ * Draw one set of human annotations in the pane, and count them per class on the card. set: {label, note, distance,
+ * marks, labels}. A picture with a label and no objects shows the label as the card's headline.
+ */
 function marksCard(pane, set) {
+  const areaParts = showAreas(pane, setAreaSources(pane.file, set, "marked"));
   const marks = set.marks.filter((m) => inside(m, pane.region));
   const counts = {};
   marks.forEach((m) => { counts[m.cls] = (counts[m.cls] || 0) + 1; });
@@ -16,30 +20,65 @@ function marksCard(pane, set) {
   const visible = new Set(names.filter((n) => !pane.hidden.has(n)));
   pane.layer.show([], colors, visible, { marks, ringRadius: set.distance, markColors: colors });
   const toggle = (name, shown) => pane.toggleClass(name, shown);
+  const labelRows = pictureLabels.rows(set.labels, null);
+  if (labelRows.length && !set.marks.length) {
+    fillCard(pane, labelRows[0].cls, labelRows[0].name, "label for the whole picture",
+      [...referenceBlocks(labelRows), ...areaParts, make("p", "note small", set.note)]);
+    return;
+  }
+  const areaNames = Object.keys(set.areas || {});
+  if (areaNames.length && !set.marks.length) {
+    fillCard(pane, areaNames.length === 1 ? areaNames[0] : number(areaNames.length), areaNames.length === 1 ? "areas" : "sets of areas",
+      "a class for each pixel, on the whole picture", [...areaParts, make("p", "note small", set.note)]);
+    return;
+  }
   fillCard(pane, number(marks.length), marks.length === 1 ? "human annotation" : "human annotations",
     pane.region ? "in the region" : "on the whole picture",
-    [countTable(counts, names, colors, null, pane.hidden, toggle), make("p", "note small", set.note)]);
+    [...referenceBlocks(labelRows), ...areaParts, countTable(counts, names, colors, null, pane.hidden, toggle), make("p", "note small", set.note)]);
 }
 
 /**
  * Draw a model's result and fill the card. scored: its comparison with a set of human annotations,
  * {score: {rows, by_class, distance}, objects, marks} with "paired" on each object and mark, or null when the
- * file has no set; set: that set {id, label, note}, whose note the card shows.
+ * file has no set; set: that set {id, label, note}, whose note the card shows. A model that gave labels for the
+ * picture shows them above its counts, and a model that finds no objects shows its label as the headline.
+ * result.stored marks a model's stored answers, which were not run and are of the whole picture; more holds
+ * parts to add at the end of the details.
  */
-function resultCard(pane, result, scored, set) {
+function resultCard(pane, result, scored, set, more = []) {
   const model = result.modelInfo;
   const names = unique([...model.classes, ...Object.keys(result.counts)]);
   const colors = Object.fromEntries(names.map((n) => [n, classColor("found", n, model.colors)]));
   const toggle = (name, shown) => pane.toggleClass(name, shown);
+  const labelRows = pictureLabels.resultRows(result, set);
+  const setLabel = set ? set.label : null, whole = result.whole !== false;
+  const setScores = (set && result.scores && result.scores[set.id] && result.scores[set.id].areas) || {};
+  const areaParts = showAreas(pane, result.areaSources ? result.areaSources(setScores) : runAreaSources(result, setScores));
+  if (areaParts.length && !names.length && !labelRows.length) {
+    pane.layer.clear();
+    const areaNames = result.areaNames || Object.keys(result.areas || {});
+    fillCard(pane, areaNames.length === 1 ? areaNames[0] : number(areaNames.length), areaNames.length === 1 ? "areas" : "sets of areas",
+      result.stored ? "on the whole picture" : pane.where(),
+      [...areaParts, make("p", "muted small", result.stored ? STORED_NOTE : `Run in ${result.seconds.toFixed(2)} s.`),
+        make("p", "muted small", (!result.stored && model.description) || ""), ...modelNotes(model), ...more]);
+    return;
+  }
+  if (labelRows.length && !names.length) {
+    pane.layer.clear();
+    labelCard(pane, labelRows, setLabel, whole, [...areaParts, make("p", "muted small", `Run ${pane.where()} in ${result.seconds.toFixed(2)} s.`),
+      make("p", "muted small", model.description || ""), ...modelNotes(model)]);
+    return;
+  }
+  const labelParts = [...labelBlocks(labelRows, setLabel, whole), ...areaParts];
   if (!scored) {
     const visible = new Set(names.filter((n) => !pane.hidden.has(n)));
     pane.layer.show(result.objects, colors, visible);
     const total = model.target_classes.reduce((sum, c) => sum + (result.counts[c] || 0), 0);
     const label = model.count_label || (total === 1 ? "object" : "objects");
-    const line = result.area_mm2 ? `${pane.where()}: ${areaText(result.area_mm2)}, ${number(Math.round(total / result.area_mm2))} per mm²` : pane.where();
-    fillCard(pane, number(total), label, line, [countTable(result.counts, names, colors, result.area_mm2, pane.hidden, toggle),
-      make("p", "muted small", `${number(result.objects.length)} found in all, in ${result.seconds.toFixed(2)} s.`),
-      make("p", "muted small", model.description || "")]);
+    const where = result.stored ? "on the whole picture" : pane.where();
+    const line = result.area_mm2 ? `${where}: ${areaText(result.area_mm2)}, ${number(Math.round(total / result.area_mm2))} per mm²` : where;
+    fillCard(pane, number(total), label, line, [...labelParts, countTable(result.counts, names, colors, result.area_mm2, pane.hidden, toggle),
+      make("p", "muted small", foundText(result)), make("p", "muted small", model.description || ""), ...modelNotes(model), ...more]);
     return;
   }
   const options = pane.hooks.options();
@@ -54,12 +93,34 @@ function resultCard(pane, result, scored, set) {
   const extra = all.found - all.paired;
   // Which set the counts come from, when there is a choice or the chosen set does not hold this file
   const named = pane.file.sets.length > 1 || set.id !== options.setId ? ` The counts come from the set "${set.label}".` : "";
-  const rule = `A find pairs with a human annotation within ${number(score.distance)} pixels`
-    + (score.by_class ? ", when both are the same class." : ", whatever its class.") + named;
+  const how = score.rule === "overlap"
+    ? `when their shapes overlap by at least ${Math.round(score.share * 100)}% (the shared area over the area of both together)`
+    : `within ${number(score.distance)} pixels`;
+  const rule = `A find pairs with a human annotation ${how}`
+    + (score.by_class ? ", when both are the same class." : ", whatever its class.")
+    + (NO_OVERLAP[score.noOverlap] || "")
+    + (result.stored ? " Stored answers are compared on the whole picture." : "") + named;
   fillCard(pane, all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
     extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
-    [scoreTable(score.rows, colors, pane.hidden, toggle), make("p", "muted small", rule),
-      make("p", "note small", set.note), make("p", "muted small", model.description || "")]);
+    [...labelParts, scoreTable(score.rows, colors, pane.hidden, toggle, score.rule === "overlap"), make("p", "muted small", rule),
+      make("p", "note small", set.note), make("p", "muted small", model.description || ""), ...modelNotes(model), ...more]);
+}
+
+// Why finds and annotations were paired by distance although pairing by overlap was asked for
+const NO_OVERLAP = {
+  shapes: " Paired by distance, because a find or an annotation here has no outline and no box to overlap.",
+  many: " Paired by distance, because there are too many shapes here, or too many lying on each other, to compare by overlap. Draw a smaller region.",
+};
+
+/** How many objects a result holds and how long the run took; stored answers were not run. */
+function foundText(result) {
+  const found = `${number(result.objects.length)} found in all`;
+  return result.stored ? `${found}, in the stored answers.` : `${found}, in ${result.seconds.toFixed(2)} s.`;
+}
+
+/** What the server notes about a model, such as an output of its card that this Inferra does not show. */
+function modelNotes(model) {
+  return (model.notes || []).map((text) => make("p", "muted small", text));
 }
 
 /** A video whose range of frames was run, on a frame the range did not take. */

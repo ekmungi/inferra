@@ -31,6 +31,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from inferra.handover_record import Handover, read_record
 from inferra.json_files import positive_number, read_json
+from inferra.outputs import Output, lenient_outputs
 from inferra.projects import ENTRIES_MAX, NOTE_MAX, PROJECT_NAME_MAX, clean_layout, is_path, project_name
 from inferra.safe_write import write_text_safely
 
@@ -38,6 +39,9 @@ log = logging.getLogger(__name__)
 
 FORMAT = 2
 HANDOVER_FORMAT = 3  # the format of a project file that holds a hand-over record
+# The format of a project file with a set that declares outputs or holds a model's stored answers. An Inferra that
+# reads only format 3 would show a model's answers as a person's annotations, so such a file gets its own number.
+OUTPUTS_FORMAT = 4
 FILE_PATTERN = "project_inferra_*.json"
 SET_FORMATS = ("marks", "csv", "coco", "geojson", "masks")  # where a set's annotations came from
 SHAPES = ("points", "boxes", "outlines", "mixed")
@@ -70,7 +74,11 @@ class Problem:
 
 @dataclass(frozen=True)
 class SetEntry:
-    """An annotation set: its folder, its label, where it came from, the shape of its objects and its classes."""
+    """An annotation set: its folder, its label, where it came from, the shape of its objects and its classes.
+
+    A set may also declare named outputs, such as a label for the whole picture, and may be a model's stored
+    answers, which the page offers under the model and never as a person's annotations.
+    """
 
     path: str
     label: str
@@ -78,12 +86,18 @@ class SetEntry:
     shape: str = "points"
     classes: tuple[str, ...] = ()
     made_from: str | tuple[str, ...] | None = None  # the original files' full paths, when Inferra converted them
+    outputs: tuple[Output, ...] = ()  # the named outputs the set's files may carry beside objects
+    answers_of: str = ""  # the id of the model whose stored answers the set holds; "" for a person's annotations
 
     def to_json(self) -> dict:
-        """The fields the project file stores for the set."""
+        """The fields the project file stores for the set; outputs and answers_of only when the set has them, so a
+        set without them is written as it always was."""
         made_from = list(self.made_from) if isinstance(self.made_from, tuple) else self.made_from
-        return {"path": self.path, "label": self.label, "format": self.format, "shape": self.shape,
-                "classes": list(self.classes), "made_from": made_from}
+        out = {"path": self.path, "label": self.label, "format": self.format, "shape": self.shape,
+               "classes": list(self.classes), "made_from": made_from}
+        if self.outputs:
+            out["outputs"] = [output.to_json() for output in self.outputs]
+        return {**out, "answers_of": self.answers_of} if self.answers_of else out
 
 
 @dataclass(frozen=True)
@@ -117,11 +131,15 @@ class Project:
     error: str = ""  # why the project file could not be read; such a project is shown but never written
 
     def to_json(self) -> dict:
-        """The fields the project file stores: format 3 with the hand-over record when there is one."""
+        """The fields the project file stores: format 3 with the hand-over record when there is one, and format 4
+        when a set declares outputs or holds a model's answers."""
         out = {"format": FORMAT, "id": self.id, "name": self.name, "note": self.note, "mpp": self.mpp,
                "internal": self.internal.to_json(), "external": self.external.to_json(),
                "models": list(self.models), "layout": self.layout}
-        return {**out, "format": HANDOVER_FORMAT, "handover": self.handover.to_json()} if self.handover else out
+        if self.handover:
+            out = {**out, "format": HANDOVER_FORMAT, "handover": self.handover.to_json()}
+        sets = (*self.internal.annotations, *self.external.annotations)
+        return {**out, "format": OUTPUTS_FORMAT} if any(s.outputs or s.answers_of for s in sets) else out
 
 
 def new_code(day: date, taken: Iterable[str]) -> str:
@@ -199,7 +217,8 @@ def _set_entry(raw: object) -> SetEntry | None:
         return None
     return SetEntry(path, label, format=raw.get("format") if raw.get("format") in SET_FORMATS else "marks",
                     shape=raw.get("shape") if raw.get("shape") in SHAPES else "points",
-                    classes=_strings(raw.get("classes"), length=CLASS_MAX), made_from=_made_from(raw.get("made_from")))
+                    classes=_strings(raw.get("classes"), length=CLASS_MAX), made_from=_made_from(raw.get("made_from")),
+                    outputs=lenient_outputs(raw.get("outputs")), answers_of=_text(raw.get("answers_of"), CLASS_MAX).lower())
 
 
 def _entries(raw: object) -> Entries:
@@ -213,7 +232,8 @@ def _entries(raw: object) -> Entries:
 
 
 def _parsed(path: Path) -> dict:
-    """The format 2 or 3 object a project file holds. Raises ValueError with a plain sentence when it holds none."""
+    """The format 2, 3 or 4 object a project file holds. Raises ValueError with a plain sentence when it holds
+    none."""
     try:
         raw = read_json(path)
     except (OSError, ValueError) as error:
@@ -221,21 +241,24 @@ def _parsed(path: Path) -> dict:
     if not isinstance(raw, dict):
         raise ValueError(f"The project file {path.name} does not hold a JSON object.")
     version = raw.get("format")
-    if isinstance(version, int) and not isinstance(version, bool) and version > HANDOVER_FORMAT:
+    if isinstance(version, int) and not isinstance(version, bool) and version > OUTPUTS_FORMAT:
         raise ValueError(f"The project file {path.name} was written by a newer Inferra (format {version}). "
                          "Update Inferra to open it.")
-    if version not in (FORMAT, HANDOVER_FORMAT):
-        raise ValueError(f"The project file {path.name} does not say it is format {FORMAT} or {HANDOVER_FORMAT}.")
+    if version not in (FORMAT, HANDOVER_FORMAT, OUTPUTS_FORMAT):
+        raise ValueError(f"The project file {path.name} does not say it is format {FORMAT}, {HANDOVER_FORMAT} or "
+                         f"{OUTPUTS_FORMAT}.")
     return raw
 
 
 def _handover(path: Path, raw: dict) -> Handover | None:
-    """The hand-over record of a format 3 file; None for format 2, which never holds one.
+    """The hand-over record of a format 3 or 4 file; None for format 2, which never holds one, and for a format 4
+    file without one.
 
-    Raises ValueError when a format 3 file has no record or a damaged one, because reading it as a plain
-    project would lose the link to its export, and the next run of the command would make a second project.
+    Raises ValueError when a format 3 file has no record, or a file of either format a damaged one, because
+    reading it as a plain project would lose the link to its export, and the next run of the command would make a
+    second project.
     """
-    if raw.get("format") != HANDOVER_FORMAT:
+    if raw.get("format") == FORMAT or (raw.get("format") == OUTPUTS_FORMAT and "handover" not in raw):
         return None
     if "handover" not in raw:
         raise ValueError(f"The project file {path.name} is format 3 but holds no hand-over record.")

@@ -10,7 +10,9 @@ each other, and how another program opens one project in Inferra.
 
 The hand-over folder is read by Inferra's project command (section 4), and the model card and the files beside
 a picture are read whenever Inferra shows a picture. The model check (section 6), the plugin (section 7) and
-the `inferra open` command (section 8) come with Inferra 0.5.
+the `inferra open` command (section 8) come with Inferra 0.5. Labels for a whole picture, a model's stored
+answers and format 2 of every format below come with Inferra 0.6. Inferra 0.7 also shows and scores the objects
+of a model's stored answers, and Inferra 0.8 shows and scores areas, a class for each pixel.
 
 ## 1. How the formats are numbered
 
@@ -25,16 +27,36 @@ stays 1.
 
 | Format | Number | Where the number is written | Written by | Read by |
 |---|---|---|---|---|
-| Hand-over folder: its layout, case files, marks files and licence file | 1 | `folder_format` in the manifest | the exporter | Inferra |
-| Manifest | 1 | `format` in the manifest | the exporter | Inferra |
-| Model card | 1 | `format` in `model.json` | the exporter, or a person writing a card by hand | Inferra |
-| Model check output | 1 | `format` in the output file | Inferra | the exporter |
+| Hand-over folder: its layout, case files, marks files and licence file | 1 or 2 | `folder_format` in the manifest | the exporter | Inferra |
+| Manifest | 1 or 2 | `format` in the manifest | the exporter | Inferra |
+| Model card | 1 or 2 | `format` in `model.json` | the exporter, or a person writing a card by hand | Inferra |
+| Model check output | 1 or 2 | `format` in the output file | Inferra | the exporter |
 
 A `model.json` without `format` is read as format 1, so model cards written before the number existed keep
 working. The exporter always writes the number. Inferra's own project file has its own number and is not
 part of this contract, because only Inferra writes and reads it.
 
-## 2. The hand-over folder (folder format 1)
+**Format 2 adds named outputs.** Until Inferra 0.6 every result was an object: a centre, a class, and maybe a
+box or an outline. Format 2 lets the ground truth, a model's stored answers and a model that runs also carry
+**outputs**: named results of a kind. An output is `{"name", "kind", "classes"}`. The name tells two outputs of
+one kind apart, such as a diagnosis and a grade, and is at most 80 characters long. Inferra 0.6 shows the kind
+`label`, one class for the whole picture, whose `classes` are in the order a table shows them. Inferra 0.8 also
+shows the kind `areas`, a class for each pixel, whose `classes` are in the order of their class numbers: the first
+is number 1, and 0 is no class; an areas output lists at most 255 classes. Objects stay as they are and need no
+output.
+
+**The lowest number that carries the content.** A writer writes format 1 when its content needs no more: an
+export with only objects has manifest and folder format 1, a model card without `outputs` is format 1, and the
+model check writes format 1 for such a card. A reader of format 1 therefore keeps reading everything that has
+no labels. A manifest that says format 1 and holds a part only format 2 has is refused.
+
+**A kind a reader does not know is skipped.** A later Inferra shows more kinds, such as areas or heat maps, and
+they need no new number. A reader that finds an output of a kind it does not know leaves that output out, says
+which one in a warning, and reads the rest. For a hand-over folder the warning is in the project command's
+answer; for a model card it comes with each of the model's results on the page and in the model check's output. A list of outputs holds at most 16 entries with different names; a
+label lists at most 500 classes, each a different name of 1 to 80 characters.
+
+## 2. The hand-over folder (folder formats 1 and 2)
 
 Written by the exporter; read by Inferra. Inferra reads the case files and marks files whenever it shows a
 picture, and the whole folder with its project command (section 4).
@@ -45,6 +67,8 @@ picture, and the whole folder with its project command (section 4).
     images/<stem>.png
     images/<stem>.case.json
     ground-truth/<stem>.marks.json
+    ground-truth/<name>.png                  (folder format 2, optional: a picture's areas)
+    answers/<model id>/<stem>.marks.json     (folder format 2, optional)
     LICENCE.md
 ```
 
@@ -143,6 +167,64 @@ One per picture, in Inferra's marks format:
 | `marks[].cls` | string, at most 80 characters | the class. Only the key `cls` names a class, and every mark has one |
 | `marks[].box` | four numbers, optional | `[left, top, right, bottom]`; it must hold the centre |
 | `marks[].outline` | list of `[x, y]`, optional | at least 3 points |
+| `labels` | object, optional, folder format 2 | the picture's labels by output name, described below |
+| `areas` | object, optional, folder format 2 | the picture's areas files by output name, described below |
+
+**Labels (folder format 2).** A marks file may hold labels for the whole picture beside its objects:
+
+```json
+{"picture": "digit-0412.png", "note": "Ground truth from the project's labels.", "distance": 10, "marks": [],
+ "labels": {"digit recognition": {"cls": "7"}}}
+```
+
+`labels` maps an output's name to `{"cls"}`, the class. `marks` is always there, and is an empty list for a
+picture without objects. A picture without a label for an output simply has no entry for it, and Inferra then
+gives no verdict for that picture. Inferra reads at most 16 labels, cuts a name and a class to 80 characters,
+and reads a value that is plain text as its class. An entry it cannot read is left out. Inferra reads the labels
+of any marks file it is given. The exporter writes them only into a folder of format 2, so that an Inferra before
+0.6 refuses the folder and never shows its pictures without their labels.
+
+**Areas (folder format 2).** A marks file may name, for an output of the kind `areas`, the file that holds the
+picture's map of class numbers:
+
+```json
+{"picture": "slide-01.png", "marks": [],
+ "areas": {"tissue": {"file": "slide-01.1.areas.png", "scale": 16}}}
+```
+
+`file` is the plain name of a PNG file in the same folder as the marks file; a name with a folder in it is not
+read. The file is an 8-bit grey PNG whose pixel values are class numbers: 1 is the first class of the output, 0
+is no class, and a number above the output's classes is no class either. `scale` says how many picture pixels
+one pixel of the map covers, 1 when left out, so that a large picture's map stays small; the map then covers
+its width times the scale by its height times the scale picture pixels from the picture's top-left corner, which
+may reach past the picture when the map's last row or column covers a part of a cell. A map of more than 16,384
+pixels a side, or of more than 100 million pixels in all, is not read, and neither is a grey PNG of fewer than 8
+bits or one that is damaged; the picture is then shown without those areas. A model's stored answers may name areas in the same way, in
+the model's answers folder, and Inferra then compares them with the ground truth's areas of the same output
+name over the whole picture: for each class, by its name, the Dice score (twice the shared area over the area
+of both) and the overlap (the shared area over the area of either). The two maps are compared at the pixels of
+the finer one, up to 2,048 by 2,048 points over the compared part of the picture; beyond that, every n-th pixel.
+
+**Stored answers (folder format 2).** The exporter may hand over what a model's own run saved for each picture,
+so that Inferra shows and scores the model's answers without running it. A model's answers are marks files in
+`answers/<model id>/`, one per picture, in the same format:
+
+```json
+{"picture": "digit-0412.png", "marks": [],
+ "labels": {"digit recognition": {"cls": "7", "score": 0.97, "scores": {"7": 0.97, "1": 0.02}}}}
+```
+
+A model's label may add `score`, its confidence from 0 to 1, and `scores`, the confidence of each class it
+reports. Inferra keeps the 64 highest. A picture the run has no answer for has no file. The exporter writes
+stored answers only for the exported pictures and takes them from the run's own records; it never runs a model
+to make them.
+
+**Stored objects.** A stored-answers file may also hold the objects the model found on the picture, in `marks`,
+each as a mark of the marks file with its `score`, the model's confidence, and best with its `box` or `outline`.
+The model's entry in the manifest then lists the objects' classes under `answers.classes` (section 3). Inferra
+0.7 shows them and compares them with the ground truth on the whole picture, as it compares a model it runs.
+Inferra 0.6 reads only the labels of a stored-answers file and leaves its `marks` unread, so the formats stay 2.
+The exporter hands over a picture's stored objects whole, as the run saved them, not cut at a confidence.
 
 **Class spelling.** Inferra pairs a found object with a mark by class only when the model knows every class
 that the marks use, so a spelling difference silently changes what is scored. Class names in the marks
@@ -168,7 +250,7 @@ These pictures were exported from a research project's datasets. Each dataset ke
 - Source: https://example.org/plates-2025
 ```
 
-## 3. The manifest (manifest format 1)
+## 3. The manifest (manifest formats 1 and 2)
 
 Written by the exporter; read by Inferra's project command (section 4).
 
@@ -176,8 +258,8 @@ Written by the exporter; read by Inferra's project command (section 4).
 
 | Field | Type | Meaning |
 |---|---|---|
-| `format` | 1 | the manifest format |
-| `folder_format` | 1 | the hand-over folder format, which also covers the case files, marks files and licence file |
+| `format` | 1 or 2 | the manifest format |
+| `folder_format` | 1 or 2 | the hand-over folder format, which also covers the case files, marks files and licence file |
 | `export_id` | string | the permanent name of this export, made once by the exporter and never reused: lowercase letters, digits and hyphens, at most 80 characters |
 | `revision` | 64 hexadecimal characters | the fingerprint of the content (below) |
 | `built` | string, an ISO 8601 time | when the folder was built; outside the revision |
@@ -187,9 +269,9 @@ Written by the exporter; read by Inferra's project command (section 4).
 | `name` | string, at most 60 characters | the name Inferra shows |
 | `split` | string | the split the pictures come from |
 | `pictures` | list, never empty | one entry per picture: `name` (`<stem>.png`), `file` (`images/<stem>.png`), `case_file` (`images/<stem>.case.json`), `case_sha256`, `size` (bytes), `sha256`, `dataset`, `width` and `height` (pixels) |
-| `ground_truth` | object | `folder` (`ground-truth`), `format` (the label `marks`), `classes` (a sorted list), `files` (a list of `file` and `sha256`) |
+| `ground_truth` | object | `folder` (`ground-truth`), `format` (the label `marks`), `classes` (a sorted list of the objects' classes, empty when no picture has objects), `files` (a list of `file` and `sha256`), and in format 2 optionally `outputs` and `area_files` (below) |
 | `licences` | list | one entry per dataset: `dataset`, `licence`, `source` |
-| `models` | list | one entry per model: `id`, `folder` (relative to the hand-over folder, such as `../models/<id>`), `packaged` (true when the folder holds a `model.json` that passed the exporter's checks), `seen` (the `seen` state that every exported picture has for this model, or `"may have been seen"` when the pictures differ), `run_id` (the training run, or `null` when the exporter does not know it), `revision` (a fingerprint of the model's network file and `model.json`, made by the exporter; Inferra stores and compares it as a string, like the manifest's revision) |
+| `models` | list | one entry per model: `id`, `folder` (relative to the hand-over folder, such as `../models/<id>`), `packaged` (true when the folder holds a `model.json` that passed the exporter's checks), `seen` (the `seen` state that every exported picture has for this model, or `"may have been seen"` when the pictures differ), `run_id` (the training run, or `null` when the exporter does not know it), `revision` (a fingerprint of the model's network file and `model.json`, made by the exporter; Inferra stores and compares it as a string, like the manifest's revision), and in format 2 optionally `answers` (below) |
 | `exporter` | object | belongs to the exporter alone; readers ignore it; outside the revision |
 
 Every `sha256` is the SHA-256 checksum of the file, as 64 lowercase hexadecimal characters.
@@ -200,6 +282,28 @@ the case file `images/plate-01.case.json`, because that is where Inferra reads i
 
 **Models.** A model whose `packaged` is false is still loaded, and Inferra marks it as not checked by the
 exporter. The exporter's class check in section 2 covers at least the packaged models.
+
+**Outputs and stored answers (manifest format 2).** `ground_truth.outputs` lists the outputs the marks files
+may carry, as section 1 describes them: `[{"name": "digit recognition", "kind": "label", "classes": ["0", "1"]}]`.
+A model's entry may hold `answers`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `folder` | string | the model's answers folder: exactly `answers/<model id>`, so no two models share a folder and no other folder of the export is read as answers; anything else is refused |
+| `outputs` | list | the outputs the answers carry, as in `ground_truth.outputs` |
+| `files` | list | one entry per answers file: `file` (`answers/<model id>/<stem>.marks.json`) and `sha256` |
+| `classes` | list of strings, optional | the classes of the objects the answers files hold in `marks`, each at most 80 characters; left out or empty when they hold labels only |
+| `area_files` | list, optional | one entry per areas file of the model's answers: `file` (`answers/<model id>/<name>.png`) and `sha256` |
+
+`ground_truth.area_files` lists the ground truth's areas files in the same way, each in the ground-truth folder.
+Every listed areas file must be there and must lie beside the marks files that name it.
+
+A model with `answers` may have `"folder": null`: it has stored answers and no model folder, so Inferra shows
+its answers and offers no model to run. Its `packaged` is false; a model without a folder whose `packaged` is
+true is refused, and so is a model with neither a folder nor answers. Every listed answers file must be there
+and must sit in the model's answers folder. At most 499 models may have answers, because each is one of a
+project's 500 annotation sets and the ground truth is another. A manifest that
+holds `outputs`, `answers` or a model without a folder has `format` 2 and `folder_format` 2.
 
 **Limits.** At most 500 pictures and at most 500 models, which is Inferra's limit for each list in a project
 file; `name` at most 60 characters; class names at most 80 characters. The exporter refuses early, and
@@ -343,6 +447,112 @@ is what the code above gives for this manifest.
 }
 ```
 
+### A second worked example: labels and stored answers
+
+A hand-over folder of a classification project with two pictures and one training run's stored answers. The
+run has no model folder. The revision is what the code above gives for this manifest.
+
+```json
+{
+ "format": 2,
+ "folder_format": 2,
+ "export_id": "digit-study-k3x9q2",
+ "revision": "7443898d87dd7a39df6ff87569f17e5fa921f78db91fc5a0c8bfb469ed9849bb",
+ "built": "2026-12-13T15:00:00Z",
+ "producer": "example-exporter 2.0",
+ "project": "Digit study",
+ "target": null,
+ "name": "Digit study",
+ "split": "validation",
+ "pictures": [
+  {
+   "name": "digit-0412.png",
+   "file": "images/digit-0412.png",
+   "case_file": "images/digit-0412.case.json",
+   "case_sha256": "17ccb87d1d0f3fdbc7430d3bffada4bec7d1687ded2d148809899c4dad8318cc",
+   "size": 312,
+   "sha256": "2dabd364013897cccceb7b1526cffb689610f8202cff6b4a8c387525982ad437",
+   "dataset": "digits-2026",
+   "width": 28,
+   "height": 28
+  },
+  {
+   "name": "digit-0977.png",
+   "file": "images/digit-0977.png",
+   "case_file": "images/digit-0977.case.json",
+   "case_sha256": "829eeeecf6d004aae51188a98f39b8ce87872f0753ca81f8c6a1ab3f7cc47a16",
+   "size": 318,
+   "sha256": "44f53bd737577450478c9be340f9bc77938f17c3df08ccdaf99144425dce9412",
+   "dataset": "digits-2026",
+   "width": 28,
+   "height": 28
+  }
+ ],
+ "ground_truth": {
+  "folder": "ground-truth",
+  "format": "marks",
+  "classes": [],
+  "outputs": [
+   {
+    "name": "digit recognition",
+    "kind": "label",
+    "classes": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+   }
+  ],
+  "files": [
+   {
+    "file": "ground-truth/digit-0412.marks.json",
+    "sha256": "13001b76576433a317f3931531a15ee8a2ab69fbaecb4249ee716a85b777a6ec"
+   },
+   {
+    "file": "ground-truth/digit-0977.marks.json",
+    "sha256": "52a4047132cc2f12cf5341e861f8b3d066851cb5ade842538917514005e4397f"
+   }
+  ]
+ },
+ "licences": [
+  {
+   "dataset": "digits-2026",
+   "licence": "CC BY 4.0",
+   "source": "https://example.org/digits-2026"
+  }
+ ],
+ "models": [
+  {
+   "id": "exp-001-run-003",
+   "folder": null,
+   "packaged": false,
+   "seen": "seen",
+   "run_id": "exp-001-run-003",
+   "revision": "9fc9125f6eac421d892b7b28456b3e0ec96703bf1ddfe68343078a4b45d80543",
+   "answers": {
+    "folder": "answers/exp-001-run-003",
+    "outputs": [
+     {
+      "name": "digit recognition",
+      "kind": "label",
+      "classes": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+     }
+    ],
+    "files": [
+     {
+      "file": "answers/exp-001-run-003/digit-0412.marks.json",
+      "sha256": "7d865e959b2466918c9863afca942d0fb89d7c9ac0c99bafc3749504ded97730"
+     },
+     {
+      "file": "answers/exp-001-run-003/digit-0977.marks.json",
+      "sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"
+     }
+    ]
+   }
+  }
+ ],
+ "exporter": {
+  "inputs": "d6e8588e4c83832434b4d1f967cc072116a28a396dffc26fb6ab5005af13e1c1"
+ }
+}
+```
+
 ## 4. How Inferra's project command uses a hand-over folder
 
 `inferra project <hand-over folder> [--data <folder>]` makes an Inferra project from a hand-over folder,
@@ -360,18 +570,25 @@ running or not.
   entries move to the new path. A new project's folder is named after the manifest's `name`.
 - **It reads the folder where it is.** Each picture is listed by its full path, so its name in Inferra is
   its file name, which is what the marks files' `picture` field gives. The `ground-truth` folder becomes an
-  annotation set labelled "Reference standard", with the manifest's classes. Each model folder is listed by
-  its full path. Nothing is copied, and nothing is written in the hand-over folder or the model folders.
+  annotation set labelled "Reference standard", with the manifest's classes and outputs. Each model folder is
+  listed by its full path. Nothing is copied, and nothing is written in the hand-over folder or the model folders.
+- **Stored answers.** Each model's answers folder becomes a set of the project that names its model, in place
+  of any set a person listed at that folder, which is the exporter's. The page
+  offers it as "<model id> (stored answers)" among a pane's choices and never as human annotations. A model
+  without a folder is not offered as a model to run, and causes no warning.
+- **An output of a kind this Inferra does not show** is left out, and a warning names it, for example: 'the
+  ground truth holds the output "attention" of the kind heat, which this Inferra does not show'.
 - **Models.** A model `folder` given as a full path is refused. A model folder that is missing, or whose
   `model.json` Inferra cannot read, is left out with a warning and tried again at the next run. A model
   whose `packaged` is false is offered like any other and marked "not checked by the exporter".
 - **Updates.** When the `revision` and the folder's path are unchanged, and no model was left out at the
   last run, the command writes nothing. Otherwise it replaces only what it wrote: the pictures, the
-  reference set, and the models that joined or left the manifest. Whatever a person added in Inferra stays,
+  reference set, the sets of stored answers, and the models that joined or left the manifest. Whatever a person added in Inferra stays,
   and a model that a person removed stays removed.
 - **Its answer.** One JSON object on standard output: `ok`, `outcome` (`created`, `updated` or `unchanged`),
   `project`, `name`, `folder`, `revision`, `pictures` (how many), `models` (the manifest's ids of the
-  models the project now lists) and `warnings`. It exits with code 0 when it succeeds, with code 2 when it
+  models the project now lists to run), `warnings`, and for an export with stored answers `answers` (the ids
+  of the models that have them). It exits with code 0 when it succeeds, with code 2 when it
   refuses the hand-over folder, with `ok` false and `reason`, and with code 1 for any other failure.
 
 **Model ids in case files.** Inferra matches a case file's `seen` and `used_as` keys to the model folder
@@ -379,9 +596,10 @@ that the manifest names, even when Inferra's own model list gives that folder a 
 because a folder of the same name also sits in Inferra's models folder and gets a short suffix. In a
 project that the project command did not make, the keys are matched to Inferra's own model ids.
 
-## 5. `model.json` format 1
+## 5. `model.json` format 2, and format 1
 
-Written by the exporter, or by a person writing a card by hand; read by Inferra today.
+Written by the exporter, or by a person writing a card by hand; read by Inferra today. A card that declares
+`outputs` is format 2; any other card is format 1 and is read as it always was.
 
 A model folder holds `model.json`, and the network file or Python file it names. A packaged model uses the
 built-in ONNX runner, so its folder holds `model.json`, the `.onnx` file and any provenance file of the
@@ -393,11 +611,12 @@ A **whole number** below is a JSON integer, written without a decimal point: `1`
 
 | Key | Type | Required | Default | Check |
 |---|---|---|---|---|
-| `format` | whole number | no | 1 | at least 1; a higher number than this Inferra reads makes the model unable to run, with both numbers in the reason; `true` is refused |
+| `format` | whole number | no | 1 | 1 or 2; a higher number than this Inferra reads makes the model unable to run, with both numbers in the reason; `true` is refused |
 | `adapter` | string | yes | | `"builtin:onnx"` for the built-in runner, or `"<file>.py:<ClassName>"` for a Python file inside the folder |
 | `name` | string | no | the model's id | cut to 80 characters |
 | `description` | string | no | `""` | cut to 400 characters |
-| `classes` | list of non-empty strings | no | `["object"]` | at most 64 are read, each cut to 80 characters; anything else makes the model unable to run |
+| `classes` | list of non-empty strings | no | `["object"]` | the classes of the objects the model finds; at most 64 are read, each cut to 80 characters; an empty list is a model that finds no objects; anything else makes the model unable to run |
+| `outputs` | list of outputs | no | `[]` | read only in a card that says `"format": 2`: the named results the model gives beside objects, as section 1 describes them; an output of a kind this Inferra does not show is passed over and named with the model's results; a list that is not valid makes the model unable to run. In a card of format 1, or without `format`, the key is ignored like any key Inferra does not know |
 | `target_classes` | list of non-empty strings | no | the same as `classes` | the classes the headline count uses; at most 64 are read, each cut to 80 characters; anything else makes the model unable to run |
 | `colors` | object from class to `"#rrggbb"` | no | `{}` | entries that are not a colour are dropped |
 | `count_label` | string | no | `""` | cut to 40 characters |
@@ -408,6 +627,29 @@ A **whole number** below is a JSON integer, written without a decimal point: `1`
 | `onnx` | object | when `adapter` is `"builtin:onnx"` | | the settings below |
 
 A model's id is not in the card: it is the folder's name in lowercase.
+
+### A Python model that gives labels (format 2)
+
+A Python model returns from `detect(image)` the list of the objects it found. A model whose card declares
+`outputs` may return one object in its place:
+
+```json
+{"objects": [{"x": 12.0, "y": 30.5, "cls": "cell", "score": 0.8}],
+ "labels": {"diagnosis": {"cls": "benign", "score": 0.91, "scores": {"benign": 0.91, "malignant": 0.09}}}}
+```
+
+A model whose card declares an output of the kind `areas` may also return `"areas"`: for each such output's
+name a map of class numbers, a 2-D array of whole numbers of any size, which covers the picture the model was
+shown. Inferra keeps the part inside the region that was run, drops a map the card does not declare or that is
+no such array, with a warning, and reads a number above the output's classes as no class. It compares the map
+with each set's areas of the same output name inside the region.
+
+`objects` may be left out by a model that finds none. Each label has the shape section 2 gives for stored
+answers. Inferra keeps a label only when the card declares its output as a label and lists its class; any other
+label is dropped, and the run says so in a warning. The model sees the region that was run, so its label
+describes that region. Inferra compares a label with the picture's reference label only when the run covered
+the whole picture. A classifier on the built-in ONNX runner is not part of Inferra 0.6: the runner reads only
+output maps of the picture's size.
 
 ### The `onnx` block
 
@@ -426,7 +668,8 @@ A setting the runner does not know is refused.
 | `mean` | three numbers | `[0, 0, 0]` | in the network's colour order |
 | `std` | three numbers | `[1, 1, 1]` | in the network's colour order; none may be 0 |
 | `output` | string | the network's first output | the name of the output to read |
-| `decode` | list of 1 to 64 entries | required | one entry per class, below |
+| `decode` | list of 1 to 64 entries | required | one entry per class, below; may be left out or empty when `areas` is set |
+| `areas` | object | none | reads areas from the output: `output`, the name of an areas output the card declares (so the card says `"format": 2`); `channels`, one different output channel for each class of that output, in the classes' order; and optionally `none_channel`, a channel that stands for no class. Each pixel gets the class whose channel holds the highest value, the first of equal ones, or no class where the none channel is highest. Any other key is refused |
 
 The runner swaps the colour order when `channels` asks, divides by 255 when `pixels` is `"0-1"`, then
 subtracts `mean` and divides by `std`. The network takes one input shaped `(1, 3, height, width)` in 32-bit
@@ -451,7 +694,7 @@ network that takes a fixed size needs `patch` set to that size.
 
 A setting that does not belong to the entry's `decoding` is refused.
 
-## 6. The model check and its output (format 1)
+## 6. The model check and its output (formats 1 and 2)
 
 Written by Inferra; read by the exporter. The model check runs a model folder as Inferra runs it for display,
 on a folder of pictures, so the exporter can check a packaged model before it keeps it:
@@ -474,6 +717,14 @@ inferra model check <model folder> --pictures <folder> --out <file> [--device au
   run). A picture where nothing is found has an empty `objects` list, so "found nothing" can be told from
   "skipped", and a missing entry counts as a failed check. Each object has `x`, `y`, `cls` and `score`, and
   optionally `box` and `outline`, with coordinates as section 2 says.
+- **A model whose format 2 card declares outputs** gets output `format` 2: `model` also holds `outputs`, the
+  card's outputs of a kind this Inferra shows, and each picture's entry also holds `labels`, the labels the
+  model gave for the whole picture by output name, with the shape section 2 gives for stored answers; `{}` when
+  it gave none. When the model gave areas, the entry also holds `areas`: for each output's name `png`, the map
+  of class numbers as an 8-bit grey PNG in base64, every pixel as the model gave it; `region`, the picture
+  pixels it covers as `[x, y, width, height]`; and `classes`. An output of a kind this Inferra does not show is
+  named in each picture's `warnings`. For any
+  other model the output is format 1, exactly as before.
 - **The model is refused:** exit code 2, a one-line reason on the error stream, and no output file. The
   reasons are no `model.json`, a card that is not valid, an unknown format number, a missing network or
   weights file, a network file that cannot be opened, outputs the runner cannot decode, and a model that
