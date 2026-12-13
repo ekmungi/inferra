@@ -1,4 +1,29 @@
 # Changelog
+## 0.6.0 (2026-12-13)
+
+- **A label for the whole picture, beside objects.** Until now every result and every annotation was an object
+  with a centre. A marks file may now also hold `labels`: one class for the whole picture under a name, such as
+  a digit or a diagnosis, so a classification project no longer needs a point in the picture's centre. A pane
+  that shows the human annotations shows the picture's label, and the side panel's list of sets names it.
+- **A model's stored answers.** A hand-over folder may bring what a model's own run saved for each picture, in
+  `answers/<model id>/`. They are an entry of their own in a pane's list, and nothing is run for them: the card
+  shows the answer, the model's confidence and whether the reference label says the same. A model may be handed
+  over with stored answers and no model folder.
+- **A results window across a project's pictures.** From a stored-answers card, "All pictures of this project"
+  shows how many answers are correct, the accuracy with its 95% interval, macro F1, a table of reference
+  classes against answered classes, each class's recall and precision, and the wrong answers with the most
+  confident first. A number of the table lists its pictures, and a picture opens with one click. A picture
+  without a reference label or without an answer is counted apart, never as wrong.
+- **A Python model may give labels.** A card declares them under `outputs`, and `detect` may return
+  `{"objects": [...], "labels": {...}}`. A run on the whole picture is compared with the reference label; a run
+  on a region says that its label belongs to the region. `inferra model check` writes such a model's labels.
+- **Format 2 of the export contract.** The hand-over folder, the manifest, the model card and the model check's
+  output each have a format 2 for named outputs and stored answers; `docs/export-contract.md` describes them
+  with a second worked example. Everything written in format 1 is read as before, a writer keeps format 1 for
+  content without labels, and an output of a kind this Inferra does not show is left out with a warning in
+  place of a refusal. A project that holds labels or stored answers has project file format 4, which Inferra
+  0.5 refuses to open; every other project file is written as before.
+
 ## 0.5.0 (2026-12-12)
 
 - **`inferra open` shows one project, starting Inferra when needed.** Give it a hand-over folder, a folder

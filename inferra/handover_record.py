@@ -1,4 +1,4 @@
-"""The hand-over record: what the project command wrote into a project, kept in project file format 3.
+"""The hand-over record: what the project command wrote into a project, kept in project file format 3 or 4.
 
 A project made from a hand-over folder carries one record:
 
@@ -9,7 +9,9 @@ A project made from a hand-over folder carries one record:
 
 images and annotations are the entries the command wrote, so an update replaces exactly those; models maps each
 manifest id to its folder; unchecked names the models the exporter did not check, and left_out the models that
-could not be read at the last run. The command finds a project again by its export_id.
+could not be read at the last run. The command finds a project again by its export_id. A record of an export
+with stored answers also holds "answers", the answers sets the command wrote, as [{"id": <model id>, "path": <the
+set's path>}], so an update replaces exactly those; a record without stored answers has no such key.
 """
 
 from __future__ import annotations
@@ -43,13 +45,17 @@ class Handover:
     models: tuple[tuple[str, str], ...] = ()  # (manifest id, full path of its folder), one per manifest model
     unchecked: tuple[str, ...] = ()  # the ids of the models whose packaged is false
     left_out: tuple[str, ...] = ()  # the ids of the models left out at the last run
+    answers: tuple[tuple[str, str], ...] = ()  # (manifest id, path of its answers set), one per model with answers
 
     def to_json(self) -> dict:
-        """The record as the project file stores it."""
-        return {"folder": self.folder, "export_id": self.export_id, "revision": self.revision,
-                "images": list(self.images), "annotations": self.annotations,
-                "models": [{"id": model_id, "folder": folder} for model_id, folder in self.models],
-                "unchecked": list(self.unchecked), "left_out": list(self.left_out)}
+        """The record as the project file stores it; "answers" only when the export has stored answers, so a
+        record without them is written as it always was."""
+        out = {"folder": self.folder, "export_id": self.export_id, "revision": self.revision,
+               "images": list(self.images), "annotations": self.annotations,
+               "models": [{"id": model_id, "folder": folder} for model_id, folder in self.models],
+               "unchecked": list(self.unchecked), "left_out": list(self.left_out)}
+        stored = [{"id": model_id, "path": path} for model_id, path in self.answers]
+        return {**out, "answers": stored} if stored else out
 
 
 def _strings(raw: object, name: str) -> tuple[str, ...]:
@@ -84,6 +90,20 @@ def _models(raw: object) -> tuple[tuple[str, str], ...]:
     return tuple(pairs)
 
 
+def _answers(raw: object) -> tuple[tuple[str, str], ...]:
+    """The record's answers sets as (model id, path) pairs. Raises ValueError naming the first bad entry."""
+    if not isinstance(raw, list) or len(raw) > ENTRIES_MAX:
+        raise ValueError(f"its answers are not a list of at most {ENTRIES_MAX} entries")
+    pairs = []
+    for entry in raw:
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not entry["path"]:
+            raise ValueError("an answers set in it has no path")
+        if not is_model_id(entry.get("id")):
+            raise ValueError(f"its answers name {entry.get('id')!r}, which is not a model id")
+        pairs.append((entry["id"], entry["path"]))
+    return tuple(pairs)
+
+
 def read_record(raw: object) -> Handover:
     """The record a project file holds. Raises ValueError with a plain reason when it is not one."""
     if not isinstance(raw, dict):
@@ -100,4 +120,4 @@ def read_record(raw: object) -> Handover:
     return Handover(folder, raw["export_id"], raw["revision"], images=_strings(raw.get("images", []), "images"),
                     annotations=raw.get("annotations", ""), models=_models(raw.get("models", [])),
                     unchecked=_ids(raw.get("unchecked", []), "unchecked"),
-                    left_out=_ids(raw.get("left_out", []), "left_out"))
+                    left_out=_ids(raw.get("left_out", []), "left_out"), answers=_answers(raw.get("answers", [])))

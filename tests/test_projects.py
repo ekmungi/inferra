@@ -90,7 +90,7 @@ def test_every_project_in_the_data_folder_is_listed_by_its_code_and_name(tmp_pat
     assert [(p["name"], p["inside_data"]) for p in lib.projects()] == [("Apples", True), ("Demo", True)]
     assert all(is_code(p["id"]) for p in lib.projects())
     assert set(lib.projects()[0]) == {"id", "name", "note", "folder", "mpp", "files", "kinds", "models", "layout",
-                                      "error", "sets", "problems", "inside_data", "unchecked"}
+                                      "error", "sets", "answers", "problems", "inside_data", "unchecked"}
 
 
 def test_format_1_projects_move_on_start_and_keep_their_annotations(tmp_path):
@@ -192,7 +192,7 @@ def test_a_picture_shows_the_annotations_of_every_set_that_holds_it(tmp_path):
     assert read_v2(data / "Plates").internal.annotations[1].classes == ("plaque",)
     (listed,) = lib.projects()
     assert listed["sets"][1] == {"id": second.id, "label": "Second look", "shape": "points", "format": "csv",
-                                 "section": "internal", "classes": ["plaque"]}
+                                 "section": "internal", "classes": ["plaque"], "outputs": []}
 
 
 def test_files_inside_the_folder_become_internal_entries_and_others_external_ones(tmp_path):

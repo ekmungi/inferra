@@ -287,31 +287,37 @@ class Library:
     # ---- Annotation sets -------------------------------------------------------------------------
 
     def _holding(self, media_id: str) -> list[tuple[SetIndex, Path]]:
-        """Each shown set of the picture's project that holds the picture, with the picture's file in it; none
-        for a video, which carries no annotations yet."""
+        """Each shown human set of the picture's project that holds the picture, with the picture's file in it;
+        none for a video, which carries no annotations yet. A model's stored answers are not a human set
+        (inferra.label_results)."""
         item = self.info(media_id)
         if item.kind == "video":
             return []
         listed = self.listing(item.project)
-        return [(index, path) for index in listed.sets if (path := index.file_for(item.name)) is not None]
+        return [(index, path) for index in listed.sets
+                if not index.entry.answers_of and (path := index.file_for(item.name)) is not None]
 
     def annotations(self, media_id: str) -> list[dict]:
-        """The picture's annotations in every set that holds it: {"id", "label", "shape", "note", "distance",
-        "marks"} each, in the order the project lists its sets. A file that cannot be read is left out."""
+        """The picture's annotations in every human set that holds it: {"id", "label", "shape", "note", "distance",
+        "marks", "labels", "outputs"} each, in the order the project lists its sets. labels are the picture's labels
+        by output name, and outputs what the set declares. A file that cannot be read is left out."""
         found = []
         for index, path in self._holding(media_id):
             document = read_document(path)
             if document is not None:
                 found.append({"id": index.id, "label": index.entry.label, "shape": index.entry.shape,
-                              "note": document["note"], "distance": document["distance"], "marks": document["marks"]})
+                              "note": document["note"], "distance": document["distance"], "marks": document["marks"],
+                              "labels": document["labels"],
+                              "outputs": [output.to_json() for output in index.entry.outputs]})
         return found
 
     def marks(self, media_id: str, set_id: str | None = None) -> dict | None:
-        """A picture's annotations, {"note", "distance", "marks"}, in the set with set_id, or in the first set
-        that holds it; None when there are none."""
+        """A picture's annotations, {"note", "distance", "marks", "labels"}, in the set with set_id, or in the
+        first set that holds it; None when there are none."""
         for found in self.annotations(media_id):
             if set_id is None or found["id"] == set_id:
-                return {"note": found["note"], "distance": found["distance"], "marks": found["marks"]}
+                return {"note": found["note"], "distance": found["distance"], "marks": found["marks"],
+                        "labels": found["labels"]}
         return None
 
     def is_marked(self, media_id: str) -> bool:

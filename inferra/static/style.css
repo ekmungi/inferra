@@ -328,3 +328,39 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .pop-menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .pw-optional { text-transform: none; letter-spacing: 0; font-weight: normal; }
 .pw-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+
+/* Labels for the whole picture: in a results card, and in the results window across a project's pictures.
+   Right and wrong are told apart by weight, not by colour, as the rest of the page is black and white. */
+.label-block { display: flex; flex-direction: column; gap: 4px; }
+.label-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.label-name { color: var(--muted); font-size: 12.5px; }
+.label-class { font-weight: 600; }
+.label-verdict { color: var(--muted); }
+.label-verdict.wrong { color: var(--text); font-weight: 600; }
+.all-pictures { align-self: flex-start; }
+.card-top .big { overflow-wrap: anywhere; }
+.results-window { width: min(760px, 94vw); max-height: 90vh; padding: 0; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line-strong); border-radius: 8px; }
+.results-window::backdrop { background: rgba(0, 0, 0, 0.6); }
+.rw-body { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
+.rw-body h2 { margin: 0; font-size: 17px; }
+.rw-body h3 { margin: 0; font-size: 13.5px; }
+.rw-body p { margin: 0; }
+.rw-headline { font: 600 28px/1.1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+.rw-scroll { overflow: auto; max-height: 34vh; }
+.rw-grid th, .rw-grid td { padding: 3px 8px; border: 1px solid var(--line); white-space: nowrap; }
+.rw-grid thead th:first-child { color: var(--muted); font-weight: normal; text-align: left; }
+.rw-grid td.hit { background: var(--raised); }
+.rw-cell { min-width: 2.4em; padding: 1px 6px; font: inherit; font-variant-numeric: tabular-nums; color: var(--text);
+  background: transparent; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+.rw-cell:hover, .rw-cell[aria-pressed="true"] { border-color: var(--line-strong); }
+.rw-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line);
+  padding-top: 10px; }
+.rw-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px; max-height: 30vh; overflow: auto; }
+.rw-picture { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px; font: inherit; text-align: left;
+  color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.rw-picture:hover { border-color: var(--line-strong); }
+.rw-picture img { width: 48px; height: 48px; object-fit: contain; background: var(--pane); border-radius: 4px; flex: none; }
+.rw-picture-text { display: flex; flex-direction: column; min-width: 0; }
+.rw-picture-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

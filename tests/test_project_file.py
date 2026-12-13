@@ -117,7 +117,7 @@ def test_an_unreadable_or_newer_project_file_is_shown_with_its_reason_and_never_
 
 
 def test_a_newer_project_file_says_so(tmp_path):
-    write_raw(tmp_path, "20261206a", {"format": 4, "name": "X"})
+    write_raw(tmp_path, "20261206a", {"format": 5, "name": "X"})
     assert "newer" in read_project(tmp_path).error
 
 
@@ -209,10 +209,30 @@ def test_a_project_without_a_record_stays_format_2(tmp_path):
     assert read_project(tmp_path).handover is None
 
 
-def test_a_format_4_file_is_refused_as_written_by_a_newer_inferra(tmp_path):
-    write_raw(tmp_path, "20261209a", {"format": 4, "id": "20261209a", "name": "X",
+def test_a_format_5_file_is_refused_as_written_by_a_newer_inferra(tmp_path):
+    write_raw(tmp_path, "20261209a", {"format": 5, "id": "20261209a", "name": "X",
                                       "handover": a_record(tmp_path).to_json()})
-    assert "newer Inferra (format 4)" in read_project(tmp_path).error
+    assert "newer Inferra (format 5)" in read_project(tmp_path).error
+
+
+def test_a_format_4_file_holds_a_set_with_outputs_and_a_models_stored_answers(tmp_path):
+    """Format 4 is written only for a project with such a set, and reads back with the set as it was."""
+    from inferra.outputs import LABEL, Output
+    grade = Output("grade", LABEL, ("1", "2", "3"))
+    sets = (SetEntry("G:/export/ground-truth/", "Reference standard", outputs=(grade,)),
+            SetEntry("G:/export/answers/unet/", "unet (stored answers)", outputs=(grade,), answers_of="unet"))
+    written = write_project(Project(tmp_path, "20261213a", "Grades", external=Entries(annotations=sets)))
+    raw = json.loads(written.read_text(encoding="utf-8"))
+    assert raw["format"] == 4 and raw["external"]["annotations"][1]["answers_of"] == "unet"
+    assert read_project(tmp_path).external.annotations == sets
+
+
+def test_a_project_without_such_a_set_is_written_as_before(tmp_path):
+    written = write_project(Project(tmp_path, "20261213a", "Plain", internal=Entries(
+        annotations=(SetEntry("annotations/mine/", "Mine"),))))
+    raw = json.loads(written.read_text(encoding="utf-8"))
+    assert raw["format"] == 2
+    assert set(raw["internal"]["annotations"][0]) == {"path", "label", "format", "shape", "classes", "made_from"}
 
 
 def test_a_format_3_file_without_a_record_is_shown_with_an_error(tmp_path):

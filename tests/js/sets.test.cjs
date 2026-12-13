@@ -108,3 +108,14 @@ test("a result is scored against the chosen set", () => {
   assert.equal(humanSets.scoreFor({ objects: [] }, a), null);
   assert.equal(humanSets.scoreFor(result, null), null);
 });
+
+test("a set that declares a label names it, with the open picture's label, and says nothing of objects it lacks", () => {
+  const animal = { format: "marks", shape: "points", classes: [], outputs: [{ name: "animal", kind: "label", classes: ["dog", "cat"] }] };
+  assert.equal(humanSets.setLine(animal, null), 'Label "animal"');
+  assert.equal(humanSets.setLine(animal, 0, { animal: { cls: "cat" } }), 'Label "animal" · cat on this picture');
+  assert.equal(humanSets.setLine(animal, 0, {}), 'Label "animal" · none on this picture');
+  const both = { ...animal, classes: ["cell"], outputs: [...animal.outputs, { name: "grade", kind: "label", classes: ["1", "2"] }] };
+  assert.equal(humanSets.setLine(both, 3, { animal: { cls: "cat" }, grade: { cls: "2" } }),
+    "Labels animal, grade · animal: cat, grade: 2 on this picture; Points · 3 on this picture");
+  assert.equal(humanSets.setLine({ format: "marks", shape: "points" }, 2), "Points · 2 on this picture"); // as before
+});

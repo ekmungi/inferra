@@ -22,6 +22,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from inferra.json_files import positive_number, read_json
+from inferra.label_scores import verdict
+from inferra.labels import clean_labels
 from inferra.objects import clean_object
 
 log = logging.getLogger(__name__)
@@ -33,11 +35,12 @@ ALL = "all"  # the row that ignores class
 
 
 def read_marks_counted(path: Path) -> tuple[dict | None, int]:
-    """A marks file as {"note", "distance", "marks"}, and how many boxes and outlines in it could not be read.
+    """A marks file as {"note", "distance", "marks", "labels"}, and how many boxes, outlines and labels in it could
+    not be read.
 
     (None, 0) when the file cannot be read. An entry without a finite centre is dropped; an entry whose box or
     outline is malformed keeps its centre and class without it (inferra.objects.clean_object). At most MAX_MARKS
-    entries are read.
+    entries are read. labels holds the picture's labels by output name (inferra.labels), {} when the file has none.
     """
     try:
         raw = read_json(path)
@@ -54,12 +57,14 @@ def read_marks_counted(path: Path) -> tuple[dict | None, int]:
             marks.append(item)
             unread += dropped
     distance = positive_number(raw.get("distance")) or DEFAULT_DISTANCE
-    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks}, unread
+    labels, unread_labels = clean_labels(raw.get("labels"))
+    return ({"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks, "labels": labels},
+            unread + unread_labels)
 
 
 def read_marks(path: Path) -> dict | None:
-    """A marks file as {"note", "distance", "marks"}, or None when it cannot be read; bad entries and shapes are
-    dropped (read_marks_counted counts the shapes)."""
+    """A marks file as {"note", "distance", "marks", "labels"}, or None when it cannot be read; bad entries and
+    shapes are dropped (read_marks_counted counts them)."""
     return read_marks_counted(path)[0]
 
 
@@ -128,6 +133,17 @@ def _set_score(document: Mapping, objects: list[dict], region: list | tuple, mod
             "in_region": in_region, "mark_paired": compared["mark_paired"], "paired": compared["object_paired"]}
 
 
+def _label_verdicts(result: Mapping, document: Mapping) -> dict:
+    """For each label of a run, the set's reference class and whether the run's class is it: {name: {"reference",
+    "correct"}}, both None without a reference label. A run on a part of the picture gets no verdicts, because
+    the reference label describes the whole picture."""
+    if not result.get("whole"):
+        return {}
+    reference = document.get("labels", {})
+    return {name: {"reference": reference[name]["cls"] if name in reference else None,
+                   "correct": verdict(reference.get(name), label)} for name, label in result["labels"].items()}
+
+
 def scored(result: dict, documents: Sequence[Mapping], model_classes) -> dict:
     """A run's result with "scores": its comparison with every annotation set of the picture, by set id.
 
@@ -135,8 +151,12 @@ def scored(result: dict, documents: Sequence[Mapping], model_classes) -> dict:
     {"rows", "by_class", "distance", "in_region", "mark_paired", "paired"}: in_region holds the indexes, into that
     set's marks, of the marks inside the run's region, mark_paired whether each of those paired, and paired whether
     each of the run's objects did. Indexes rather than copies, so the marks' outlines are not sent a second time.
+    A result with "labels" also gets, for each set, "labels": the verdict on each label (_label_verdicts).
     The result is not changed.
     """
     scores = {document["id"]: _set_score(document, result["objects"], result["region"], model_classes)
               for document in documents}
+    if "labels" in result:
+        scores = {document["id"]: {**scores[document["id"]], "labels": _label_verdicts(result, document)}
+                  for document in documents}
     return {**result, "scores": scores}

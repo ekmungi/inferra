@@ -31,10 +31,12 @@ def _parser() -> Arguments:
 
 
 def _answer(outcome: Outcome, handed: Handed) -> dict:
-    """The answer of a command that succeeded."""
-    return {"ok": True, "outcome": outcome.outcome, "project": outcome.project.id, "name": outcome.project.name,
-            "folder": str(outcome.project.folder), "revision": handed.revision, "pictures": len(handed.pictures),
-            "models": list(outcome.models), "warnings": list(outcome.warnings)}
+    """The answer of a command that succeeded; "answers", the ids of the models with stored answers, only for an
+    export that has them."""
+    answer = {"ok": True, "outcome": outcome.outcome, "project": outcome.project.id, "name": outcome.project.name,
+              "folder": str(outcome.project.folder), "revision": handed.revision, "pictures": len(handed.pictures),
+              "models": list(outcome.models), "warnings": list(outcome.warnings)}
+    return {**answer, "answers": [found.model for found in handed.answers]} if handed.answers else answer
 
 
 def _existing(project: Project, handed: Handed, models: tuple[Model, ...], left_out: dict[str, str]) -> Outcome:

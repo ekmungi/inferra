@@ -65,3 +65,58 @@ def change_manifest(folder: Path, edit: Callable[[dict], None]) -> None:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     edit(manifest)
     path.write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def make_label_handover(root: Path, truth: tuple[str, ...] = ("cat", "cat", "dog", "dog"),
+                        answers: dict[str, tuple[str | None, ...]] | None = None, output: str = "animal",
+                        classes: tuple[str, ...] = ("dog", "cat"), runnable: tuple[str, ...] = (),
+                        export_id: str = "pets-k3x9q2", name: str = "Pets") -> Path:
+    """Build root/exports/inferra/, a format 2 hand-over folder of a classification project.
+
+    Picture n is pet-NN.png with the reference label truth[n] for the output (None for a picture without one) and
+    no objects. answers gives, for each model id, its answered class per picture (None for a picture without an
+    answer); the answer of picture n has the confidence 0.9 - n / 100. A model named in runnable also has a model
+    folder; the others have "folder": null. Returns the hand-over folder.
+    """
+    answers = {"exp-001-run-001": ("cat", "dog", "dog", "dog")} if answers is None else answers
+    handover = Path(root) / "exports" / "inferra"
+    entries, gt_files, answer_files = [], [], {model: [] for model in answers}
+    for n, reference in enumerate(truth):
+        stem = f"pet-{n + 1:02d}"
+        picture = small_picture(handover / "images" / f"{stem}.png")
+        case = {"source": "pets-2026", "split": "validation", "licence": "CC BY 4.0", "note": "",
+                "seen": {m: "seen" for m in answers}, "used_as": {m: "validation" for m in answers}}
+        (handover / "images" / f"{stem}.case.json").write_text(json.dumps(case), encoding="utf-8")
+        marks = {"picture": f"{stem}.png", "note": "", "distance": 10, "marks": [],
+                 **({"labels": {output: {"cls": reference}}} if reference is not None else {})}
+        (handover / "ground-truth").mkdir(parents=True, exist_ok=True)
+        (handover / "ground-truth" / f"{stem}.marks.json").write_text(json.dumps(marks), encoding="utf-8")
+        entries.append({"name": f"{stem}.png", "file": f"images/{stem}.png", "case_file": f"images/{stem}.case.json",
+                        "case_sha256": "b" * 64, "size": picture.stat().st_size, "sha256": "c" * 64,
+                        "dataset": "pets-2026", "width": 20, "height": 10})
+        gt_files.append({"file": f"ground-truth/{stem}.marks.json", "sha256": "d" * 64})
+        for model, given in answers.items():
+            if given[n] is None:
+                continue
+            score = round(0.9 - n / 100, 2)
+            answer = {"picture": f"{stem}.png", "marks": [],
+                      "labels": {output: {"cls": given[n], "score": score, "scores": {given[n]: score}}}}
+            (handover / "answers" / model).mkdir(parents=True, exist_ok=True)
+            (handover / "answers" / model / f"{stem}.marks.json").write_text(json.dumps(answer), encoding="utf-8")
+            answer_files[model].append({"file": f"answers/{model}/{stem}.marks.json", "sha256": "9" * 64})
+    declared = [{"name": output, "kind": "label", "classes": list(classes)}]
+    for model in runnable:
+        write_model(handover.parent / "models" / model, {"adapter": "detector.py:Detector", "classes": ["pet"]},
+                    "class Detector: pass")
+    models = [{"id": m, "folder": f"../models/{m}" if m in runnable else None, "packaged": False, "seen": "seen",
+               "run_id": "exp-001-run-001", "revision": "e" * 64,
+               "answers": {"folder": f"answers/{m}", "outputs": declared, "files": answer_files[m]}} for m in answers]
+    manifest = {"format": 2, "folder_format": 2, "export_id": export_id, "revision": "a" * 64,
+                "built": "2026-12-13T15:00:00Z", "producer": "test-exporter 2.0", "project": "Pets",
+                "target": None, "name": name, "split": "validation", "pictures": entries,
+                "ground_truth": {"folder": "ground-truth", "format": "marks", "classes": [], "outputs": declared,
+                                 "files": gt_files},
+                "licences": [{"dataset": "pets-2026", "licence": "CC BY 4.0", "source": "https://example.org/pets"}],
+                "models": models, "exporter": {"inputs": "f" * 64}}
+    (handover / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    return handover

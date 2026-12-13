@@ -5,6 +5,10 @@ files, and the marks files of the reference standard; its models sit in folders 
 runs the checks in the contract's order and raises Refusal, whose message is the plain reason, at the first one
 that fails: the folder, the manifest and its field types, the limits and names, the pictures, the ground truth,
 the files, and the model folders. It reads files and their sizes only: it computes no checksum and writes nothing.
+
+Format 2 of the manifest and the folder adds named outputs to the ground truth (inferra.outputs) and, for a model,
+stored answers: a folder inside the hand-over folder with one marks file per picture, written from what the
+model's own run saved. A model with stored answers may have no model folder. A format 1 folder is read as before.
 """
 
 from __future__ import annotations
@@ -18,12 +22,14 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from inferra.case_files import CASE_SUFFIX, sidecar
 from inferra.handover_record import EXPORT_ID, is_model_id
 from inferra.json_files import read_json
+from inferra.outputs import Output, read_outputs
 from inferra.plugins import MODEL_FILE, read_spec
 from inferra.projects import ENTRIES_MAX
 
 MANIFEST = "manifest.json"
-MANIFEST_FORMAT = 1  # the manifest format this Inferra reads
-FOLDER_FORMAT = 1  # the hand-over folder format this Inferra reads
+MANIFEST_FORMAT = 2  # the highest manifest format this Inferra reads
+FOLDER_FORMAT = 2  # the highest hand-over folder format this Inferra reads
+OUTPUTS_FORMAT = 2  # the manifest and folder format from which outputs and stored answers may appear
 NAME_MAX = 60  # characters in the name Inferra shows
 CLASS_MAX = 80  # characters in a class name, as a marks file allows
 NAMED_MAX = 5  # missing or changed files named in one refusal; the rest are counted
@@ -46,11 +52,23 @@ class Picture:
 
 @dataclass(frozen=True)
 class Model:
-    """A model the manifest names: its id, the full path of its folder, and whether the exporter checked it."""
+    """A model the manifest names: its id, the full path of its folder, and whether the exporter checked it. The
+    folder is None for a model that has only stored answers."""
 
     id: str
-    folder: Path
+    folder: Path | None
     packaged: bool
+
+
+@dataclass(frozen=True)
+class Answers:
+    """A model's stored answers: the model's id, the folder of its marks files, the outputs they hold and the
+    files the manifest lists."""
+
+    model: str
+    folder: Path
+    outputs: tuple[Output, ...]
+    files: tuple[Path, ...]
 
 
 @dataclass(frozen=True)
@@ -66,6 +84,9 @@ class Handed:
     marks_files: tuple[Path, ...]
     classes: tuple[str, ...]
     models: tuple[Model, ...]
+    outputs: tuple[Output, ...] = ()  # the ground truth's named outputs of a kind this Inferra shows
+    answers: tuple[Answers, ...] = ()  # the stored answers, one entry per model that has them
+    skipped: tuple[str, ...] = ()  # one sentence for each output of a kind this Inferra does not show
 
 
 def _whole(v: object) -> bool:
@@ -98,9 +119,11 @@ _PICTURE = {"name": (True, *_FILLED), "file": (True, *_FILLED), "case_file": (Tr
 _GROUND_TRUTH = {"folder": (True, *_FILLED), "classes": (True, *_TEXTS), "files": (True, *_LIST),
                  "format": (False, lambda v: v == "marks", 'the label "marks"')}
 _MARKS_FILE = {"file": (True, *_FILLED), "sha256": (False, *_TEXT)}
-_MODEL = {"id": (True, *_TEXT), "folder": (True, *_FILLED), "packaged": (True, lambda v: type(v) is bool, "true or false"),
+_MODEL = {"id": (True, *_TEXT), "folder": (True, lambda v: v is None or _filled(v), "text that is not empty, or null"),
+          "packaged": (True, lambda v: type(v) is bool, "true or false"),
           "seen": (False, *_TEXT), "run_id": (False, lambda v: v is None or isinstance(v, str), "text or null"),
-          "revision": (False, *_TEXT)}
+          "revision": (False, *_TEXT), "answers": (False, *_OBJECT)}
+_ANSWERS = {"folder": (True, *_FILLED), "outputs": (True, *_LIST), "files": (True, *_LIST)}
 _LICENCE = {"dataset": (False, *_TEXT), "licence": (False, *_TEXT), "source": (False, *_TEXT)}
 
 
@@ -143,9 +166,29 @@ def _manifest(folder: Path) -> dict:
         _check_fields(entry, _MARKS_FILE, f"ground-truth file {n} of the manifest")
     for n, entry in enumerate(manifest["models"], 1):
         _check_fields(entry, _MODEL, f"model {n} of the manifest")
+        if "answers" in entry:
+            _check_fields(entry["answers"], _ANSWERS, f"the answers of model {n} of the manifest")
+            for m, file in enumerate(entry["answers"]["files"], 1):
+                _check_fields(file, _MARKS_FILE, f"answers file {m} of model {n} of the manifest")
+    _format_2_parts(manifest)
     for n, entry in enumerate(manifest.get("licences", []), 1):
         _check_fields(entry, _LICENCE, f"licence {n} of the manifest")
     return manifest
+
+
+def _format_2_parts(manifest: dict) -> None:
+    """Refuse a manifest that says it is format 1 and holds a part only format 2 has, because a reader of format 1
+    would pass over that part without a word."""
+    if min(manifest["format"], manifest["folder_format"]) >= OUTPUTS_FORMAT:
+        return
+    models = manifest["models"]
+    part = ("stored answers" if any("answers" in m for m in models) else
+            "a model without a folder" if any(m["folder"] is None for m in models) else
+            "outputs" if "outputs" in manifest["ground_truth"] else "")
+    if part:
+        raise Refusal(f"the manifest says format {manifest['format']} and folder format {manifest['folder_format']} "
+                      f"but holds {part}; {part} need manifest format {OUTPUTS_FORMAT} and folder format "
+                      f"{OUTPUTS_FORMAT}")
 
 
 def _limits(manifest: dict) -> None:
@@ -207,8 +250,10 @@ def _pictures(folder: Path, entries: list[dict]) -> tuple[Picture, ...]:
     return tuple(pictures)
 
 
-def _missing(manifest: dict, pictures: tuple[Picture, ...], marks: tuple[Path, ...]) -> None:
-    """Check 3.6: every listed picture, case file and marks file is there, and each picture has its size."""
+def _missing(manifest: dict, pictures: tuple[Picture, ...], marks: tuple[Path, ...],
+             answers: tuple[Answers, ...] = ()) -> None:
+    """Check 3.6: every listed picture, case file, marks file and answers file is there, and each picture has its
+    size."""
     wrong = []
     for entry, picture in zip(manifest["pictures"], pictures):
         if not picture.path.is_file() or picture.path.stat().st_size != entry["size"]:
@@ -216,6 +261,9 @@ def _missing(manifest: dict, pictures: tuple[Picture, ...], marks: tuple[Path, .
         if not sidecar(picture.path, CASE_SUFFIX).is_file():
             wrong.append(entry["case_file"])
     wrong += [entry["file"] for entry, path in zip(manifest["ground_truth"]["files"], marks) if not path.is_file()]
+    listed = {entry["id"]: entry["answers"]["files"] for entry in manifest["models"] if "answers" in entry}
+    for found in answers:
+        wrong += [entry["file"] for entry, path in zip(listed[found.model], found.files) if not path.is_file()]
     if wrong:
         more = f" and {len(wrong) - NAMED_MAX} more" if len(wrong) > NAMED_MAX else ""
         count = "1 file is" if len(wrong) == 1 else f"{len(wrong)} files are"
@@ -228,11 +276,49 @@ def _models(folder: Path, entries: list[dict]) -> tuple[Model, ...]:
     models = []
     for entry in entries:
         text = entry["folder"]
+        if text is None:
+            if "answers" not in entry:
+                raise Refusal(f'model "{entry["id"]}" has neither a folder nor stored answers')
+            models.append(Model(entry["id"], None, entry["packaged"]))
+            continue
         if PureWindowsPath(text).anchor or PurePosixPath(text).is_absolute():
             raise Refusal(f'model "{entry["id"]}": its folder "{text}" is a full path; the manifest gives each model '
                           "folder relative to the hand-over folder")
         models.append(Model(entry["id"], (folder / text).resolve(), entry["packaged"]))
     return tuple(models)
+
+
+def _outputs(raw: object, where: str, holder: str) -> tuple[tuple[Output, ...], tuple[str, ...]]:
+    """The outputs declared at where, and one sentence for each that this Inferra does not show. Raises Refusal
+    for a list that is not valid."""
+    try:
+        known, skipped = read_outputs(raw, where)
+    except ValueError as error:
+        raise Refusal(str(error)) from None
+    return known, tuple(f"{holder} the output {what}, which this Inferra does not show" for what in skipped)
+
+
+def _answers(folder: Path, entries: list[dict]) -> tuple[tuple[Answers, ...], tuple[str, ...]]:
+    """Each model's stored answers, with every path inside the hand-over folder and every file inside the model's
+    answers folder, and the sentences for the outputs skipped. Raises Refusal."""
+    found, skipped = [], []
+    for entry in entries:
+        if "answers" not in entry:
+            continue
+        model, raw = entry["id"], entry["answers"]
+        where = _inside(folder, raw["folder"], f'the answers folder of model "{model}"')
+        outputs, passed = _outputs(raw["outputs"], f'the answers of model "{model}"',
+                                   f'the stored answers of model "{model}" hold')
+        files = []
+        for listed in raw["files"]:
+            path = _inside(folder, listed["file"], "the answers file")
+            if path.parent != where:
+                raise Refusal(f'the answers file "{listed["file"]}" of model "{model}" is not in the model\'s answers '
+                              f'folder "{raw["folder"]}"')
+            files.append(path)
+        found.append(Answers(model, where, outputs, tuple(files)))
+        skipped += passed
+    return tuple(found), tuple(skipped)
 
 
 def read_handed(folder: Path) -> Handed:
@@ -246,16 +332,22 @@ def read_handed(folder: Path) -> Handed:
     truth = manifest["ground_truth"]
     marks_folder = _inside(folder, truth["folder"], "the ground-truth folder")
     marks = tuple(_inside(folder, entry["file"], "the ground-truth file") for entry in truth["files"])
-    _missing(manifest, pictures, marks)
+    outputs, skipped = _outputs(truth.get("outputs", []), "the manifest's ground_truth", "the ground truth holds")
+    answers, passed = _answers(folder, manifest["models"])
+    models = _models(folder, manifest["models"])
+    _missing(manifest, pictures, marks, answers)
     return Handed(folder=folder, export_id=manifest["export_id"], revision=manifest["revision"].lower(), name=manifest["name"],
                   pictures=pictures, marks_folder=marks_folder, marks_files=marks, classes=tuple(truth["classes"]),
-                  models=_models(folder, manifest["models"]))
+                  models=models, outputs=outputs, answers=answers, skipped=skipped + passed)
 
 
 def readable_models(handed: Handed) -> tuple[tuple[Model, ...], dict[str, str]]:
-    """The models whose model.json Inferra reads, and for each one left out, the reason by its id."""
+    """The models whose model.json Inferra reads, and for each one left out, the reason by its id. A model
+    without a folder is in neither: it has only stored answers."""
     kept, left_out = [], {}
     for model in handed.models:
+        if model.folder is None:  # stored answers only: nothing to run, and nothing to warn about
+            continue
         if not model.folder.is_dir():
             left_out[model.id] = f"its folder {model.folder} is not available on this computer"
             continue

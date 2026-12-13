@@ -71,12 +71,22 @@ const humanSets = (() => {
   /** The file's set the models' panes show: the chosen one when the file is in it, else the file's first, else null. */
   const shownSet = (setId, fileSets) => fileSets.find((s) => s.id === setId) || fileSets[0] || null;
 
-  /** A project set's line: its shape, where it came from, and its count on the open picture (null: no count). */
-  function setLine(set, count) {
+  /**
+   * A project set's line: its shape, where it came from, and its count on the open picture (null: no count). A
+   * set that declares labels for the whole picture names them first, with the open picture's labels (labels: the
+   * picture's labels in the set by output name), and says nothing of objects when it holds none.
+   */
+  function setLine(set, count, labels) {
     const made = FORMAT_TEXT[set.format];
     const kind = (SHAPE_TEXT[set.shape] || SHAPE_TEXT.points) + (made ? `, ${made}` : "");
-    if (count === null || count === undefined) return kind;
-    return `${kind} · ${count ? number(count) : "none"} on this picture`;
+    const counted = !(count === null || count === undefined);
+    const objects = counted ? `${kind} · ${count ? number(count) : "none"} on this picture` : kind;
+    const names = (set.outputs || []).filter((o) => o.kind === "label").map((o) => o.name);
+    if (!names.length) return objects;
+    const given = names.filter((n) => labels && labels[n]).map((n) => (names.length === 1 ? labels[n].cls : `${n}: ${labels[n].cls}`));
+    const label = (names.length === 1 ? `Label "${names[0]}"` : `Labels ${names.join(", ")}`)
+      + (counted ? ` · ${given.length ? given.join(", ") : "none"} on this picture` : "");
+    return count || (set.classes || []).length ? `${label}; ${objects}` : label;
   }
 
   /**

@@ -26,6 +26,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from inferra import __version__, sources
 from inferra.detection import detect_frames, detect_region, frame_numbers
 from inferra.file_lock import LockTimeout
+from inferra.label_results import label_routes, picture_answers
 from inferra.library import Library
 from inferra.plugins import ModelSpec
 from inferra.project_routes import choose, project_routes
@@ -121,6 +122,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     # ---- Projects and media ---------------------------------------------------------------------
 
     app.include_router(project_routes(library, runs))
+    app.include_router(label_routes(library))
 
     @app.get("/api/media")
     def media(project: str | None = None) -> list[dict]:
@@ -142,7 +144,8 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         stat = item.path.stat()
         return {"id": media_id, "name": item.name, "kind": item.kind, "width": source.width, "height": source.height,
                 "version": f"{stat.st_size}-{int(stat.st_mtime)}",  # in frame addresses, so a replaced video is not shown from the cache
-                "frames": source.frames, "fps": source.fps, "mpp": source.mpp, "case": library.case(media_id), "sets": sets}
+                "frames": source.frames, "fps": source.fps, "mpp": source.mpp, "case": library.case(media_id), "sets": sets,
+                "answers": picture_answers(library, media_id)}  # what each model's own run saved for the picture
 
     @app.get("/api/media/{media_id}/thumbnail")
     def thumbnail(media_id: str) -> Response:

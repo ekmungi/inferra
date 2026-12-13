@@ -211,6 +211,26 @@
       </div>
     </form>
   </dialog>
+  <dialog id="results-window" class="results-window" aria-labelledby="rw-title">
+    <div class="rw-body">
+      <h2 id="rw-title">Results across this project's pictures</h2>
+      <p id="rw-what" class="small muted"></p>
+      <p id="rw-headline" class="rw-headline num"></p>
+      <p id="rw-accuracy" class="num"></p>
+      <p id="rw-cover" class="small muted"></p>
+      <div id="rw-grid" class="rw-scroll"></div>
+      <div id="rw-classes" class="rw-scroll"></div>
+      <div class="rw-list-head">
+        <h3 id="rw-list-title"></h3>
+        <button type="button" id="rw-mistakes" hidden>Show the wrong answers</button>
+      </div>
+      <ul id="rw-list" class="rw-list"></ul>
+      <p id="rw-more" class="small muted"></p>
+      <div class="pw-footer">
+        <button type="button" id="rw-close">Close</button>
+      </div>
+    </div>
+  </dialog>
   <script src="/static/vendor/openseadragon.min.js"></script>
   <script src="/static/util.js"></script>
   <script src="/static/classes.js"></script>
@@ -218,11 +238,13 @@
   <script src="/static/frames.js"></script>
   <script src="/static/shapes.js"></script>
   <script src="/static/sets.js"></script>
+  <script src="/static/labels.js"></script>
   <script src="/static/display.js"></script>
   <script src="/static/layer.js"></script>
   <script src="/static/progress.js"></script>
   <script src="/static/tables.js"></script>
   <script src="/static/cards.js"></script>
+  <script src="/static/label-cards.js"></script>
   <script src="/static/badge.js"></script>
   <script src="/static/pane.js"></script>
   <script src="/static/folds.js"></script>
@@ -233,6 +255,7 @@
   <script src="/static/region.js"></script>
   <script src="/static/video.js"></script>
   <script src="/static/project-window.js"></script>
+  <script src="/static/results-window.js"></script>
   <script src="/static/link.js"></script>
   <script src="/static/runs.js"></script>
 </body>

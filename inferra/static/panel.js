@@ -97,7 +97,7 @@ class Panel {
     const items = sets.map((s) => {
       const held = counted ? file.sets.find((f) => f.id === s.id) : null;
       const item = make("li", "set");
-      item.append(make("span", "set-name", s.label), make("span", "set-line small muted", humanSets.setLine(s, counted ? (held ? held.marks.length : 0) : null)));
+      item.append(make("span", "set-name", s.label), make("span", "set-line small muted", humanSets.setLine(s, counted ? (held ? held.marks.length : 0) : null, held ? held.labels : null)));
       return item;
     });
     $("set-list").replaceChildren(...(items.length ? items

@@ -86,7 +86,7 @@ def test_the_model_and_picture_folders_are_unchanged_and_no_compiled_copy_is_wri
     assert blank == {"picture": "blank.png", "objects": [], "warnings": []}
 
 
-@pytest.mark.parametrize("make", ["no card", "invalid card", "format 2", "missing weights", "missing network",
+@pytest.mark.parametrize("make", ["no card", "invalid card", "format 3", "missing weights", "missing network",
                                   "fails to load", "fails to run"])
 def test_a_model_at_fault_exits_with_2_and_leaves_no_output(tmp_path, pictures, make):
     folder = tmp_path / "model"
@@ -95,8 +95,8 @@ def test_a_model_at_fault_exits_with_2_and_leaves_no_output(tmp_path, pictures, 
         folder.mkdir()
     elif make == "invalid card":
         write_model(folder, {"adapter": "detector.py", "classes": ["plaque"]}, FIXED)
-    elif make == "format 2":
-        write_model(folder, {**card, "format": 2}, FIXED)
+    elif make == "format 3":
+        write_model(folder, {**card, "format": 3}, FIXED)
     elif make == "missing weights":
         write_model(folder, {**card, "weights": "net.pt"}, FIXED)
     elif make == "missing network":

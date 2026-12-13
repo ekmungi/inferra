@@ -11,6 +11,11 @@ the image's top-left corner, and optionally "box": [left, top, right, bottom] an
 counted and compared with human annotations; the box and the outline are only drawn. An outline of more
 than 200 points is simplified, and one that cannot be read is left out with a warning, its object kept.
 
+A card may declare "outputs", named results beside objects (inferra.outputs), such as a label for the whole
+picture: {"name": "diagnosis", "kind": "label", "classes": ["benign", "malignant"]}. Its detect may then return
+{"objects": [...], "labels": {"diagnosis": {"cls": "benign", "score": 0.9, "scores": {...}}}} in place of the
+list of objects. Such a card says "format": 2.
+
 A model exported to ONNX needs no Python file: "adapter": "builtin:onnx" runs it on Inferra's built-in
 runner, and model.json's "onnx" block says how to feed the network and decode its output (see
 inferra.onnx.settings). The runner needs onnxruntime: `uv sync --extra onnx`.
@@ -29,14 +34,15 @@ from pathlib import Path
 from inferra.json_files import positive_number, read_json
 from inferra.onnx import ADAPTER as ONNX_ADAPTER
 from inferra.onnx import OnnxModel, check_model
+from inferra.outputs import Output, read_outputs
 
 log = logging.getLogger(__name__)
 
 EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"  # the example models that ship with Inferra
 MODEL_FILE = "model.json"
-# The model.json format this Inferra reads. A card without "format" is format 1, so cards written before the
-# number existed keep working; a later Inferra that changes the card's fields raises it.
-MODEL_FORMAT = 1
+# The highest model.json format this Inferra reads. A card without "format" is format 1, so cards written before
+# the number existed keep working. Format 2 added "outputs"; a later Inferra that changes the card's fields raises it.
+MODEL_FORMAT = 2
 RESERVED_ID = "marks"  # the page's choice that shows a file's marks, so no model may take it as its id
 # The page names a choice of annotation set with a colon (such as "marks:<set id>"), so model ids never hold one
 SET_CHOICE_MARK = ":"
@@ -66,6 +72,7 @@ class ModelSpec:
     available: bool = True
     error: str = ""
     example: bool = False
+    outputs: tuple[Output, ...] = ()  # the named results the model gives beside objects, such as a picture label
 
     def public(self) -> dict:
         """The fields the page needs."""
@@ -73,6 +80,7 @@ class ModelSpec:
             "id": self.id, "name": self.name, "classes": list(self.classes), "target_classes": list(self.target_classes),
             "colors": self.colors, "count_label": self.count_label, "mpp": self.mpp, "projects": list(self.projects),
             "description": self.description, "available": self.available, "error": self.error, "example": self.example,
+            "outputs": [output.to_json() for output in self.outputs],
         }
 
     def serves(self, project: str) -> bool:
@@ -148,13 +156,15 @@ def read_spec(model_id: str, folder: Path, example: bool = False) -> ModelSpec:
     colors = card.get("colors", {})
     colors = {str(k)[:NAME_MAX]: v for k, v in colors.items() if isinstance(v, str) and COLOR.fullmatch(v)} if isinstance(colors, dict) else {}
     projects = card.get("projects", card.get("use_cases", []))  # "use_cases" is the name Inferra 0.1 read
+    # An output of a kind a later Inferra shows is passed over, so the model still runs for what this one shows
+    outputs, _ = read_outputs(card.get("outputs", []), "model.json")
     return ModelSpec(
         id=model_id, name=str(card.get("name", model_id))[:NAME_MAX], folder=Path(folder), adapter=str(adapter),
         classes=classes, target_classes=targets, colors=colors, count_label=str(card.get("count_label", ""))[:40],
         mpp=float(mpp) if mpp is not None else None, options=options,
         projects=tuple(u.lower() for u in _strings(projects, "projects")) if projects else (),
         description=str(card.get("description", ""))[:TEXT_MAX], weights=weights, available=not error, error=error,
-        example=example,
+        example=example, outputs=outputs,
     )
 
 

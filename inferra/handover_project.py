@@ -5,8 +5,8 @@ its path. A new project is built in a hidden folder of the data folder and renam
 data folder's lock, so the project list never shows half a project and a new project gets a code no other
 project holds. A stopped build leaves only a hidden folder, which a later run removes once it is an hour old.
 
-An update changes only what the record says the command wrote: the pictures, the reference set, and the models
-that joined or left the manifest. It is planned before the project's lock and planned again on the file as it is
+An update changes only what the record says the command wrote: the pictures, the reference set, the sets of
+stored answers, and the models that joined or left the manifest. It is planned before the project's lock and planned again on the file as it is
 on disk under the lock, so a change the app made in between is kept.
 """
 
@@ -29,7 +29,7 @@ from inferra.file_lock import DATA_FOLDER, held
 from inferra.handover_read import Handed, Model, Refusal
 from inferra.handover_record import Handover
 from inferra.objects import shape_of
-from inferra.project_file import Entries, Project, SetEntry, as_entry, new_code, read_project, write_project
+from inferra.project_file import LABEL_MAX, Entries, Project, SetEntry, as_entry, new_code, read_project, write_project
 from inferra.project_list import (IMAGES_FOLDER, LIST_FILE, absent_unknown, data_folders, folder_key, known_codes,
                                   read_known, read_outside, remembered_codes)
 from inferra.projects import ENTRIES_MAX, check_project_name, is_path
@@ -40,6 +40,7 @@ log = logging.getLogger(__name__)
 BUILD_PREFIX = ".inferra-new-"  # hidden, so the project list skips a folder still being built
 BUILD_MAX_AGE = 3600.0  # seconds after which a build folder is a stopped creation, never one still running
 REFERENCE_LABEL = "Reference standard"
+ANSWERS_LABEL = "{model} (stored answers)"  # the label of a model's answers set; cut to a set label's length
 READ_TRIES = 3  # reads of a project file that cannot be read, in case another program is writing it
 READ_PAUSE = 0.2  # seconds between those reads
 FOLDER_MAX = 56  # characters of a folder name, leaving room for " 2" within a project name's 60
@@ -49,7 +50,7 @@ _NOT_IN_FOLDER = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # what a folder name cann
 @dataclass(frozen=True)
 class Outcome:
     """What the command did: created, updated or unchanged; the project now; the manifest's ids of the models it
-    lists; and the warnings, one for each model left out."""
+    lists; and the warnings, one for each model left out and each output of a kind Inferra does not show."""
 
     outcome: str
     project: Project
@@ -165,7 +166,15 @@ def reference_set(handed: Handed) -> SetEntry:
         document = read_marks(path)
         if document is not None:
             marks.extend(document["marks"])
-    return SetEntry(as_entry(str(handed.marks_folder), True), REFERENCE_LABEL, "marks", shape_of(marks), handed.classes)
+    return SetEntry(as_entry(str(handed.marks_folder), True), REFERENCE_LABEL, "marks", shape_of(marks), handed.classes,
+                    outputs=handed.outputs)
+
+
+def answers_sets(handed: Handed) -> tuple[SetEntry, ...]:
+    """Each model's stored answers as an external set that names its model, so the page offers it under the model
+    and never as a person's annotations."""
+    return tuple(SetEntry(as_entry(str(found.folder), True), ANSWERS_LABEL.format(model=found.model)[:LABEL_MAX],
+                          "marks", outputs=found.outputs, answers_of=found.model) for found in handed.answers)
 
 
 def picture_entries(handed: Handed) -> tuple[str, ...]:
@@ -173,13 +182,20 @@ def picture_entries(handed: Handed) -> tuple[str, ...]:
     return tuple(as_entry(str(picture.path), False) for picture in handed.pictures)
 
 
+def runnable(handed: Handed) -> tuple[Model, ...]:
+    """The manifest's models that have a folder; a model with only stored answers is not one Inferra can run."""
+    return tuple(m for m in handed.models if m.folder is not None)
+
+
 def record(handed: Handed, images: tuple[str, ...], annotations: str, left_out: dict[str, str]) -> Handover:
-    """The hand-over record of what the command wrote: every model of the manifest with its folder, the ones the
-    exporter did not check, and the ones left out at this run."""
+    """The hand-over record of what the command wrote: every model of the manifest that has a folder, the ones the
+    exporter did not check, the ones left out at this run, and the answers sets."""
+    models = runnable(handed)
     return Handover(folder=str(handed.folder), export_id=handed.export_id, revision=handed.revision, images=images,
-                    annotations=annotations, models=tuple((m.id, str(m.folder)) for m in handed.models),
-                    unchecked=tuple(m.id for m in handed.models if not m.packaged),
-                    left_out=tuple(m.id for m in handed.models if m.id in left_out))
+                    annotations=annotations, models=tuple((m.id, str(m.folder)) for m in models),
+                    unchecked=tuple(m.id for m in models if not m.packaged),
+                    left_out=tuple(m.id for m in models if m.id in left_out),
+                    answers=tuple((s.answers_of, s.path) for s in answers_sets(handed)))
 
 
 def warnings(left_out: dict[str, str]) -> tuple[str, ...]:
@@ -231,12 +247,12 @@ def create(data_dir: Path, handed: Handed, models: tuple[Model, ...], left_out: 
         code = new_code(day, known_codes([*data_folders(data_dir), *read_outside(data_dir)]) | remembered_codes(data_dir))
         final = data_dir / folder_name(handed.name, handed.export_id, (p.name for p in data_dir.iterdir()))
         write_project(Project(build, code, handed.name, internal=Entries(images=(f"{IMAGES_FOLDER}/",)),
-                              external=Entries(images=images, annotations=(reference,)),
+                              external=Entries(images=images, annotations=(reference, *answers_sets(handed))),
                               models=tuple(str(m.folder) for m in models),
                               handover=record(handed, images, reference.path, left_out)))
         os.rename(build, final)
     return Outcome("created", read_project(final), tuple(m.id for m in models),
-                   warnings(left_out) + away_warnings(data_dir))
+                   warnings(left_out) + handed.skipped + away_warnings(data_dir))
 
 
 def _key(entry: str) -> str:
@@ -258,13 +274,13 @@ def _planned_models(project: Project, handed: Handed, readable: dict[str, Model]
     and the warnings. A model that left the manifest is removed; one whose folder moved is replaced where it is
     listed; one new in the manifest, or left out last time, is added when it reads now. The others stay as the file
     has them, so a model a person removed stays removed, and a listed model that cannot be read now stays listed."""
-    stored, manifest = project.handover, {m.id: m for m in handed.models}
+    stored, manifest = project.handover, {m.id: m for m in runnable(handed)}
     recorded = dict(stored.models)
     gone = {key(path) for model, path in recorded.items() if model not in manifest}
     moved = {key(recorded[m]): str(manifest[m].folder) for m in manifest if m in recorded}
     entries = [moved.get(key(entry), entry) for entry in project.models if key(entry) not in gone]
     keys, left_out = {key(entry) for entry in entries}, {}
-    for model in handed.models:
+    for model in manifest.values():
         if model.id in recorded and model.id not in stored.left_out:
             continue
         if model.id not in readable:
@@ -272,28 +288,32 @@ def _planned_models(project: Project, handed: Handed, readable: dict[str, Model]
         elif key(str(model.folder)) not in keys:
             entries.append(str(model.folder))
             keys.add(key(str(model.folder)))
-    listed = tuple(m.id for m in handed.models if key(str(m.folder)) in keys)
+    listed = tuple(m.id for m in manifest.values() if key(str(m.folder)) in keys)
     stays = tuple(f'model "{m}" stays listed, but {left_now[m]}' for m in listed if m in left_now)
     return tuple(entries), left_out, listed, warnings(left_out) + stays
 
 
 def _planned(project: Project, handed: Handed, images: tuple[str, ...], reference: SetEntry,
              readable: dict[str, Model], left_now: dict[str, str], key: Callable[[str], str] = _key) -> Outcome:
-    """The project after the update, as an outcome: the recorded pictures and reference set replaced by the new
-    ones, keeping the person's label for the set, the models planned, and a new record."""
+    """The project after the update, as an outcome: the recorded pictures, reference set and answers sets replaced
+    by the new ones, keeping the person's label for the reference set and every set a person added, the models
+    planned, and a new record."""
     stored = project.handover
     old_images, new_keys = {key(e) for e in stored.images}, {key(e) for e in images}
     kept = tuple(e for e in project.external.images if key(e) not in old_images and key(e) not in new_keys)
-    sets = list(project.external.annotations)
+    old_answers = {key(path) for _, path in stored.answers}
+    sets = [s for s in project.external.annotations if key(s.path) not in old_answers]
     at = next((i for i, s in enumerate(sets) if stored.annotations and key(s.path) == key(stored.annotations)), None)
     if at is None:
         sets.insert(0, reference)
     else:
         sets[at] = replace(reference, label=sets[at].label or REFERENCE_LABEL)
+    taken = {key(s.path) for s in sets}
+    sets += [s for s in answers_sets(handed) if key(s.path) not in taken]
     models, left_out, listed, said = _planned_models(project, handed, readable, left_now, key)
     changed = replace(project, models=models, handover=record(handed, images, reference.path, left_out),
                       external=replace(project.external, images=images + kept, annotations=tuple(sets)))
-    return Outcome("updated", changed, listed, said)
+    return Outcome("updated", changed, listed, said + handed.skipped)
 
 
 def _too_many(project: Project) -> str:
@@ -318,7 +338,7 @@ def unchanged(project: Project, handed: Handed, models: tuple[Model, ...], left_
     """The outcome of a run that writes nothing: the models the project lists, and a warning for each of those
     that cannot be read now."""
     _, _, listed, said = _planned_models(project, handed, {m.id: m for m in models}, left_out)
-    return Outcome("unchanged", project, listed, said)
+    return Outcome("unchanged", project, listed, said + handed.skipped)
 
 
 def update(project: Project, handed: Handed, models: tuple[Model, ...], left_out: dict[str, str]) -> Outcome:
