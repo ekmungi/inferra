@@ -19,9 +19,6 @@ from inferra.outputs import LABEL, classes_of
 from inferra.scoring import scored
 
 SET_ID_MAX = 40  # characters of a set id in a request; an id is 12 hex digits
-# A region [x, y, w, h] that holds every mark, because stored objects are of the whole picture. Its numbers are
-# finite on purpose: an infinite corner plus an infinite width is not a number, and nothing would lie inside.
-WHOLE = (-1e18, -1e18, 2e18, 2e18)
 SetId = Annotated[str, Query(min_length=1, max_length=SET_ID_MAX)]  # a set id as a request names it
 OutputName = Annotated[str, Query(min_length=1, max_length=80)]  # an output's name as a request names it
 
@@ -41,7 +38,7 @@ def answers_json(index: SetIndex) -> dict:
 def _object_scores(index: SetIndex, document: Mapping, sets: Sequence[Mapping]) -> dict:
     """A model's stored objects of one picture compared with each human set of the picture, as a run's objects are
     (inferra.scoring.scored), for the whole picture; with the verdicts on the stored labels."""
-    result = {"objects": document["marks"], "region": WHOLE, "labels": document["labels"], "whole": True}
+    result = {"objects": document["marks"], "region": None, "labels": document["labels"], "whole": True}
     return scored(result, sets, index.entry.classes)["scores"]
 
 

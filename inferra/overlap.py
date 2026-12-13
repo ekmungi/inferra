@@ -1,9 +1,10 @@
 """How much two objects' shapes overlap, and a model's objects paired with marks by that overlap.
 
 An object's shape is its outline, or else its box (inferra.objects). Two shapes overlap by their intersection over
-their union, from 0 to 1. Two boxes are compared exactly; an outline is filled into a grid of GRID cells a side
-around the two shapes, so a small shape is drawn as finely as a large one, and the share is right to a few
-hundredths. A found object pairs with a mark when the two overlap by at least SHARE, one object to one mark, the
+their union, from 0 to 1. Two boxes are compared exactly; an outline is filled into a grid of GRID by GRID cells
+stretched over the rectangle around the two shapes, each direction on its own, so a small shape is drawn as
+finely as a large one and a long thin one as finely across as along. The share is then right to about 0.02, and
+two outlines that only touch along an edge share about 0.01, not 0, because the cells on the edge count for both. A found object pairs with a mark when the two overlap by at least SHARE, one object to one mark, the
 largest overlaps first; pairing goes by class under the rule that pairing by distance uses (inferra.scoring).
 
 The work is bounded, because a marks file may hold 200,000 marks and every pair of touching shapes costs a
@@ -24,7 +25,7 @@ import cv2
 import numpy as np
 
 SHARE = 0.5  # the overlap from which an object and a mark pair, the usual limit for outlined objects
-GRID = 128  # cells along the longer side of the grid two outlines are filled into
+GRID = 128  # cells along each side of the grid two outlines are filled into
 CELLS_MAX = 64  # grid cells one shape may be listed in while candidates are sought; a larger shape meets every other
 SHAPES_MAX = 50_000  # marks and objects of one comparison; listing more in the grid alone takes seconds
 TOUCHING_MAX = 500_000  # pairs whose rectangles touch that one comparison looks at
@@ -39,19 +40,25 @@ class TooMany(Exception):
 
 
 def has_shape(item: Mapping) -> bool:
-    """Whether an object carries an outline or a box."""
-    return bool(item.get("outline")) or bool(item.get("box"))
+    """Whether an object carries an outline or a box that can be compared."""
+    return bounds(item) is not None
 
 
 def bounds(item: Mapping) -> Bounds | None:
-    """The rectangle around an object's shape as (x0, y0, x1, y1), or None when it has none."""
-    if item.get("outline"):
-        xs, ys = zip(*item["outline"])
-        return min(xs), min(ys), max(xs), max(ys)
-    if item.get("box"):
-        x0, y0, x1, y1 = item["box"]
-        return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
-    return None
+    """The rectangle around an object's shape as (x0, y0, x1, y1), or None when it has none. A shape whose
+    numbers are not all finite is none: a marks file never holds one, but a model may give such a box."""
+    try:
+        if item.get("outline"):
+            xs, ys = zip(*item["outline"])
+            found = (min(xs), min(ys), max(xs), max(ys))
+        elif item.get("box"):
+            x0, y0, x1, y1 = item["box"]
+            found = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+        else:
+            return None
+        return found if all(math.isfinite(v) for v in found) else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _corners(item: Mapping) -> list[list[float]]:
@@ -89,8 +96,9 @@ def _can_reach(first: Bounds, second: Bounds, larger_area: float, share: float) 
     return larger_area <= 0 or max(width, 0.0) * max(height, 0.0) >= share * larger_area
 
 
-def _filled(item: Mapping, left: float, top: float, scale: float) -> np.ndarray:
-    """An object's shape filled into the grid whose corner is (left, top), scale cells to a pixel."""
+def _filled(item: Mapping, left: float, top: float, scale: tuple[float, float]) -> np.ndarray:
+    """An object's shape filled into the grid whose corner is (left, top), scale cells to a pixel across and
+    down. The two may differ: stretching one direction changes no share of an area."""
     points = np.rint((np.asarray(_corners(item), dtype=float) - (left, top)) * scale).astype(np.int32)
     mask = np.zeros((GRID + 1, GRID + 1), dtype=np.uint8)
     cv2.fillPoly(mask, [points], 1)
@@ -98,7 +106,8 @@ def _filled(item: Mapping, left: float, top: float, scale: float) -> np.ndarray:
 
 
 def iou(a: Mapping, b: Mapping) -> float:
-    """How much two objects' shapes overlap, from 0 to 1; 0 when either has no shape or they do not touch."""
+    """How much two objects' shapes overlap, from 0 to 1; 0 when either has no shape or their rectangles do not
+    meet."""
     first, second = bounds(a), bounds(b)
     if first is None or second is None:
         return 0.0
@@ -107,10 +116,11 @@ def iou(a: Mapping, b: Mapping) -> float:
     if min(first[2], second[2]) < max(first[0], second[0]) or min(first[3], second[3]) < max(first[1], second[1]):
         return 0.0
     left, top = min(first[0], second[0]), min(first[1], second[1])
-    side = max(max(first[2], second[2]) - left, max(first[3], second[3]) - top)
-    if side <= 0:
+    width, height = max(first[2], second[2]) - left, max(first[3], second[3]) - top
+    if width <= 0 or height <= 0:  # both shapes lie on one line and enclose nothing
         return 0.0
-    one, other = _filled(a, left, top, GRID / side), _filled(b, left, top, GRID / side)
+    scale = (GRID / width, GRID / height)
+    one, other = _filled(a, left, top, scale), _filled(b, left, top, scale)
     union = np.count_nonzero(one | other)
     return float(np.count_nonzero(one & other) / union) if union else 0.0
 

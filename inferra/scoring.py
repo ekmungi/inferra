@@ -126,13 +126,14 @@ def score(marks: list[dict], objects: list[dict], model_classes, distance: float
     return {"rows": rows, "by_class": by_class, "distance": distance, "mark_paired": mark_ok, "object_paired": object_ok}
 
 
-def _set_score(document: Mapping, objects: list[dict], region: list | tuple, model_classes) -> dict:
-    """One set's comparison with a run: its rows, and its marks inside the region named by their indexes; and
-    under "overlap" the same comparison by how much the shapes overlap (inferra.overlap), None when none was
-    made; "no_overlap" then says why: "shapes" when a mark or an object here has no shape, "many" when there are
-    too many shapes, or too many lying on each other, to compare in a few seconds."""
+def _set_score(document: Mapping, objects: list[dict], region: list | tuple | None, model_classes) -> dict:
+    """One set's comparison with a run: its rows, and its marks inside the region named by their indexes. A
+    region of None is the whole picture, with every mark. Under "overlap" is the same comparison by how much the
+    shapes overlap (inferra.overlap), None when none was made; "no_overlap" then says why: "shapes" when a mark
+    or an object here has no shape, "many" when there are too many shapes, or too many lying on each other, to
+    compare in a few seconds."""
     marks = document["marks"]
-    in_region = [i for i, mark in enumerate(marks) if inside(mark, region)]
+    in_region = [i for i, mark in enumerate(marks) if region is None or inside(mark, region)]
     here = [marks[i] for i in in_region]
     compared = score(here, objects, model_classes, document["distance"])
     try:

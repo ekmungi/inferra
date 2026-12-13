@@ -129,3 +129,37 @@ def test_too_many_shapes_or_touching_pairs_stop_the_comparison(monkeypatch, limi
     boxes = [box(0, 0, 10, 10) for _ in range(3)]
     with pytest.raises(TooMany):
         pair_by_overlap(boxes, boxes, SHARE, False)
+
+
+# ---- Found by an independent review ---------------------------------------------------------------------------
+
+
+def test_long_thin_outlines_overlap_by_their_share_too():
+    """A strip 200 wide and 4 high against one moved 2 down share a third; the grid is stretched in each
+    direction on its own, so the strip is not a few cells high."""
+    assert iou(outlined(0, 0, 200, 4), outlined(0, 2, 200, 6)) == pytest.approx(1 / 3, abs=0.02)
+    assert iou(outlined(0, 0, 4, 5000), outlined(2, 0, 6, 5000)) == pytest.approx(1 / 3, abs=0.02)
+    assert iou(outlined(0, 0, 1000, 1), outlined(0, 1, 1000, 2)) < 0.02  # they only touch
+    assert pair_by_overlap([outlined(0, 0, 200, 4)], [outlined(0, 2, 200, 6)], SHARE, False)[0] == [False]
+
+
+def test_outlines_on_one_line_enclose_nothing():
+    flat = {"x": 5, "y": 0, "cls": "cell", "outline": [[0, 0], [5, 0], [10, 0]]}
+    assert iou(flat, flat) == 0.0
+
+
+@pytest.mark.parametrize("bad", [[0, 0, float("inf"), 10], [float("nan"), 0, 10, 10], [0, 0, 10], "wide"])
+def test_a_models_box_that_is_not_four_finite_numbers_is_no_shape(bad):
+    """A marks file never holds such a box, but a model's result is not cleaned of one."""
+    odd = {"x": 5, "y": 5, "cls": "cell", "box": bad}
+    assert not has_shape(odd) and iou(odd, box(0, 0, 10, 10)) == 0.0
+    document = {"id": "s1", "marks": [box(0, 0, 10, 10)], "distance": 10.0, "labels": {}}
+    result = scored({"objects": [odd], "region": [0, 0, 20, 20]}, [document], ["cell"])["scores"]["s1"]
+    assert result["overlap"] is None and result["no_overlap"] == "shapes" and result["rows"][-1]["paired"] == 1
+
+
+def test_a_region_of_none_is_the_whole_picture_with_every_mark():
+    far = box(1e19, 1e19, 1e19 + 10, 1e19 + 10)
+    document = {"id": "s1", "marks": [box(0, 0, 10, 10), far], "distance": 10.0, "labels": {}}
+    result = scored({"objects": [box(0, 0, 10, 10)], "region": None}, [document], ["cell"])["scores"]["s1"]
+    assert result["in_region"] == [0, 1] and result["rows"][-1]["marked"] == 2

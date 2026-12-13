@@ -82,8 +82,10 @@ function allPicturesButton(pane, answersId, output) {
 function storedObjectsCard(pane, stored, set) {
   const counts = {};
   stored.marks.forEach((o) => { counts[o.cls] = (counts[o.cls] || 0) + 1; });
+  // The headline counts every stored object, also of a class the manifest does not list
+  const classes = unique([...stored.classes, ...Object.keys(counts)]);
   const result = { objects: stored.marks, counts, scores: stored.scores || {}, labels: stored.labels, whole: true, area_mm2: null, stored: true,
-    modelInfo: { classes: stored.classes, target_classes: stored.classes, colors: {}, count_label: "", description: STORED_NOTE } };
+    modelInfo: { classes, target_classes: classes, colors: {}, count_label: "", description: STORED_NOTE } };
   const labelled = Object.keys(stored.labels);
   resultCard(pane, result, humanSets.scoreFor(result, set, pane.hooks.options().byOverlap), set,
     labelled.length ? [allPicturesButton(pane, stored.id, labelled[0])] : []);

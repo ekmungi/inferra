@@ -76,7 +76,8 @@ To stop Inferra, press Ctrl+C in the window where it runs.
 - **Pairing by overlap**: a find pairs with a human annotation when their centres lie within the set's
   distance, so a find twice the right size still counts as correct. Tick **Pair by how much the shapes
   overlap** under Display to pair them instead when their outlines or boxes overlap by at least half (the
-  shared area over the area of both together), one find to one annotation, the largest overlaps first. The
+  shared area over the area of both together), one find to one annotation, the largest overlaps first. Two
+  boxes are compared exactly, and outlines to about 0.02. The
   table then adds **Overlap**, the mean overlap of the pairs, and **PQ**, the panoptic quality: the sum of the
   pairs' overlaps over the pairs plus half of the missed annotations and half of the extra finds. Every run is
   compared both ways, so the box switches without running again. It needs an outline or a box on every find
