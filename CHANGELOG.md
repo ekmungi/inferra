@@ -1,4 +1,19 @@
 # Changelog
+## 0.9.0 (2026-12-13)
+
+- **A number for the whole picture.** A project may hold one value for each picture, such as an age or a count,
+  with its unit: an output of the kind `number`, and the `numbers` key of a marks file. The card shows the
+  model's number, its range when the model gives one, and its difference from the reference. Stored answers open
+  a window across the project's pictures with the mean absolute error, the mean difference, the range that about
+  95% of the differences are expected in, a plot of the model against the reference, and the largest errors.
+- **Numbers from a model.** A Python model whose card declares an output of the kind `number` returns `numbers`
+  beside its objects, and `inferra model check` writes them.
+- **Labels with steps.** A label output may say that its classes are in order (`"ordered": true`). The window
+  across the pictures then says how many answers are right or one step off, and the quadratic weighted kappa.
+- Stored answers with several outputs get a button for each in the card, where only the first label had one.
+- A confidence that a Python model gives as a numpy number is kept; it was dropped without a word.
+- The contract's formats stay 2. An Inferra before 0.9 skips a number output with a warning.
+
 ## 0.8.0 (2026-12-13)
 
 - **Areas, a class for each pixel.** A project may hold areas such as tumour and stroma: an 8-bit grey picture

@@ -50,7 +50,32 @@ def _rank(row: Mapping) -> tuple:
     return group, -(row["score"] if row["score"] is not None else -1.0), row["name"]
 
 
-def table(pictures: Sequence[Mapping], classes: Sequence[str]) -> dict:
+def steps(pairs: Mapping[tuple[str, str], int], classes: Sequence[str]) -> dict | None:
+    """How far the answers of an ordered label are off, in steps of its classes.
+
+    pairs counts the pictures of each (reference class, answered class). Returns "one_off" and "further", the
+    pictures one step off and more than one, "within_one", the share that is right or one step off, and "kappa",
+    the agreement beyond chance with each error weighted by the square of its steps (quadratic weighted kappa),
+    None when both sides hold one and the same class and chance alone agrees. None without pictures, or when a
+    class is not among the ordered ones and so has no place in the order.
+    """
+    place = {name: n for n, name in enumerate(classes)}
+    total = sum(pairs.values())
+    if not total or any(name not in place for pair in pairs for name in pair):
+        return None
+    off = [(abs(place[reference] - place[answer]), count) for (reference, answer), count in pairs.items()]
+    rows, columns = Counter(), Counter()
+    for (reference, answer), count in pairs.items():
+        rows[reference] += count
+        columns[answer] += count
+    by_chance = sum(r * c * (place[i] - place[j]) ** 2 for i, r in rows.items() for j, c in columns.items()) / total
+    return {"one_off": sum(count for step, count in off if step == 1),
+            "further": sum(count for step, count in off if step > 1),
+            "within_one": sum(count for step, count in off if step <= 1) / total,
+            "kappa": 1 - sum(step * step * count for step, count in off) / by_chance if by_chance else None}
+
+
+def table(pictures: Sequence[Mapping], classes: Sequence[str], ordered: bool = False) -> dict:
     """One label across many pictures.
 
     pictures holds one {"media", "name", "reference", "answer", "score"} each, where reference and answer are a
@@ -58,7 +83,8 @@ def table(pictures: Sequence[Mapping], classes: Sequence[str]) -> dict:
     reference, an answer and both ("compared"); among the compared ones "correct", "accuracy", its Wilson
     "interval", "macro_f1" over the classes with a reference picture, "classes" (those that occur, declared ones
     first), "counts" (rows the reference class, columns the answered class) and "by_class"; and "rows", every
-    picture with "correct" (None without a verdict), the most confident mistakes first.
+    picture with "correct" (None without a verdict), the most confident mistakes first. ordered says that classes
+    are in an order of steps; "ordered" then holds how far the answers are off (steps), and is None otherwise.
     """
     compared = [p for p in pictures if p["reference"] is not None and p["answer"] is not None]
     pairs = Counter((p["reference"], p["answer"]) for p in compared)
@@ -77,4 +103,4 @@ def table(pictures: Sequence[Mapping], classes: Sequence[str]) -> dict:
             "interval": list(interval) if interval else None,
             "macro_f1": sum(scored) / len(scored) if scored else None, "classes": names,
             "counts": [[pairs.get((r, a), 0) for a in names] for r in names], "by_class": by_class,
-            "rows": sorted(rows, key=_rank)}
+            "ordered": steps(pairs, classes) if ordered else None, "rows": sorted(rows, key=_rank)}

@@ -117,3 +117,10 @@ test("a label called constructor or toString is a name like any other", () => {
   const live = labels.resultRows({ labels: { constructor: { cls: "a" } }, scores: { s1: { labels: {} } } }, { id: "s1" });
   assert.deepEqual([live[0].reference, live[0].correct], [null, null]);
 });
+
+test("a label whose classes are in order says how many answers are a step off", () => {
+  const ordered = { within_one: 0.8, one_off: 1, further: 2, kappa: 0.5123 };
+  assert.equal(labels.stepsText({ ordered }), "80% right or one step off (1 one step, 2 further), weighted kappa 0.512");
+  assert.equal(labels.stepsText({ ordered: { ...ordered, kappa: null } }), "80% right or one step off (1 one step, 2 further)");
+  assert.equal(labels.stepsText({ ordered: null }), "");
+});

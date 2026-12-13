@@ -121,7 +121,7 @@ def test_a_marks_file_keeps_its_shapes_and_counts_the_malformed_ones(tmp_path):
     document, dropped = read_marks_counted(path)
     assert document == {"note": "by hand", "distance": 8.0, "marks": [
         {"x": 5.0, "y": 5.0, "cls": "a", "box": [0, 0, 10, 10], "outline": SQUARE},
-        {"x": 50.0, "y": 50.0, "cls": "a"}], "labels": {}, "areas": {}}
+        {"x": 50.0, "y": 50.0, "cls": "a"}], "labels": {}, "areas": {}, "numbers": {}}
     assert dropped == 2 and read_marks(path) == document
     path.write_text("[1, 2]")
     assert read_marks_counted(path) == (None, 0)
@@ -132,7 +132,7 @@ def test_written_shapes_read_back_unchanged(tmp_path):
         {"x": 5.0, "y": 5.0, "cls": "a", "score": 0.5, "box": [0, 0, 10, 10], "outline": SQUARE},
         {"x": 1.5, "y": 2.0, "cls": "b"}]}
     write_marks(document, tmp_path / "a.marks.json")
-    assert read_marks(tmp_path / "a.marks.json") == {**document, "labels": {}, "areas": {}}
+    assert read_marks(tmp_path / "a.marks.json") == {**document, "labels": {}, "areas": {}, "numbers": {}}
 
 
 def test_importing_a_marks_file_warns_about_shapes_it_could_not_read(tmp_path):

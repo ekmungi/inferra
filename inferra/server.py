@@ -28,6 +28,7 @@ from inferra.area_results import area_routes, set_references, with_areas
 from inferra.detection import detect_frames, detect_region, frame_numbers
 from inferra.file_lock import LockTimeout
 from inferra.label_results import label_routes, picture_answers
+from inferra.number_results import number_routes
 from inferra.library import Library
 from inferra.plugins import ModelSpec
 from inferra.project_routes import choose, project_routes
@@ -124,6 +125,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
 
     app.include_router(project_routes(library, runs))
     app.include_router(label_routes(library))
+    app.include_router(number_routes(library))
     app.include_router(area_routes(library))
 
     @app.get("/api/media")

@@ -42,15 +42,18 @@ box or an outline. Format 2 lets the ground truth, a model's stored answers and 
 one kind apart, such as a diagnosis and a grade, and is at most 80 characters long. Inferra 0.6 shows the kind
 `label`, one class for the whole picture, whose `classes` are in the order a table shows them. Inferra 0.8 also
 shows the kind `areas`, a class for each pixel, whose `classes` are in the order of their class numbers: the first
-is number 1, and 0 is no class; an areas output lists at most 255 classes. Objects stay as they are and need no
-output.
+is number 1, and 0 is no class; an areas output lists at most 255 classes. Inferra 0.9 also shows the kind
+`number`, one value for the whole picture, such as an age or a count. It needs no `classes`, and may say its
+`unit`, text of at most 40 characters, and `low` and `high`, the ends of the values it can take, `low` below
+`high`. A label may say `"ordered": true` when its classes are steps in their order, as in a grade from 1 to 5;
+Inferra 0.9 then also says how many steps the answers are off. Objects stay as they are and need no output.
 
 **The lowest number that carries the content.** A writer writes format 1 when its content needs no more: an
 export with only objects has manifest and folder format 1, a model card without `outputs` is format 1, and the
 model check writes format 1 for such a card. A reader of format 1 therefore keeps reading everything that has
 no labels. A manifest that says format 1 and holds a part only format 2 has is refused.
 
-**A kind a reader does not know is skipped.** A later Inferra shows more kinds, such as areas or heat maps, and
+**A kind a reader does not know is skipped.** A later Inferra shows more kinds, such as heat maps, and
 they need no new number. A reader that finds an output of a kind it does not know leaves that output out, says
 which one in a warning, and reads the rest. For a hand-over folder the warning is in the project command's
 answer; for a model card it comes with each of the model's results on the page and in the model check's output. A list of outputs holds at most 16 entries with different names; a
@@ -161,7 +164,7 @@ One per picture, in Inferra's marks format:
 |---|---|---|
 | `picture` | string | the picture's file name, `<stem>.png`, without a folder. Inferra finds a picture's marks by this field, not by the file's name |
 | `note` | string, optional, at most 400 characters | a note about the marks |
-| `distance` | positive number | the pixels within which a found object pairs with a mark; the exporter writes 10 |
+| `distance` | positive number | the pixels within which a found object pairs with a mark; 10 suits most pictures, and a small picture whose objects lie close together needs less |
 | `marks` | list | one object per mark |
 | `marks[].x`, `marks[].y` | numbers | the mark's centre, as section 2 says |
 | `marks[].cls` | string, at most 80 characters | the class. Only the key `cls` names a class, and every mark has one |
@@ -169,6 +172,7 @@ One per picture, in Inferra's marks format:
 | `marks[].outline` | list of `[x, y]`, optional | at least 3 points |
 | `labels` | object, optional, folder format 2 | the picture's labels by output name, described below |
 | `areas` | object, optional, folder format 2 | the picture's areas files by output name, described below |
+| `numbers` | object, optional, folder format 2 | the picture's numbers by output name, described below |
 
 **Labels (folder format 2).** A marks file may hold labels for the whole picture beside its objects:
 
@@ -204,6 +208,20 @@ the model's answers folder, and Inferra then compares them with the ground truth
 name over the whole picture: for each class, by its name, the Dice score (twice the shared area over the area
 of both) and the overlap (the shared area over the area of either). The two maps are compared at the pixels of
 the finer one, up to 2,048 by 2,048 points over the compared part of the picture; beyond that, every n-th pixel.
+
+**Numbers (folder format 2).** A marks file may hold, for an output of the kind `number`, the picture's value:
+
+```json
+{"picture": "hand-07.png", "marks": [], "numbers": {"age": {"value": 41.5, "low": 38.0, "high": 45.0}}}
+```
+
+`value` is the number, finite and in the output's unit. `low` and `high` are optional and belong to a model's
+answer: the ends of the range its own method gives for the value. A plain number is read as its value, an entry
+without a finite value is left out, and ends that run backwards are left out. Inferra compares a model's number
+with the ground truth's number of the same output name: for one picture the difference, the model's value minus
+the reference, and across the pictures of a project the mean absolute error, the mean difference, and the mean
+difference plus and minus 1.96 standard deviations, which about 95% of the differences are expected to lie
+between. A picture without a reference number is counted apart.
 
 **Stored answers (folder format 2).** The exporter may hand over what a model's own run saved for each picture,
 so that Inferra shows and scores the model's answers without running it. A model's answers are marks files in
@@ -291,6 +309,7 @@ A model's entry may hold `answers`:
 |---|---|---|
 | `folder` | string | the model's answers folder: exactly `answers/<model id>`, so no two models share a folder and no other folder of the export is read as answers; anything else is refused |
 | `outputs` | list | the outputs the answers carry, as in `ground_truth.outputs` |
+| `run` | string, optional | the run that gave the answers, when it is another than the entry's `run_id`, such as a later evaluation of the same model; for people, and Inferra does not read it |
 | `files` | list | one entry per answers file: `file` (`answers/<model id>/<stem>.marks.json`) and `sha256` |
 | `classes` | list of strings, optional | the classes of the objects the answers files hold in `marks`, each at most 80 characters; left out or empty when they hold labels only |
 | `area_files` | list, optional | one entry per areas file of the model's answers: `file` (`answers/<model id>/<name>.png`) and `sha256` |
@@ -644,6 +663,11 @@ shown. Inferra keeps the part inside the region that was run, drops a map the ca
 no such array, with a warning, and reads a number above the output's classes as no class. It compares the map
 with each set's areas of the same output name inside the region.
 
+A model whose card declares an output of the kind `number` may return `"numbers"`: for each such output's name a
+number, or an object with `value` and optionally `low` and `high`, as section 2 gives them. The number describes
+the region the model was shown, so Inferra compares it with a set's number only when the run covered the whole
+picture. It drops a number that the card does not declare or that is not finite, with a warning.
+
 `objects` may be left out by a model that finds none. Each label has the shape section 2 gives for stored
 answers. Inferra keeps a label only when the card declares its output as a label and lists its class; any other
 label is dropped, and the run says so in a warning. The model sees the region that was run, so its label
@@ -722,7 +746,7 @@ inferra model check <model folder> --pictures <folder> --out <file> [--device au
   model gave for the whole picture by output name, with the shape section 2 gives for stored answers; `{}` when
   it gave none. When the model gave areas, the entry also holds `areas`: for each output's name `png`, the map
   of class numbers as an 8-bit grey PNG in base64, every pixel as the model gave it; `region`, the picture
-  pixels it covers as `[x, y, width, height]`; and `classes`. An output of a kind this Inferra does not show is
+  pixels it covers as `[x, y, width, height]`; and `classes`. When it gave numbers, the entry also holds `numbers`. An output of a kind this Inferra does not show is
   named in each picture's `warnings`. For any
   other model the output is format 1, exactly as before.
 - **The model is refused:** exit code 2, a one-line reason on the error stream, and no output file. The

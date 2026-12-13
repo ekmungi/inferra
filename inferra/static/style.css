@@ -348,6 +348,15 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .rw-body p { margin: 0; }
 .rw-headline { font: 600 28px/1.1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
 .rw-scroll { overflow: auto; max-height: 34vh; }
+.rw-parts { display: flex; flex-direction: column; gap: 10px; }
+.rw-figure { margin: 0; display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+.rw-figure figcaption { flex: 1 1 180px; }
+.rw-plot { width: min(340px, 100%); height: auto; font-size: 11px; font-variant-numeric: tabular-nums; }
+.rw-plot text { fill: var(--muted); }
+.rw-plot .grid { stroke: var(--line); stroke-width: 1; }
+.rw-plot .same { stroke: var(--line-strong); stroke-width: 2; }
+.rw-plot .point { fill: var(--text); stroke: var(--panel); stroke-width: 1.5; cursor: pointer; }
+.rw-plot .point:hover, .rw-plot .point.chosen { fill: var(--warn); }
 .rw-grid th, .rw-grid td { padding: 3px 8px; border: 1px solid var(--line); white-space: nowrap; }
 .rw-grid thead th:first-child { color: var(--muted); font-weight: normal; text-align: left; }
 .rw-grid td.hit { background: var(--raised); }

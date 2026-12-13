@@ -134,7 +134,8 @@ def _opened(path: Path):
 
 def _run_whole(source, detector, spec: ModelSpec, name: str) -> dict:
     """One picture's entry: the objects found on it run as one region that covers it, the run's warnings, and
-    for a model whose card declares outputs the labels it gave and, when it gave areas, each map as a PNG."""
+    for a model whose card declares outputs the labels it gave and, when it gave them, its numbers and each map of
+    its areas as a PNG."""
     from inferra.area_results import packed
     from inferra.detection import detect_region
 
@@ -147,7 +148,8 @@ def _run_whole(source, detector, spec: ModelSpec, name: str) -> dict:
         return entry
     # A model's areas are written whole, every pixel as the model gave it, for an exporter to compare
     areas = {output: packed(held, side=None) for output, held in found.get("areas", {}).items()}
-    return {**entry, "labels": found.get("labels", {}), **({"areas": areas} if areas else {})}
+    return {**entry, "labels": found.get("labels", {}), **({"areas": areas} if areas else {}),
+            **({"numbers": found["numbers"]} if "numbers" in found else {})}
 
 
 def _declares_outputs(spec: ModelSpec) -> bool:

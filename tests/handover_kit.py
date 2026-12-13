@@ -120,3 +120,32 @@ def make_label_handover(root: Path, truth: tuple[str, ...] = ("cat", "cat", "dog
                 "models": models, "exporter": {"inputs": "f" * 64}}
     (handover / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     return handover
+
+
+def make_kind_handover(root: Path, outputs: list[dict], truth: list[dict], answers: list[dict | None],
+                       model: str = "exp-001-run-001", name: str = "Pictures") -> Path:
+    """Build a format 2 hand-over folder whose pictures hold results of any kind.
+
+    outputs is what the reference and the model's stored answers both declare; truth[n] holds the keys that picture
+    n's reference marks file gets beside its empty list of marks, and answers[n] those of the model's stored answer,
+    None for a picture without one. Returns the hand-over folder.
+    """
+    nothing = tuple(None for _ in truth)
+    handover = make_label_handover(root, truth=nothing, answers={model: nothing}, name=name, export_id="kinds-k3x9q2")
+    files = []
+    (handover / "answers" / model).mkdir(parents=True, exist_ok=True)
+    for n, (reference, answer) in enumerate(zip(truth, answers), 1):
+        stem = f"pet-{n:02d}"
+        base = {"picture": f"{stem}.png", "marks": []}
+        (handover / "ground-truth" / f"{stem}.marks.json").write_text(json.dumps({**base, **reference}), encoding="utf-8")
+        if answer is not None:
+            (handover / "answers" / model / f"{stem}.marks.json").write_text(json.dumps({**base, **answer}), encoding="utf-8")
+            files.append({"file": f"answers/{model}/{stem}.marks.json", "sha256": "9" * 64})
+
+    def declare(manifest: dict) -> None:
+        """Let the reference and the model declare the outputs."""
+        manifest["ground_truth"]["outputs"] = outputs
+        manifest["models"][0]["answers"].update(outputs=outputs, files=files)
+
+    change_manifest(handover, declare)
+    return handover

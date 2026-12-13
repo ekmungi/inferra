@@ -97,6 +97,17 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   mean Dice: for a run inside the region that was run, for stored answers over the whole picture. The two maps
   are compared at the pixels of the finer one, up to 2,048 by 2,048 points; a larger part is sampled. A class
   that neither side has there gets no score, and a class that only one side has scores 0. A slide's areas are sent to the page at up to 2,048 pixels a side.
+- **A number for the whole picture**: a project may also hold one value for each picture, such as an age or a
+  count, with its unit. A pane's card shows the model's number, the range the model gave with it, and how far it
+  is from the reference. For stored answers, **All pictures of this project** opens the numbers across the
+  project: how far off the model is on average, whether it is too high or too low as a rule, between which
+  differences about 95% of the pictures are expected, a plot with one point per picture (the reference to the
+  right, the model's value upward, so a right answer lies on the diagonal), and the pictures with the largest
+  error first. A click on a point finds its picture. The 95% range assumes that the differences spread evenly
+  around their mean, which few pictures or one far-off picture can spoil; the plot shows whether they do.
+- **A label with steps**: when a label's classes are steps in an order, such as a grade from 1 to 5, the window
+  also says how many answers are right or one step off, and the quadratic weighted kappa, an agreement that
+  counts an answer two steps off four times as much as one step.
 - **Shapes**: each object, whether a model's find or a human annotation, is drawn as its outline when it
   has one and the outline is large enough on screen to read, else as its box under the same rule, else
   as a dot for a model's find or a ring as wide as the matching distance for a human annotation. The
@@ -460,9 +471,13 @@ first class and 0 no class. The array may have any size; it covers the picture t
 exported to ONNX gives areas with the `areas` setting of its `onnx` block, which takes at each pixel the class
 whose output channel is highest: `"areas": {"output": "tissue", "channels": [1, 2], "none_channel": 0}`.
 
+A model may give one number for the picture: the card declares `{"name": "age", "kind": "number", "unit": "years"}`,
+and `detect` adds `"numbers": {"age": 41.5}`, or `{"value": 41.5, "low": 38, "high": 45}` with the range the model
+gives for it.
+
 `outputs` is read only in a card that says `"format": 2`. A model that finds objects too adds `"objects": [...]`
 to what it returns. The model sees the region that was
-run, so the label describes that region; Inferra compares it with the picture's reference label only when the
+run, so a label or a number describes that region; Inferra compares it with the picture's reference only when the
 run covered the whole picture. The built-in ONNX runner does not read a classifier's label yet.
 
 `detector.py`:

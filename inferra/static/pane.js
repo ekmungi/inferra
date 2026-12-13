@@ -29,7 +29,7 @@ class Pane {
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
    * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, byOverlap, areaStrength, setId}, onFrame(frame), onMove(),
-   *   onResults(answers set id, output name)}
+   *   onResults(answers set id, {name, kind} of the output)}
    */
   constructor(index, host, hooks) {
     this.index = index;

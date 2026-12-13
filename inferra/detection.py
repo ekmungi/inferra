@@ -1,8 +1,8 @@
 """Run a model on a region of a picture, a slide or a video frame, and return what it found in image pixels.
 
-A model whose card declares outputs (inferra.outputs) may also give labels for what it was shown; a run that
-covers the whole picture is the only one whose label can be compared with the picture's reference label. It may
-also give areas, a map of class numbers for the picture it was shown, of which the run keeps the region's part.
+A model whose card declares outputs (inferra.outputs) may also give labels, areas and numbers for what it was shown
+(inferra.beside_objects); a run that covers the whole picture is the only one whose label or number can be compared
+with the picture's reference.
 """
 
 from __future__ import annotations
@@ -10,14 +10,12 @@ from __future__ import annotations
 import logging
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 import numpy as np
 
-from inferra.area_results import run_areas
-from inferra.labels import clean_labels
+from inferra.beside_objects import Shown, beside, split
 from inferra.outlines import clean_outline
-from inferra.outputs import LABEL
 from inferra.plugins import ModelSpec, accepts_cancel
 from inferra.tiling import Cancelled
 
@@ -113,37 +111,6 @@ def _unread_warning(count: int) -> str:
     return f"{count:,} outlines from the model could not be read, so their objects are kept without them."
 
 
-def _dropped_warning(count: int) -> str:
-    """What a run says when the model gave labels its card does not declare."""
-    if count == 1:
-        return "1 label from the model was dropped, because the model's card does not declare its output or its class."
-    return (f"{count:,} labels from the model were dropped, because the model's card does not declare their output "
-            "or their class.")
-
-
-def declared_labels(raw: object, spec: ModelSpec) -> tuple[dict, int]:
-    """The labels a model gave that its card declares, and how many were dropped: one that cannot be read, one
-    for an output the card does not declare as a label, and one whose class is not among the output's classes."""
-    labels, dropped = clean_labels(raw)
-    declared = {output.name: output.classes for output in spec.outputs if output.kind == LABEL}
-    kept = {name: label for name, label in labels.items() if name in declared and label["cls"] in declared[name]}
-    return kept, dropped + len(labels) - len(kept)
-
-
-def _found(answer: object) -> tuple[list, object, object]:
-    """A model's objects, its labels and its areas (None without any): detect returns the list of objects, or an
-    object {"objects": [...], "labels": {...}, "areas": {...}} when the model also gives labels or areas."""
-    if isinstance(answer, Mapping):
-        return list(answer.get("objects") or []), answer.get("labels"), answer.get("areas")
-    return answer, None, None
-
-
-def _areas_warning(count: int) -> str:
-    """What a run says when the model gave areas that could not be used."""
-    return (f"{count:,} of the model's areas {'was' if count == 1 else 'were'} dropped, because the model's card "
-            "declares no areas output of that name or the map is not a 2-D array of class numbers.")
-
-
 def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: float, h: float, frame: int = 0,
                   cancel: Callable[[], bool] | None = None, max_pixels: int = MAX_PIXELS, report: bool = True) -> dict:
     """Run a model on the rectangle (x, y, w, h), in full-resolution image pixels, of one frame.
@@ -151,9 +118,8 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
     Returns {"objects", "counts", "area_mm2", "seconds", "region", "frame", "warnings"}. Each object is
     {"x", "y", "cls", "score"} and maybe "box" and "outline", in image pixels. An outline the model gave that
     cannot be read is left out, its object kept, and a warning says so. area_mm2 is None when the image
-    has no known resolution. For a model whose card declares outputs the result also holds "labels", the
-    labels it gave by output name (inferra.labels), and "whole", whether the run covered the whole picture; and
-    when it gave areas, "areas", each output's map inside the region (inferra.areas.Areas, for the caller to pack).
+    has no known resolution. For a model whose card declares outputs the result also holds what it gave beside the
+    objects and "whole", whether the run covered the whole picture (inferra.beside_objects.beside).
     Raises ValueError when the rectangle misses the image, RegionTooLarge when it is too large, and Cancelled
     when a newer run cancels this one.
     """
@@ -174,7 +140,7 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
     answer = detector.detect(image, cancel=cancel) if accepts_cancel(detector) else detector.detect(image)
     if cancel is not None and cancel():
         raise Cancelled()
-    found, raw_labels, raw_areas = _found(answer)
+    found, given = split(answer)
     kept = [(o, bad) for o, bad in (_clean(item, left, top, sx, sy) for item in found) if x0 <= o["x"] < x1 and y0 <= o["y"] < y1]
     objects = [o for o, _ in kept]
     unread = sum(bad for _, bad in kept)
@@ -182,25 +148,14 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
     if unread:
         log.warning("model %s: %s", spec.id, warnings[-1])
     area = (x1 - x0) * source.mpp / 1000 * (y1 - y0) * source.mpp / 1000 if source.mpp else None
-    labelled = {}
-    if spec.outputs or raw_labels is not None:
-        labels, dropped = declared_labels(raw_labels, spec)
-        if dropped:
-            warnings.append(_dropped_warning(dropped))
-            log.warning("model %s: %s", spec.id, warnings[-1])
-        if spec.outputs:  # a model without outputs keeps the result it always had
-            whole = (x0, y0, x1, y1) == (0, 0, source.width, source.height)
-            labelled = {"labels": labels, "whole": whole}
-    if raw_areas is not None:
-        maps, unused = run_areas(raw_areas, spec, (left, top, left + width, top + height), (x0, y0, x1, y1))
-        if unused:
-            warnings.append(_areas_warning(unused))
-            log.warning("model %s: %s", spec.id, warnings[-1])
-        if maps:
-            labelled = {**labelled, "areas": maps}
+    region = (x0, y0, x1, y1)
+    shown = Shown((left, top, left + width, top + height), region, region == (0, 0, source.width, source.height))
+    also, dropped = beside(given, spec, shown)
+    for text in dropped:
+        log.warning("model %s: %s", spec.id, text)
     return {"objects": objects, "counts": count(objects, spec.classes), "area_mm2": area,
             "seconds": round(time.perf_counter() - started, 3), "region": [x0, y0, x1 - x0, y1 - y0], "frame": frame,
-            "warnings": warnings, **labelled}
+            "warnings": [*warnings, *dropped], **also}
 
 
 def frame_numbers(source, start: int, end: int, step: int) -> list[int]:
