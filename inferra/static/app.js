@@ -11,6 +11,7 @@ const state = {
   runSeq: 0, running: 0, group: null, cancelling: false, busyTimer: null, cancelSent: Promise.resolve(),
   cases: new Map(), // file id -> what the file showed when it was left
   projectSeq: 0, fileSeq: 0, // which click is the latest; an older click's answer is dropped
+  askedAnswers: null, // the set of stored answers a link asked for, until the project's first file has taken it
   lineUpFor: null, // the project whose starting layout the panes have taken; until then its first file takes it
 };
 
@@ -64,12 +65,13 @@ function standIn(pane, models) {
 /**
  * The line-up a file opens with: the project's layout.json, then the file's first human annotation set, then
  * the project's stored answers, then the runnable models. The human annotations a layout.json names are the
- * file's first set.
+ * file's first set. A link to one run's stored answers asks for exactly those beside the annotations.
  */
 function lineUp() {
   const models = projectModels();
   const first = fileSets()[0];
   const marks = first ? humanSets.choiceOf(first.id) : MARKS;
+  if (state.askedAnswers) return [...(first ? [marks] : []), pictureLabels.choiceOf(state.askedAnswers)];
   const named = (projectLayout().line_up || []).filter((id) => id === MARKS || models.some((m) => m.id === id))
     .map((id) => (id === MARKS ? marks : id));
   return unique([...named, ...(first ? [marks] : []), ...projectAnswers().map((a) => pictureLabels.choiceOf(a.id)),
@@ -91,13 +93,16 @@ function applyLayout() {
   panes.forEach((p, i) => { p.wanted = line[i] || line[line.length - 1] || null; });
   const fits = LAYOUTS.find((n) => n >= line.length) || LAYOUTS[LAYOUTS.length - 1]; // enough panes for every choice
   const fixed = projectLayout().panes;
+  // A link to one run wins over the project's layout and over the number of panes you chose before
+  if (state.askedAnswers) { setLayout(fits, false); return; }
   // A project's layout.json may name models that are not here; it never gets more panes than there are choices
   if (fixed) setLayout(Math.min(fixed, fits), false);
   else if (!state.layoutChosen) setLayout(fits, false);
 }
 
-/** Open a project: list its files and open the last one seen, or the first. Only the latest click counts. */
-async function openProject(id) {
+/** Open a project: list its files and open the last one seen, or the first. Only the latest click counts. answers is
+ * the set of stored answers a link asks for, which the project's first file then shows beside the annotations. */
+async function openProject(id, answers = null) {
   const seq = ++state.projectSeq;
   panel.showProjects(state.projects, id);
   let files;
@@ -109,6 +114,7 @@ async function openProject(id) {
   }
   if (seq !== state.projectSeq) return;
   state.project = id;
+  state.askedAnswers = answers;
   state.lineUpFor = null; // the project's first file sets up the panes
   showStatus(currentProject());
   state.files = files;
@@ -263,6 +269,7 @@ async function openFile(id) {
   state.frame = saved ? saved.frame : 0;
   if (state.lineUpFor !== state.project) {
     applyLayout();
+    state.askedAnswers = null;
     state.lineUpFor = state.project;
   }
   fillPaneChoices();

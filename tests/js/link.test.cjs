@@ -58,3 +58,35 @@ test("the tidied address drops only project and keeps the rest", () => {
   assert.equal(link.tidied("http://127.0.0.1:8800/?project="), "/");
   assert.equal(link.tidied("http://127.0.0.1:8800/static/?q=1"), "/static/?q=1");
 });
+
+// ---- The answers of one run: /?project=<id>&answers=<model id> ----
+
+const STORED = [{ id: "a1", model: "exp-001-run-001" }, { id: "a2", model: "exp-001-run-002" }];
+
+test("the asked run is read from the address in lowercase, and only together with a project", () => {
+  assert.equal(link.askedAnswers("?project=x&answers=exp-001-run-002"), "exp-001-run-002");
+  assert.equal(link.askedAnswers("?project=x&answers=Exp-001-Run-002"), "exp-001-run-002");
+  assert.equal(link.askedAnswers("?project=x&answers="), null);
+  assert.equal(link.askedAnswers("?project=x"), null);
+  assert.equal(link.askedAnswers("?answers=exp-001-run-002"), null);
+});
+
+test("the asked run gives its own set of stored answers, and an unknown one gives none", () => {
+  assert.equal(link.answersFor(STORED, "exp-001-run-002").id, "a2");
+  assert.equal(link.answersFor(STORED, "exp-001-run-003"), null);
+  assert.equal(link.answersFor(STORED, null), null);
+  assert.equal(link.answersFor(undefined, "exp-001-run-001"), null);
+});
+
+test("a run the project does not hold is named in the message, and no message comes otherwise", () => {
+  assert.equal(link.missingAnswers(STORED, "exp-001-run-001"), "");
+  assert.equal(link.missingAnswers(STORED, null), "");
+  const said = link.missingAnswers(STORED, "exp-009-run-001");
+  assert.ok(said.includes('"exp-009-run-001"') && said.includes("other"));
+  assert.ok(link.missingAnswers([], "r".repeat(500)).length < 400);
+});
+
+test("the tidied address drops the run with the project", () => {
+  assert.equal(link.tidied("http://127.0.0.1:8800/?project=abc&answers=exp-001-run-001"), "/");
+  assert.equal(link.tidied("http://127.0.0.1:8800/?a=1&project=abc&answers=x#y"), "/?a=1#y");
+});

@@ -12,7 +12,8 @@ The hand-over folder is read by Inferra's project command (section 4), and the m
 a picture are read whenever Inferra shows a picture. The model check (section 6), the plugin (section 7) and
 the `inferra open` command (section 8) come with Inferra 0.5. Labels for a whole picture, a model's stored
 answers and format 2 of every format below come with Inferra 0.6. Inferra 0.7 also shows and scores the objects
-of a model's stored answers, and Inferra 0.8 shows and scores areas, a class for each pixel.
+of a model's stored answers, and Inferra 0.8 shows and scores areas, a class for each pixel. From Inferra 0.9
+another program can open a project on the stored answers of one run (section 8).
 
 ## 1. How the formats are numbered
 
@@ -848,6 +849,14 @@ project's id, the `project` of the project command's answer, and `<port>` is Inf
 Inferra was started with another. The page reads the parameter, then removes it from the address bar. An id
 that Inferra does not list opens the page as usual, with a notice that says so.
 
+**The answers of one run.** `http://127.0.0.1:<port>/?project=<id>&answers=<model id>` opens the project on the
+stored answers of one model (section 4), from Inferra 0.9. `<model id>` is the `id` that the manifest gives the
+model, such as `exp-001-run-003`, and capitals do not matter. The page shows two panes: the open picture's first
+human annotation set, and those answers. This holds for the opening, whatever number of panes the reader chose
+before; the reader can change both panes afterwards. When the project holds no stored answers of that model, the
+page opens as usual, with a notice that names the model. `answers` without `project` is ignored, and so is
+`answers` in an Inferra before 0.9, which then shows the project's first runs.
+
 Two addresses tell a program about a running Inferra. `GET /api/version` answers
 `{"version": "<version>", "data": "<data folder>", "pid": <process id>}`; an Inferra before 0.5 answers with
 `version` only. `GET /api/projects?fresh=1` lists the projects after scanning the data folder again, because
@@ -857,7 +866,7 @@ Inferra otherwise reuses a scan for 5 seconds.
 new browser tab:
 
 ```
-inferra open <what> [--data <folder>] [--models <folder>] [--port <port>] [--link-only]
+inferra open <what> [--answers <model id>] [--data <folder>] [--models <folder>] [--port <port>] [--link-only]
 ```
 
 `<what>` is tried in this order:
@@ -873,7 +882,10 @@ inferra open <what> [--data <folder>] [--models <folder>] [--port <port>] [--lin
 `--data` names Inferra's data folder; without it, the command uses the running Inferra's data folder, or
 `~/.inferra/data` when none runs. `--models` names the models folder for an Inferra the command starts
 (`~/.inferra/models` without it). `--port` is `INFERRA_PORT` from the environment, or 8800, unless given.
-`--link-only` answers with the address and opens no tab.
+`--link-only` answers with the address and opens no tab. `--answers <model id>`, from Inferra 0.9, opens the
+project on the stored answers of that model. A project that does not hold them answers `no_answers`, before
+Inferra is started, and a running Inferra before 0.9 answers `old_inferra`, because its page would show other runs.
+An older command does not know the option and answers `failed` with the parser's reason.
 
 **What it does, step by step.**
 
@@ -891,7 +903,8 @@ inferra open <what> [--data <folder>] [--models <folder>] [--port <port>] [--lin
    keeps running after the command and its caller end. It waits up to 60 seconds for Inferra to answer.
    Closing that window stops Inferra; after an error the window stays open until a key is pressed, so the
    reason can be read. On other systems the command answers `not_running` with that command line.
-5. It asks the running Inferra for a fresh list until the project is listed, for up to 15 seconds, then
+5. It asks the running Inferra for a fresh list until the project is listed, with the stored answers of the
+   asked model when one is asked for, for up to 15 seconds, then
    opens the address in a new browser tab, unless `--link-only` was given.
 
 The command never stops a process. A second run with nothing changed writes nothing; the command writes
@@ -916,12 +929,14 @@ progress, and asks again.
 | `refused` | false | 2 | `folder` |
 | `needs_restart` | false | 2 | `data`, `running_data` |
 | `old_inferra` | false | 2 | `version`, `port` |
+| `no_answers` | false | 2 | `answers`, the ids of the models whose stored answers the project holds |
 | `port_busy`, `port_taken`, `busy` | false | 2 | `port` |
 | `not_running` | false | 2 | `command` |
 | `failed` | false | 1 | none |
 
 `started` says whether the command started Inferra. `update` is the project command's outcome, `created`,
-`updated` or `unchanged`, for a hand-over folder, and null otherwise. `link` is the address above.
+`updated` or `unchanged`, for a hand-over folder, and null otherwise. `link` is the address above. With
+`--answers`, an answer with `ok` true also has `answers`, the model id in lowercase.
 
 **An example.** A dashboard runs `inferra open D:\artifacts\exports\inferra`. Inferra is not running, so a
 window opens, and some seconds later the browser shows the project "Plaque study: plates". The answer is one

@@ -399,7 +399,7 @@ the session that says it writes Inferra hand-over folders. Section 7 of
 **From another program, or a terminal.**
 
 ```
-inferra open <what> [--data <folder>] [--models <folder>] [--port <port>] [--link-only]
+inferra open <what> [--answers <model id>] [--data <folder>] [--models <folder>] [--port <port>] [--link-only]
 ```
 
 `<what>` is a hand-over folder, a folder that holds hand-over folders (such as a research project's
@@ -415,6 +415,10 @@ It answers with one line of JSON, for example `{"ok": true, "outcome": "opened",
 "update": "created", ...}`, and exits with 0, with 2 for an answer you can act on (such as a choice between
 projects, an export that is not complete, or another program on the port), or with 1. Section 8 of
 [docs/export-contract.md](docs/export-contract.md) lists every answer.
+
+With `--answers <model id>`, such as `--answers exp-001-run-003`, the page opens on that run's stored answers beside
+the human annotations, and the address ends in `&answers=<model id>`. A project that does not hold them is refused,
+with the runs it does hold.
 
 The address works on its own too: `http://127.0.0.1:8800/?project=<id>` opens the page on that project. A
 running Inferra describes itself at `/api/version` with its `version`, its `data` folder and its process

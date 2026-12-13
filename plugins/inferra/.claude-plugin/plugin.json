@@ -1,6 +1,6 @@
 {
   "name": "inferra",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Open a project in Inferra, the local viewer for what image models find in pictures, and bring a research project's export into Inferra from Claude Code.",
   "author": {
     "name": "Anant Vemuri",
