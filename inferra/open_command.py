@@ -1,11 +1,11 @@
-"""`inferra open <what> [--data <folder>] [--models <folder>] [--port <port>] [--link-only]`: show one project in
-Inferra, starting Inferra when it is not running, and answer with one line of JSON (docs/export-contract.md,
+"""`inferra open <what> [--answers <model id>] [--data <folder>] [--models <folder>] [--port <port>] [--link-only]`:
+show one project in Inferra, or the stored answers of one run in it (inferra.open_answers), starting Inferra when it is not running, and answer with one line of JSON (docs/export-contract.md,
 section 8). It is how another program, such as a dashboard or the Claude Code plugin, opens a project.
 
 The steps: hold a lock named after the port, so two requests at once start one copy; ask the port who answers;
 find the project (inferra.open_find), bringing a hand-over folder's project up to date with the project command's
 own code; start Inferra in a window of its own when nothing answers; wait until the running copy lists the project;
-and open http://127.0.0.1:<port>/?project=<id> in a new browser tab. It never stops a process.
+and open http://127.0.0.1:<port>/?project=<id>, with &answers=<model id> for one run, in a new browser tab. It never stops a process.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from urllib.parse import quote
 from inferra.__main__ import DEFAULT_PORT, HOME
 from inferra.command_line import FAILURE, REFUSED, SUCCESS, Arguments, WrongArguments, print_json
 from inferra.file_lock import LockTimeout, held_file
+from inferra.open_answers import asked_id, held_by, stop_for_old, stop_for_unknown
 from inferra.open_find import Stopped, find, listed
 from inferra.project_list import folder_key
 
@@ -152,14 +153,23 @@ def wait_started(process: subprocess.Popen, port: int) -> Running | None:
     return None
 
 
-def wait_listed(port: int, project_id: str) -> bool:
-    """Whether the running copy lists the project, from a fresh scan, within LIST_SECONDS in all."""
+def _is_listed(project: object, project_id: str, answers: str | None) -> bool:
+    """Whether an entry of the project list is the project, with the stored answers of one run when they are asked."""
+    if not isinstance(project, dict) or project.get("id") != project_id:
+        return False
+    return answers is None or any(isinstance(held, dict) and held.get("model") == answers
+                                  for held in project.get("answers") or [])
+
+
+def wait_listed(port: int, project_id: str, answers: str | None = None) -> bool:
+    """Whether the running copy lists the project, with the stored answers of the asked run when one is given, from
+    a fresh scan, within LIST_SECONDS in all."""
     deadline = time.monotonic() + LIST_SECONDS
     while True:
         try:
             status, body = _get(port, "/api/projects?fresh=1", max(deadline - time.monotonic(), 0.01))
             projects = json.loads(body.decode("utf-8")) if status == 200 else []
-            if any(isinstance(p, dict) and p.get("id") == project_id for p in projects):
+            if any(_is_listed(p, project_id, answers) for p in projects):
                 return True
         except (OSError, http.client.HTTPException, ValueError, TypeError) as error:
             log.info("the project list did not answer: %s", error)
@@ -181,6 +191,8 @@ def _parser() -> Arguments:
     parser = Arguments(prog="inferra open", description="Show one project in Inferra, starting Inferra when needed.")
     parser.add_argument("what", help="a hand-over folder, a folder that holds hand-over folders, a project's folder, "
                                      "or a project's id or name")
+    parser.add_argument("--answers", type=asked_id, default=None, metavar="MODEL_ID",
+                        help="show the stored answers of this run beside the human annotations")
     parser.add_argument("--data", type=Path, default=None,
                         help="Inferra's folder of projects (default: the running Inferra's, or ~/.inferra/data)")
     parser.add_argument("--models", type=Path, default=HOME / "models", help="folder of model folders, for a start")
@@ -250,10 +262,12 @@ def _open(args, port: int, opener: Callable[[str], object]) -> dict:
     running = check_port(port)
     _stop_for(running, port)
     if running.state == "inferra":
+        stop_for_old(running.version, args.answers, port)
         data = _resolved(Path(running.data))
         if args.data is not None and folder_key(args.data) != folder_key(data):
             _, project = _in_other_folder(args.what, _resolved(args.data), data)
-            return _shown(port, project.id, project.name, data, False, None, [], args.link_only, opener)
+            stop_for_unknown(args.answers, held_by(project), project.name)
+            return _shown(port, project.id, project.name, data, False, None, [], args, opener)
     else:
         data = _resolved(args.data if args.data is not None else HOME / "data")
     kind, found = find(args.what, _projects(data), data)
@@ -271,28 +285,33 @@ def _open(args, port: int, opener: Callable[[str], object]) -> dict:
         if code != SUCCESS:
             raise Stopped("failed", f"the project command failed: {made.get('reason', '')}")
         project_id, name, update, warnings = made["project"], made["name"], made["outcome"], made["warnings"]
+        held = made.get("answers", [])
     else:
-        project_id, name = found.id, found.name
+        project_id, name, held = found.id, found.name, held_by(found)
+    stop_for_unknown(args.answers, held, name)
     started = running.state == "none"
     if started:
         up = wait_started(start(start_command(data, _resolved(args.models), port)), port)
         if up is None or folder_key(up.data) != folder_key(data):
             raise Stopped("failed", f"Inferra did not start on port {port} within {START_SECONDS:.0f} seconds; the "
                           "window it was started in says why.")
-    return _shown(port, project_id, name, data, started, update, warnings, args.link_only, opener)
+    return _shown(port, project_id, name, data, started, update, warnings, args, opener)
 
 
 def _shown(port: int, project_id: str, name: str, data: Path, started: bool, update: str | None, warnings: list,
-           link_only: bool, opener: Callable[[str], object]) -> dict:
-    """Wait until the running copy lists the project, open its link unless link_only, and return the answer."""
-    if not wait_listed(port, project_id):
-        raise Stopped("failed", f"the running Inferra does not list the project {name} ({project_id}) after "
-                      f"{LIST_SECONDS:.0f} seconds")
-    link = f"http://127.0.0.1:{port}/?project={quote(project_id, safe='')}"
-    if not link_only:
+           args, opener: Callable[[str], object]) -> dict:
+    """Wait until the running copy lists the project, with the run args.answers asks for; open its link unless
+    args.link_only; and return the answer, which names the run when one was asked for."""
+    if not wait_listed(port, project_id, args.answers):
+        what = f"the project {name} ({project_id})" + (f" with the answers of {args.answers}" if args.answers else "")
+        raise Stopped("failed", f"the running Inferra does not list {what} after {LIST_SECONDS:.0f} seconds")
+    run_part = f"&answers={quote(args.answers, safe='')}" if args.answers else ""
+    link = f"http://127.0.0.1:{port}/?project={quote(project_id, safe='')}{run_part}"
+    if not args.link_only:
         opener(link)
-    return {"ok": True, "outcome": "ready" if link_only else "opened", "project": project_id, "name": name,
-            "link": link, "started": started, "update": update, "data": str(data), "warnings": list(warnings)}
+    return {"ok": True, "outcome": "ready" if args.link_only else "opened", "project": project_id, "name": name,
+            "link": link, "started": started, "update": update, "data": str(data), "warnings": list(warnings),
+            **({"answers": args.answers} if args.answers else {})}
 
 
 def run(argv: list[str], opener: Callable[[str], object] = webbrowser.open_new_tab,
