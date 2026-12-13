@@ -190,3 +190,17 @@ def test_the_manifests_list_of_areas_files_is_checked(tmp_path, edit, said):
     change_manifest(handover, edit)
     with pytest.raises(Refusal, match=said):
         read_handed(handover)
+
+
+def test_a_damaged_areas_file_is_left_out_and_never_fails_a_request(served, tmp_path):
+    """Found by an independent review: a file damaged past its header made every request for the picture fail."""
+    client, project, picture = served
+    for file in (tmp_path / "exports" / "inferra").rglob("*.areas.png"):
+        data = file.read_bytes()
+        file.write_bytes(data[:36] + b"\x00" + data[37:])
+    info = client.get(f"/api/media/{picture}")
+    assert info.status_code == 200
+    sent = client.get(f"/api/media/{picture}/areas", params={"set": project["sets"][0]["id"], "output": "tissue"})
+    assert sent.status_code in (200, 404)  # the map is sent when Pillow reads over the damage, else there is none
+    found = client.post("/api/detect", json={"media": picture, "model": "halves", "x": 0, "y": 0, "w": 20, "h": 10})
+    assert found.status_code == 200 and "tissue" in found.json()["areas"]

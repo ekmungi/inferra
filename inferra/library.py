@@ -333,9 +333,10 @@ class Library:
         except ValueError as error:
             log.warning("%s", error)
             return None
-        classes = classes_of(index.entry.outputs, name, AREAS) or tuple(f"class {n}" for n in range(1, int(array.max()) + 1))
+        declared = classes_of(index.entry.outputs, name, AREAS)
+        classes = declared or tuple(f"class {n}" for n in range(1, int(array.max()) + 1))
         height, width = array.shape[:2]
-        return Areas(array, (0.0, 0.0, width * named["scale"], height * named["scale"]), classes)
+        return Areas(array, (0.0, 0.0, width * named["scale"], height * named["scale"]), classes, named=bool(declared))
 
     def marks(self, media_id: str, set_id: str | None = None) -> dict | None:
         """A picture's annotations, {"note", "distance", "marks", "labels", "areas"}, in the set with set_id, or

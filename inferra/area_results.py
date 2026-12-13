@@ -61,16 +61,20 @@ def run_areas(raw: object, spec, shown: Rectangle, region: Rectangle) -> tuple[d
 
 
 def _cell(found: Areas) -> float:
-    """How many picture pixels one pixel of a map covers, along its coarser direction."""
+    """How many picture pixels one pixel of a map covers, along its finer direction."""
     height, width = found.array.shape[:2]
-    return max((found.extent[2] - found.extent[0]) / width, (found.extent[3] - found.extent[1]) / height)
+    return min((found.extent[2] - found.extent[0]) / width, (found.extent[3] - found.extent[1]) / height)
 
 
 def compared(answer: Areas, reference: Areas, region: Rectangle) -> dict:
-    """A model's areas compared with a set's areas inside a region, on a grid as coarse as the coarser of the
-    two maps (inferra.areas.compare)."""
-    shape = grid_shape(region, max(_cell(answer), _cell(reference), 1e-9))
-    return compare(sample(reference, region, shape), reference.classes, sample(answer, region, shape), answer.classes)
+    """A model's areas compared with a set's areas inside a region, on a grid as fine as the finer of the two
+    maps, so that every pixel of it counts and the scores are of areas (inferra.areas.compare); a region of
+    more than the grid's points a side is sampled. A map whose classes nobody declared takes the other map's
+    names for its numbers, because its own "class 1" and so on would match nothing."""
+    shape = grid_shape(region, max(min(_cell(answer), _cell(reference)), 1e-9))
+    reference_classes = reference.classes if reference.named or not answer.named else answer.classes
+    answer_classes = answer.classes if answer.named or not reference.named else reference.classes
+    return compare(sample(reference, region, shape), reference_classes, sample(answer, region, shape), answer_classes)
 
 
 def area_scores(answers: Mapping[str, Areas], references: Mapping[str, Mapping[str, Areas]], region: Rectangle) -> dict:

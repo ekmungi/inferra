@@ -39,3 +39,29 @@ test("the strength kept in the browser is a number from 0 to 1, else the standar
   for (const kept of [null, "", "much", "1.5", "-0.1"]) assert.equal(areas.readStrength(kept), areas.STRENGTH);
   assert.equal(areas.STORE, "inferra.areas");
 });
+
+test("everyone who asks for a map while it loads is told when the loading ends", () => {
+  let made = 0, image = null;
+  const makeImage = () => { made += 1; image = {}; return image; };
+  const called = [];
+  assert.equal(areas.load("x://one", () => called.push("first"), makeImage), null);
+  assert.equal(areas.load("x://one", () => called.push("second"), makeImage), null);
+  assert.equal(made, 1); // the second pane starts no second loading
+  image.onerror();
+  assert.deepEqual(called, ["first", "second"]);
+  assert.equal(areas.load("x://one", () => called.push("late"), makeImage), "failed");
+  assert.equal(made, 1);
+});
+
+test("more maps are kept than four panes can show, so a map on screen is never loaded again without end", () => {
+  assert.ok(areas.KEPT >= 4 * 16);
+  let made = 0;
+  const images = [];
+  const makeImage = () => { made += 1; const image = {}; images.push(image); return image; };
+  const shown = Array.from({ length: 20 }, (_, n) => `x://map-${n}`);
+  for (let round = 0; round < 5; round++) { // every drawing asks for every shown map again
+    shown.forEach((address) => areas.load(address, () => {}, makeImage));
+    images.splice(0).forEach((image) => image.onerror());
+  }
+  assert.equal(made, 20);
+});

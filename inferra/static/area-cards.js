@@ -23,10 +23,14 @@ function runAreaSources(result, scores = {}) {
 /** One areas table: a box, the class and its share of the map; with a comparison, the reference's share, Dice and overlap. */
 function areasTable(source, names, colors, found, hidden, onToggle) {
   const scored = source.score ? Object.fromEntries(source.score.rows.map((r) => [r.name, r])) : null;
-  const rows = names.map((name, k) => {
+  // A class only the reference has is listed too: it counts in the mean Dice, at 0
+  const others = scored ? source.score.rows.map((r) => r.name).filter((name) => !names.includes(name)) : [];
+  const rows = [...names, ...others].map((name, k) => {
     const row = make("tr");
     const compared = scored ? scored[name] : null;
-    row.append(toggleCell(name, hidden, onToggle), labelCell(name, colors[name]));
+    const drawn = names.includes(name);
+    row.append(drawn ? toggleCell(name, hidden, onToggle) : make("td", "toggle"),
+      labelCell(name, drawn ? colors[name] : classColor(source.group, name, source.colors || null)));
     if (scored) row.append(make("td", "num", share(compared ? compared.reference : 0)), make("td", "num", share(compared ? compared.answer : 0)),
       make("td", "num", ratio(compared ? compared.dice : null)), make("td", "num", ratio(compared ? compared.iou : null)));
     else row.append(make("td", "num", share(found[k])));

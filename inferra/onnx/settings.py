@@ -203,20 +203,21 @@ def _areas(block: dict, card: dict) -> AreaDecoder | None:
         raise ValueError(f'{where} must be a JSON object such as {{"output": "tissue", "channels": [1, 2], "none_channel": 0}}')
     _known(entry, AREAS_SETTINGS, where)
     declared = card.get("outputs") if isinstance(card.get("outputs"), list) and card.get("format") == 2 else []
-    named = next((o for o in declared if isinstance(o, dict) and o.get("name") == entry.get("output") and o.get("kind") == "areas"), None)
-    if named is None:
+    wanted = entry.get("output")
+    named = next((o for o in declared if isinstance(o, dict) and o.get("name") == wanted and o.get("kind") == "areas"), None)
+    if not isinstance(wanted, str) or not wanted or named is None:
         raise ValueError(f'{where}.output must name an output of the kind "areas" that the card declares under "outputs", '
                          'in a card that says "format": 2')
     channels = entry.get("channels")
     whole = isinstance(channels, list) and all(type(c) is int and c >= 0 for c in channels)
     classes = named.get("classes") if isinstance(named.get("classes"), list) else []
-    if not whole or len(channels) != len(classes) or len(set(channels)) != len(channels):
+    if not whole or not classes or len(channels) != len(classes) or len(set(channels)) != len(channels):
         raise ValueError(f"{where}.channels must list one different output channel, counting from 0, for each of the "
-                         f"{len(classes)} classes of the output {entry.get('output')!r}, in their order")
+                         f"{len(classes)} classes of the output {wanted!r}, in their order; the output needs at least one class")
     none_channel = _whole(entry, "none_channel", None, 0, where)
     if none_channel in channels:
         raise ValueError(f"{where}.none_channel ({none_channel}) is also one of {where}.channels")
-    return AreaDecoder(output=entry["output"], channels=tuple(channels), none_channel=none_channel)
+    return AreaDecoder(output=wanted, channels=tuple(channels), none_channel=none_channel)
 
 
 def _patching(block: dict) -> tuple[int | None, int, int]:

@@ -100,3 +100,89 @@ def test_the_picture_sent_to_the_page_is_an_8_bit_grey_png_of_limited_size():
     assert sent.mode == "L" and sent.size == (1000, 1) and sent.info == {}
     small = Image.open(io.BytesIO(shown_png(np.array([[0, 3]], np.uint8))))
     assert np.array(small).tolist() == [[0, 3]]
+
+
+# ---- Found by an independent review ---------------------------------------------------------------------------
+
+
+def test_a_file_damaged_anywhere_is_refused_with_a_plain_reason_and_never_another_error(tmp_path):
+    whole = write_map(tmp_path / "whole.png", [[1, 2], [2, 1]]).read_bytes()
+    for at in range(8, len(whole)):  # past the signature: the header, the data and the end
+        damaged = tmp_path / f"damaged-{at}.png"
+        damaged.write_bytes(whole[:at] + bytes([whole[at] ^ 0xFF]) + whole[at + 1:])
+        try:
+            assert load_map(damaged).ndim == 2  # a flipped byte that Pillow reads over is no fault
+        except ValueError as error:
+            assert "areas file" in str(error)
+
+
+def _grey_png(path, depth: int, row: bytes, width: int):
+    """Write a one-row grey PNG of a given bit depth by hand, because Pillow writes grey pictures in 8 bits."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, 1, depth, 0, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"\x00" + row)) + chunk(b"IEND", b""))
+    return path
+
+
+def test_a_grey_picture_of_fewer_than_8_bits_is_refused_because_its_numbers_would_be_stretched(tmp_path):
+    assert load_map(_grey_png(tmp_path / "eight.png", 8, bytes([0, 1, 2]), 3)).tolist() == [[0, 1, 2]]
+    with pytest.raises(ValueError, match="8-bit grey"):
+        load_map(_grey_png(tmp_path / "two.png", 2, bytes([0b00011000]), 3))
+
+
+def test_a_map_of_too_many_pixels_in_all_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(areas, "PIXELS_MAX", 20)
+    write_map(tmp_path / "many.png", np.zeros((5, 5)))
+    with pytest.raises(ValueError, match="pixels in all"):
+        load_map(tmp_path / "many.png")
+
+
+def test_the_maps_kept_in_memory_are_bounded_by_their_size_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(areas, "KEPT_BYTES", 250)
+    for n in range(4):
+        load_map(write_map(tmp_path / f"m{n}.png", np.zeros((10, 10))))  # 100 bytes each
+    kept = [key for key in areas._maps if str(tmp_path) in key[0]]
+    assert len(kept) <= 2
+
+
+def test_maps_of_different_scales_are_compared_by_area_not_at_one_point_of_each_coarse_cell():
+    from inferra.area_results import compared
+
+    lines = np.zeros((8, 8), dtype=np.uint8)
+    lines[:, [0, 4]] = 1  # one-pixel lines every 4 pixels: a quarter of the picture
+    reference = Areas(lines, (0.0, 0.0, 8.0, 8.0), ("a",))
+    answer = Areas(np.ones((2, 2), dtype=np.uint8), (0.0, 0.0, 8.0, 8.0), ("a",))  # everything, 4 times coarser
+    (row,) = compared(answer, reference, (0.0, 0.0, 8.0, 8.0))["rows"]
+    assert (row["reference"], row["answer"]) == (0.25, 1.0) and row["dice"] == pytest.approx(0.4)
+    moved = Areas(np.roll(lines, 1, axis=1), (0.0, 0.0, 8.0, 8.0), ("a",))  # the same lines one pixel on: the same score
+    assert compared(answer, moved, (0.0, 0.0, 8.0, 8.0))["rows"][0]["dice"] == pytest.approx(0.4)
+
+
+def test_a_map_whose_classes_nobody_declared_takes_the_other_maps_names_for_its_numbers():
+    from inferra.area_results import compared
+
+    same = np.array([[1, 2]], dtype=np.uint8)
+    unnamed = Areas(same, (0.0, 0.0, 2.0, 1.0), ("class 1", "class 2"), named=False)
+    named = Areas(same, (0.0, 0.0, 2.0, 1.0), ("tumour", "stroma"))
+    for answer, reference in ((named, unnamed), (unnamed, named)):
+        rows = compared(answer, reference, (0.0, 0.0, 2.0, 1.0))["rows"]
+        assert [(row["name"], row["dice"]) for row in rows] == [("tumour", 1.0), ("stroma", 1.0)]
+
+
+def test_255_classes_are_compared_in_one_pass():
+    import time
+
+    rng = np.random.default_rng(0)
+    one, other = (rng.integers(0, 256, (1024, 1024), dtype=np.uint8) for _ in range(2))
+    names = tuple(f"c{n}" for n in range(255))
+    started = time.perf_counter()
+    found = compare(one, names, other, names)
+    assert len(found["rows"]) == 255 and time.perf_counter() - started < 1.0
+    first = found["rows"][0]
+    shared = int(np.count_nonzero((one == 1) & (other == 1)))
+    assert first["dice"] == pytest.approx(2 * shared / (np.count_nonzero(one == 1) + np.count_nonzero(other == 1)))

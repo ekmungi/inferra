@@ -5,8 +5,12 @@
 const pictureAreas = (() => {
   const STORE = "inferra.areas"; // the strength of the areas over the picture, kept in this browser
   const STRENGTH = 0.45; // a first visit shows the picture through the areas
-  const KEPT = 12; // loaded maps kept while the page is open; the least recently used goes beyond this
-  const loaded = new Map(); // address -> {width, height, values} once loaded, "loading" or "failed"
+  // Loaded maps kept while the page is open: as many as four panes can show at once, 16 outputs each, so a map
+  // on screen is never dropped and loaded again without end. The least recently loaded goes beyond this.
+  const KEPT = 64;
+  const PAINTED = 16; // coloured canvases kept; one dropped while shown is only painted again at the next drawing
+  const loaded = new Map(); // address -> {width, height, values} once loaded, or "failed"
+  const waiting = new Map(); // address -> the callbacks of everyone waiting for a map that is loading
   const painted = new Map(); // address and colours -> the coloured canvas of a loaded map
 
   /** "#rrggbb" as [red, green, blue]; white for anything else. */
@@ -55,20 +59,27 @@ const pictureAreas = (() => {
     return Number.isFinite(kept) && kept >= 0 && kept <= 1 ? kept : STRENGTH;
   }
 
-  /** Keep at most KEPT entries of a Map, the most recently set last. */
-  function trim(map) {
-    while (map.size > KEPT) map.delete(map.keys().next().value);
+  /** Keep at most kept entries of a Map, the most recently set last. */
+  function trim(map, kept) {
+    while (map.size > kept) map.delete(map.keys().next().value);
   }
 
   /**
    * A map by its address: {width, height, values} once it is loaded, null while it loads, "failed" when it
-   * cannot be loaded. The first call starts the loading, and onReady is called when it ends either way.
+   * cannot be loaded. The first call starts the loading; onReady is called when it ends either way, for every
+   * caller that asked while it was loading, such as two panes that show the same set.
    */
-  function load(address, onReady) {
+  function load(address, onReady, makeImage = () => new Image()) {
     const held = loaded.get(address);
-    if (held) return held === "loading" ? null : held;
-    loaded.set(address, "loading");
-    const image = new Image();
+    if (held) return held;
+    if (waiting.has(address)) { waiting.get(address).push(onReady); return null; }
+    waiting.set(address, [onReady]);
+    const done = () => {
+      const callbacks = waiting.get(address) || [];
+      waiting.delete(address);
+      callbacks.forEach((callback) => callback());
+    };
+    const image = makeImage();
     image.onload = () => {
       const canvas = document.createElement("canvas");
       canvas.width = image.naturalWidth;
@@ -76,12 +87,11 @@ const pictureAreas = (() => {
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(image, 0, 0);
       const values = numbers(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
-      loaded.delete(address);
       loaded.set(address, { width: canvas.width, height: canvas.height, values });
-      trim(loaded);
-      onReady();
+      trim(loaded, KEPT);
+      done();
     };
-    image.onerror = () => { loaded.set(address, "failed"); onReady(); };
+    image.onerror = () => { loaded.set(address, "failed"); trim(loaded, KEPT); done(); };
     image.src = address;
     return null;
   }
@@ -95,11 +105,11 @@ const pictureAreas = (() => {
     canvas.height = map.height;
     canvas.getContext("2d").putImageData(new ImageData(paint(map.values, colors, shown), map.width, map.height), 0, 0);
     painted.set(key, canvas);
-    trim(painted);
+    trim(painted, PAINTED);
     return canvas;
   }
 
-  return { STORE, STRENGTH, rgb, numbers, paint, shares, classNames, readStrength, load, canvasOf };
+  return { STORE, STRENGTH, KEPT, rgb, numbers, paint, shares, classNames, readStrength, load, canvasOf };
 })();
 
 if (typeof module !== "undefined") module.exports = pictureAreas; // for the tests, which run in Node

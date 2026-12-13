@@ -74,3 +74,13 @@ def test_a_channel_the_network_does_not_have_fails_the_run_with_the_reason(tmp_p
     made = folder(tmp_path, card({"output": "tissue", "channels": [1, 7]}))
     with pytest.raises(ValueError, match="names channel 7, but the network's output has 3 channels"):
         load_detector(read_spec("net", made), "cpu").detect(np.zeros((4, 6, 3), np.uint8))
+
+
+def test_an_areas_setting_without_an_output_name_or_for_an_output_without_classes_says_what_is_wrong(tmp_path):
+    """Found by an independent review: both gave a message that named nothing a person could act on."""
+    nameless = {**card({"channels": [1, 2]}), "outputs": [{"kind": "areas", "classes": ["a", "b"]}]}
+    with pytest.raises(ValueError, match="onnx.areas.output must name an output"):
+        read_settings(nameless, tmp_path, ("spot",))
+    empty = {**card({"output": "tissue", "channels": []}), "outputs": [{"name": "tissue", "kind": "areas", "classes": []}]}
+    with pytest.raises(ValueError, match="the output needs at least one class"):
+        read_settings(empty, tmp_path, ("spot",))

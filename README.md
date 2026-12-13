@@ -94,8 +94,9 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   has a box in the pane's card to hide it. The card lists each class's share of the picture. Where a model's
   areas and the chosen set's areas carry the same name, it lists for each class the **Dice** score (twice the
   shared area over the area of both) and the **Overlap** (the shared area over the area of either), with the
-  mean Dice: for a run inside the region that was run, for stored answers over the whole picture. A class that
-  neither side has there gets no score. A slide's areas are sent to the page at up to 2,048 pixels a side.
+  mean Dice: for a run inside the region that was run, for stored answers over the whole picture. The two maps
+  are compared at the pixels of the finer one, up to 2,048 by 2,048 points; a larger part is sampled. A class
+  that neither side has there gets no score, and a class that only one side has scores 0. A slide's areas are sent to the page at up to 2,048 pixels a side.
 - **Shapes**: each object, whether a model's find or a human annotation, is drawn as its outline when it
   has one and the outline is large enough on screen to read, else as its box under the same rule, else
   as a dot for a model's find or a ring as wide as the matching distance for a human annotation. The

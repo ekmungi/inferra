@@ -196,11 +196,14 @@ picture's map of class numbers:
 read. The file is an 8-bit grey PNG whose pixel values are class numbers: 1 is the first class of the output, 0
 is no class, and a number above the output's classes is no class either. `scale` says how many picture pixels
 one pixel of the map covers, 1 when left out, so that a large picture's map stays small; the map then covers
-its width times the scale by its height times the scale picture pixels from the picture's top-left corner. A
-map of more than 16,384 pixels a side is not read. A model's stored answers may name areas in the same way, in
+its width times the scale by its height times the scale picture pixels from the picture's top-left corner, which
+may reach past the picture when the map's last row or column covers a part of a cell. A map of more than 16,384
+pixels a side, or of more than 100 million pixels in all, is not read, and neither is a grey PNG of fewer than 8
+bits or one that is damaged; the picture is then shown without those areas. A model's stored answers may name areas in the same way, in
 the model's answers folder, and Inferra then compares them with the ground truth's areas of the same output
 name over the whole picture: for each class, by its name, the Dice score (twice the shared area over the area
-of both) and the overlap (the shared area over the area of either).
+of both) and the overlap (the shared area over the area of either). The two maps are compared at the pixels of
+the finer one, up to 2,048 by 2,048 points over the compared part of the picture; beyond that, every n-th pixel.
 
 **Stored answers (folder format 2).** The exporter may hand over what a model's own run saved for each picture,
 so that Inferra shows and scores the model's answers without running it. A model's answers are marks files in
