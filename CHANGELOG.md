@@ -1,4 +1,20 @@
 # Changelog
+## 0.8.0 (2026-12-13)
+
+- **Areas, a class for each pixel.** A project may hold areas such as tumour and stroma: an 8-bit grey picture
+  of class numbers beside a picture's annotations, at the picture's size or coarser, named in the marks file
+  under `areas`. A pane draws them over the picture in the classes' colours; the Areas slider under Display sets
+  how strongly, and each class has a box to hide it. The card lists each class's share of the picture.
+- **Dice and overlap for areas.** A model's areas are compared with the chosen set's areas of the same name,
+  class by class by name: the Dice score, the overlap (intersection over union) and the mean Dice. A run is
+  compared inside its region, stored answers over the whole picture.
+- **Areas from a model.** A Python model whose card declares an output of the kind `areas` returns a map of
+  class numbers beside its objects. The built-in ONNX runner reads areas with the new `areas` setting, the class
+  whose output channel is highest at each pixel. `inferra model check` writes a model's areas whole.
+- **In the export contract**, areas are an output kind of format 2, with the `areas` key of a marks file and the
+  lists `area_files` in the manifest; the formats stay 2. An Inferra before 0.8 skips an areas output with a
+  warning, as the contract says of a kind it does not know.
+
 ## 0.7.0 (2026-12-13)
 
 - **Pairing by how much the shapes overlap.** Until now a find paired with a human annotation only by the

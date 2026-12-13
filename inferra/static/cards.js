@@ -11,6 +11,7 @@ const areaText = (mm2) => `${mm2.toFixed(mm2 < 0.1 ? 3 : 2)} mm²`;
  * marks, labels}. A picture with a label and no objects shows the label as the card's headline.
  */
 function marksCard(pane, set) {
+  const areaParts = showAreas(pane, setAreaSources(pane.file, set, "marked"));
   const marks = set.marks.filter((m) => inside(m, pane.region));
   const counts = {};
   marks.forEach((m) => { counts[m.cls] = (counts[m.cls] || 0) + 1; });
@@ -22,12 +23,18 @@ function marksCard(pane, set) {
   const labelRows = pictureLabels.rows(set.labels, null);
   if (labelRows.length && !set.marks.length) {
     fillCard(pane, labelRows[0].cls, labelRows[0].name, "label for the whole picture",
-      [...referenceBlocks(labelRows), make("p", "note small", set.note)]);
+      [...referenceBlocks(labelRows), ...areaParts, make("p", "note small", set.note)]);
+    return;
+  }
+  const areaNames = Object.keys(set.areas || {});
+  if (areaNames.length && !set.marks.length) {
+    fillCard(pane, areaNames.length === 1 ? areaNames[0] : number(areaNames.length), areaNames.length === 1 ? "areas" : "sets of areas",
+      "a class for each pixel, on the whole picture", [...areaParts, make("p", "note small", set.note)]);
     return;
   }
   fillCard(pane, number(marks.length), marks.length === 1 ? "human annotation" : "human annotations",
     pane.region ? "in the region" : "on the whole picture",
-    [...referenceBlocks(labelRows), countTable(counts, names, colors, null, pane.hidden, toggle), make("p", "note small", set.note)]);
+    [...referenceBlocks(labelRows), ...areaParts, countTable(counts, names, colors, null, pane.hidden, toggle), make("p", "note small", set.note)]);
 }
 
 /**
@@ -45,13 +52,24 @@ function resultCard(pane, result, scored, set, more = []) {
   const toggle = (name, shown) => pane.toggleClass(name, shown);
   const labelRows = pictureLabels.resultRows(result, set);
   const setLabel = set ? set.label : null, whole = result.whole !== false;
+  const setScores = (set && result.scores && result.scores[set.id] && result.scores[set.id].areas) || {};
+  const areaParts = showAreas(pane, result.areaSources ? result.areaSources(setScores) : runAreaSources(result, setScores));
+  if (areaParts.length && !names.length && !labelRows.length) {
+    pane.layer.clear();
+    const areaNames = result.areaNames || Object.keys(result.areas || {});
+    fillCard(pane, areaNames.length === 1 ? areaNames[0] : number(areaNames.length), areaNames.length === 1 ? "areas" : "sets of areas",
+      result.stored ? "on the whole picture" : pane.where(),
+      [...areaParts, make("p", "muted small", result.stored ? STORED_NOTE : `Run in ${result.seconds.toFixed(2)} s.`),
+        make("p", "muted small", (!result.stored && model.description) || ""), ...modelNotes(model), ...more]);
+    return;
+  }
   if (labelRows.length && !names.length) {
     pane.layer.clear();
-    labelCard(pane, labelRows, setLabel, whole, [make("p", "muted small", `Run ${pane.where()} in ${result.seconds.toFixed(2)} s.`),
+    labelCard(pane, labelRows, setLabel, whole, [...areaParts, make("p", "muted small", `Run ${pane.where()} in ${result.seconds.toFixed(2)} s.`),
       make("p", "muted small", model.description || ""), ...modelNotes(model)]);
     return;
   }
-  const labelParts = labelBlocks(labelRows, setLabel, whole);
+  const labelParts = [...labelBlocks(labelRows, setLabel, whole), ...areaParts];
   if (!scored) {
     const visible = new Set(names.filter((n) => !pane.hidden.has(n)));
     pane.layer.show(result.objects, colors, visible);

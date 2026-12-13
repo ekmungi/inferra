@@ -119,13 +119,14 @@ _PICTURE = {"name": (True, *_FILLED), "file": (True, *_FILLED), "case_file": (Tr
             "size": (True, *_WHOLE), "case_sha256": (False, *_TEXT), "sha256": (False, *_TEXT),
             "dataset": (False, *_TEXT), "width": (False, *_WHOLE), "height": (False, *_WHOLE)}
 _GROUND_TRUTH = {"folder": (True, *_FILLED), "classes": (True, *_TEXTS), "files": (True, *_LIST),
-                 "format": (False, lambda v: v == "marks", 'the label "marks"')}
+                 "format": (False, lambda v: v == "marks", 'the label "marks"'), "area_files": (False, *_LIST)}
 _MARKS_FILE = {"file": (True, *_FILLED), "sha256": (False, *_TEXT)}
 _MODEL = {"id": (True, *_TEXT), "folder": (True, lambda v: v is None or _filled(v), "text that is not empty, or null"),
           "packaged": (True, lambda v: type(v) is bool, "true or false"),
           "seen": (False, *_TEXT), "run_id": (False, lambda v: v is None or isinstance(v, str), "text or null"),
           "revision": (False, *_TEXT), "answers": (False, *_OBJECT)}
-_ANSWERS = {"folder": (True, *_FILLED), "outputs": (True, *_LIST), "files": (True, *_LIST), "classes": (False, *_TEXTS)}
+_ANSWERS = {"folder": (True, *_FILLED), "outputs": (True, *_LIST), "files": (True, *_LIST), "classes": (False, *_TEXTS),
+            "area_files": (False, *_LIST)}
 _LICENCE = {"dataset": (False, *_TEXT), "licence": (False, *_TEXT), "source": (False, *_TEXT)}
 
 
@@ -338,6 +339,27 @@ def _answers(folder: Path, entries: list[dict]) -> tuple[tuple[Answers, ...], tu
     return tuple(found), tuple(skipped)
 
 
+def _area_files(folder: Path, manifest: dict, marks_folder: Path, answers: tuple[Answers, ...]) -> None:
+    """The areas files the manifest lists: each lies in the folder of the marks files that name it, the ground
+    truth's or a model's answers folder, and is there. Raises Refusal otherwise."""
+    listed = [(marks_folder, manifest["ground_truth"].get("area_files", []), "the ground truth")]
+    by_model = {entry["id"]: entry["answers"].get("area_files", []) for entry in manifest["models"] if "answers" in entry}
+    listed += [(found.folder, by_model[found.model], f'the answers of model "{found.model}"') for found in answers]
+    missing = []
+    for where, entries, what in listed:
+        for n, entry in enumerate(entries, 1):
+            _check_fields(entry, _MARKS_FILE, f"areas file {n} of {what}")
+            path = _inside(folder, entry["file"], "the areas file")
+            if path.parent != where:
+                raise Refusal(f'the areas file "{entry["file"]}" of {what} is not beside the marks files that name it')
+            if not path.is_file():
+                missing.append(entry["file"])
+    if missing:
+        more = f" and {len(missing) - NAMED_MAX} more" if len(missing) > NAMED_MAX else ""
+        count = "1 areas file is" if len(missing) == 1 else f"{len(missing)} areas files are"
+        raise Refusal(f"{count} missing: {', '.join(missing[:NAMED_MAX])}{more}; {SYNCING}")
+
+
 def read_handed(folder: Path) -> Handed:
     """The hand-over folder at folder, read and checked in the contract's order. Raises Refusal at the first fault."""
     folder = Path(folder).resolve()
@@ -353,6 +375,7 @@ def read_handed(folder: Path) -> Handed:
     answers, passed = _answers(folder, manifest["models"])
     models = _models(folder, manifest["models"])
     _missing(manifest, pictures, marks, answers)
+    _area_files(folder, manifest, marks_folder, answers)
     return Handed(folder=folder, export_id=manifest["export_id"], revision=manifest["revision"].lower(), name=manifest["name"],
                   pictures=pictures, marks_folder=marks_folder, marks_files=marks, classes=tuple(truth["classes"]),
                   models=models, outputs=outputs, answers=answers, skipped=skipped + passed)

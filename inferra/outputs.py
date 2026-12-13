@@ -1,8 +1,9 @@
 """Named outputs: what a set of annotations or a model gives beside objects, each with a name and a kind.
 
 An output is {"name", "kind", "classes"}. The name tells two outputs of one kind apart, such as a diagnosis and a
-grade. The only kind this Inferra shows is "label", one class for the whole picture, whose classes are in the
-order a table shows them. A manifest or a model card may declare an output of a kind a later Inferra shows; it is
+grade. This Inferra shows two kinds: "label", one class for the whole picture, whose classes are in the order a
+table shows them, and "areas", a class for each pixel (inferra.areas), whose classes are in the order of their
+class numbers, the first being number 1. A manifest or a model card may declare an output of a kind a later Inferra shows; it is
 skipped and named, never refused, so a new kind needs no new format number.
 """
 
@@ -11,7 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 LABEL = "label"  # one class for the whole picture
-KINDS = (LABEL,)  # the kinds this Inferra shows
+AREAS = "areas"  # a class for each pixel
+KINDS = (LABEL, AREAS)  # the kinds this Inferra shows
+AREA_CLASSES_MAX = 255  # classes of one areas output: a pixel of an areas file holds a number from 0 to 255
 NAME_MAX = 80  # characters of an output's name and of a class, as a marks file allows for a class
 OUTPUTS_MAX = 16  # outputs one set or one model may declare
 CLASSES_MAX = 500  # classes of one label, the limit of every list in a project file
@@ -72,7 +75,11 @@ def read_outputs(raw: object, where: str) -> tuple[tuple[Output, ...], tuple[str
         if kind not in KINDS:
             skipped.append(f'"{name}" of the kind {kind[:40]}')
             continue
-        known.append(Output(name, kind, _classes(entry.get("classes"), f'{where}: the output "{name}"')))
+        classes = _classes(entry.get("classes"), f'{where}: the output "{name}"')
+        if kind == AREAS and len(classes) > AREA_CLASSES_MAX:
+            raise ValueError(f'{where}: the output "{name}" lists {len(classes)} classes; areas hold at most '
+                             f"{AREA_CLASSES_MAX}, the numbers one pixel of an areas file can take")
+        known.append(Output(name, kind, classes))
     return tuple(known), tuple(skipped)
 
 
@@ -91,6 +98,6 @@ def lenient_outputs(raw: object) -> tuple[Output, ...]:
     return tuple(found)
 
 
-def classes_of(outputs: tuple[Output, ...], name: str) -> tuple[str, ...]:
-    """The declared classes of the label called name, () when it is not declared."""
-    return next((output.classes for output in outputs if output.name == name and output.kind == LABEL), ())
+def classes_of(outputs: tuple[Output, ...], name: str, kind: str = LABEL) -> tuple[str, ...]:
+    """The declared classes of the output of a kind called name, () when it is not declared."""
+    return next((output.classes for output in outputs if output.name == name and output.kind == kind), ())

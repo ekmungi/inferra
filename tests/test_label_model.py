@@ -57,7 +57,7 @@ def test_a_card_declares_its_outputs_and_a_card_without_them_has_none(tmp_path):
 
 def test_an_output_of_a_later_kind_is_passed_over_and_a_malformed_list_makes_the_model_unusable(tmp_path):
     later = read_spec("later", model(tmp_path / "later", outputs=[*CARD["outputs"],
-                                                                {"name": "tumour", "kind": "areas", "classes": ["t"]}]))
+                                                                {"name": "tumour", "kind": "hologram", "classes": ["t"]}]))
     assert [output.name for output in later.outputs] == ["animal"]
     with pytest.raises(ValueError, match="outputs must be a list"):
         read_spec("bad", model(tmp_path / "bad", outputs="animal"))
@@ -164,9 +164,9 @@ def test_a_card_written_before_outputs_existed_keeps_its_own_outputs_key(tmp_pat
 
 
 def test_an_output_of_a_later_kind_is_said_with_the_models_results_and_in_its_check(tmp_path):
-    card = {**CARD, "outputs": [{"name": "tumour", "kind": "areas", "classes": ["t"]}], "options": {"mode": "list"}}
+    card = {**CARD, "outputs": [{"name": "tumour", "kind": "hologram", "classes": ["t"]}], "options": {"mode": "list"}}
     spec = read_spec("later", write_model(tmp_path / "later", card, CODE))
-    note = 'The model\'s card declares the output "tumour" of the kind areas, which this Inferra does not show.'
+    note = 'The model\'s card declares the output "tumour" of the kind hologram, which this Inferra does not show.'
     assert spec.outputs == () and spec.public()["notes"] == [note]
     pictures = tmp_path / "pictures"
     pictures.mkdir()

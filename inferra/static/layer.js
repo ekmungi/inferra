@@ -79,6 +79,8 @@ class MarkLayer {
     this.visible = new Set();
     this.ringRadius = 8;
     this.strengths = { dim: false, onlyMistakes: false };
+    this.areas = []; // the areas drawn under the marks: [{canvas, rect: [x, y, width, height] in image pixels}]
+    this.areaStrength = 0.45;
     this.drawn = null; // where the view was at the last drawing (viewKey)
     // While the view moves the viewer reports each frame twice, as an animation and as an update: draw it once
     ["animation", "update-viewport"].forEach((e) => viewer.addHandler(e, () => this.drawIfMoved()));
@@ -117,6 +119,12 @@ class MarkLayer {
   }
 
   clear() { this.show([], {}, new Set()); }
+
+  /** The areas to draw under the marks at the next drawing, and how strongly, from 0 to 1. It draws nothing itself. */
+  setAreas(areas, strength) {
+    this.areas = areas;
+    this.areaStrength = strength;
+  }
 
   /**
    * One batch per class, shape and strength for the items on screen, each a few paths of up to PATH_POINTS
@@ -159,7 +167,7 @@ class MarkLayer {
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, width, height);
     const item = itemOf(this.viewer);
-    if ((!this.objects.length && !this.marks.length) || !item) return;
+    if ((!this.objects.length && !this.marks.length && !this.areas.length) || !item) return;
 
     // One affine transform from image pixels to screen pixels (the viewer never rotates here)
     const origin = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0));
@@ -168,6 +176,15 @@ class MarkLayer {
     const view = { ox: origin.x, oy: origin.y, scale, width, height };
     const radius = Math.max(2.5, Math.min(7, 3 * Math.sqrt(scale)));
     const ring = Math.max(radius + 3, this.ringRadius * scale);
+
+    // Areas lie under everything else: each map is stretched over the picture pixels it covers, its pixels kept
+    // sharp, so a class never blurs into its neighbour
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = this.areaStrength;
+    for (const { canvas: map, rect } of this.areas) {
+      ctx.drawImage(map, origin.x + rect[0] * scale, origin.y + rect[1] * scale, rect[2] * scale, rect[3] * scale);
+    }
+    ctx.globalAlpha = 1;
 
     // People's marks first, as outlines, boxes or rings, so the models' marks sit on top
     for (const batch of this.batches(this.marks, view, ring)) {

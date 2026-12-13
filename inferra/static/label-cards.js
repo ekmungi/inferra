@@ -53,7 +53,8 @@ function labelCard(pane, rows, setLabel, whole, more) {
  * null when the model's run saved none for it; set: the human set the answer is compared with, or null.
  */
 function answersCard(pane, stored, set) {
-  if (stored && (stored.marks.length || stored.classes.length)) { storedObjectsCard(pane, stored, set); return; }
+  const areas = stored ? Object.keys(stored.areas || {}) : [];
+  if (stored && (stored.marks.length || stored.classes.length || areas.length)) { storedObjectsCard(pane, stored, set); return; }
   pane.layer.clear();
   const rows = stored ? pictureLabels.rows(stored.labels, set ? set.labels : null) : [];
   if (!rows.length) {
@@ -76,8 +77,8 @@ function allPicturesButton(pane, answersId, output) {
 }
 
 /**
- * The card of stored answers that hold objects: drawn and compared with the set as a model's run is, for the
- * whole picture, by distance or by the overlap of the shapes as the display options say.
+ * The card of stored answers that hold objects or areas: drawn and compared with the set as a model's run is,
+ * for the whole picture; objects by distance or by the overlap of the shapes as the display options say.
  */
 function storedObjectsCard(pane, stored, set) {
   const counts = {};
@@ -85,6 +86,7 @@ function storedObjectsCard(pane, stored, set) {
   // The headline counts every stored object, also of a class the manifest does not list
   const classes = unique([...stored.classes, ...Object.keys(counts)]);
   const result = { objects: stored.marks, counts, scores: stored.scores || {}, labels: stored.labels, whole: true, area_mm2: null, stored: true,
+    areaNames: Object.keys(stored.areas || {}), areaSources: (scores) => setAreaSources(pane.file, stored, "found", scores),
     modelInfo: { classes, target_classes: classes, colors: {}, count_label: "", description: STORED_NOTE } };
   const labelled = Object.keys(stored.labels);
   resultCard(pane, result, humanSets.scoreFor(result, set, pane.hooks.options().byOverlap), set,

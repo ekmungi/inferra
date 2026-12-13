@@ -28,7 +28,7 @@ class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, byOverlap, setId}, onFrame(frame), onMove(),
+   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, byOverlap, areaStrength, setId}, onFrame(frame), onMove(),
    *   onResults(answers set id, output name)}
    */
   constructor(index, host, hooks) {
@@ -253,6 +253,7 @@ class Pane {
 
   /** Draw the marks and fill the card for what the pane holds. */
   render() {
+    this.layer.setAreas([], this.hooks.options().areaStrength); // a card that shows areas sets them again
     if (!this.file) { this.layer.clear(); this.card.hidden = true; return; }
     const model = this.model;
     const stored = pictureLabels.answersOf(this.shown, this.stored);

@@ -14,6 +14,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from inferra.annotation_sets import SetIndex, read_document
+from inferra.area_results import area_scores, set_references
+from inferra.areas import described_areas
 from inferra.label_scores import table
 from inferra.outputs import LABEL, classes_of
 from inferra.scoring import scored
@@ -42,12 +44,22 @@ def _object_scores(index: SetIndex, document: Mapping, sets: Sequence[Mapping]) 
     return scored(result, sets, index.entry.classes)["scores"]
 
 
-def picture_answers(library, media_id: str, sets: Sequence[Mapping] = ()) -> list[dict]:
+def _area_scores(library, media_id: str, index: SetIndex, names, sets: Sequence[Mapping], size: tuple[int, int]) -> dict:
+    """A model's stored areas of one picture compared with each human set's areas of the same names, over the
+    whole picture: {set id: {output name: comparison}}."""
+    maps = {name: library.areas_of(media_id, index.id, name) for name in names}
+    answers = {name: found for name, found in maps.items() if found is not None}
+    return area_scores(answers, set_references(library, media_id, sets), (0.0, 0.0, float(size[0]), float(size[1])))
+
+
+def picture_answers(library, media_id: str, sets: Sequence[Mapping] = (), size: tuple[int, int] = (0, 0)) -> list[dict]:
     """The stored answers of one picture: for each answers set of its project that holds the picture, the set's
     id, its model, its label, its outputs, its object classes, and the picture's labels and stored objects
-    ("marks"). A set that holds objects also gives "scores": the objects compared with each of the picture's
-    human sets, which sets holds as inferra.library.Library.annotations gives them. A file that cannot be read is
-    left out."""
+    ("marks") and areas ("areas", as inferra.areas.described_areas gives them). A set that holds objects or
+    areas also gives "scores": the objects compared with each of the picture's human sets, which sets holds as
+    inferra.library.Library.annotations gives them, and under "areas" in each set's scores the stored areas
+    compared with that set's areas over the whole picture, whose (width, height) is size. A file that cannot be
+    read is left out."""
     item = library.info(media_id)
     if item.kind == "video":
         return []
@@ -57,9 +69,12 @@ def picture_answers(library, media_id: str, sets: Sequence[Mapping] = ()) -> lis
         document = read_document(path) if path is not None else None
         if document is None:
             continue
-        answer = {**answers_json(index), "labels": document["labels"], "marks": document["marks"]}
-        if index.entry.classes or document["marks"]:
-            answer["scores"] = _object_scores(index, document, sets)
+        areas = described_areas(path, document)
+        answer = {**answers_json(index), "labels": document["labels"], "marks": document["marks"], "areas": areas}
+        if index.entry.classes or document["marks"] or areas:
+            scores = _object_scores(index, document, sets)
+            compared = _area_scores(library, media_id, index, areas, sets, size) if areas else {}
+            answer["scores"] = {set_id: {**found_, "areas": compared.get(set_id, {})} for set_id, found_ in scores.items()}
         found.append(answer)
     return found
 

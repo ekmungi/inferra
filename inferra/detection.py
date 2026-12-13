@@ -1,7 +1,8 @@
 """Run a model on a region of a picture, a slide or a video frame, and return what it found in image pixels.
 
 A model whose card declares outputs (inferra.outputs) may also give labels for what it was shown; a run that
-covers the whole picture is the only one whose label can be compared with the picture's reference label.
+covers the whole picture is the only one whose label can be compared with the picture's reference label. It may
+also give areas, a map of class numbers for the picture it was shown, of which the run keeps the region's part.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from collections.abc import Callable, Mapping
 
 import numpy as np
 
+from inferra.area_results import run_areas
 from inferra.labels import clean_labels
 from inferra.outlines import clean_outline
 from inferra.outputs import LABEL
@@ -128,12 +130,18 @@ def declared_labels(raw: object, spec: ModelSpec) -> tuple[dict, int]:
     return kept, dropped + len(labels) - len(kept)
 
 
-def _found(answer: object) -> tuple[list, object]:
-    """A model's objects and its labels (None without any): detect returns the list of objects, or an object
-    {"objects": [...], "labels": {...}} when the model also gives labels."""
+def _found(answer: object) -> tuple[list, object, object]:
+    """A model's objects, its labels and its areas (None without any): detect returns the list of objects, or an
+    object {"objects": [...], "labels": {...}, "areas": {...}} when the model also gives labels or areas."""
     if isinstance(answer, Mapping):
-        return list(answer.get("objects") or []), answer.get("labels")
-    return answer, None
+        return list(answer.get("objects") or []), answer.get("labels"), answer.get("areas")
+    return answer, None, None
+
+
+def _areas_warning(count: int) -> str:
+    """What a run says when the model gave areas that could not be used."""
+    return (f"{count:,} of the model's areas {'was' if count == 1 else 'were'} dropped, because the model's card "
+            "declares no areas output of that name or the map is not a 2-D array of class numbers.")
 
 
 def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: float, h: float, frame: int = 0,
@@ -144,7 +152,8 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
     {"x", "y", "cls", "score"} and maybe "box" and "outline", in image pixels. An outline the model gave that
     cannot be read is left out, its object kept, and a warning says so. area_mm2 is None when the image
     has no known resolution. For a model whose card declares outputs the result also holds "labels", the
-    labels it gave by output name (inferra.labels), and "whole", whether the run covered the whole picture.
+    labels it gave by output name (inferra.labels), and "whole", whether the run covered the whole picture; and
+    when it gave areas, "areas", each output's map inside the region (inferra.areas.Areas, for the caller to pack).
     Raises ValueError when the rectangle misses the image, RegionTooLarge when it is too large, and Cancelled
     when a newer run cancels this one.
     """
@@ -165,7 +174,7 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
     answer = detector.detect(image, cancel=cancel) if accepts_cancel(detector) else detector.detect(image)
     if cancel is not None and cancel():
         raise Cancelled()
-    found, raw_labels = _found(answer)
+    found, raw_labels, raw_areas = _found(answer)
     kept = [(o, bad) for o, bad in (_clean(item, left, top, sx, sy) for item in found) if x0 <= o["x"] < x1 and y0 <= o["y"] < y1]
     objects = [o for o, _ in kept]
     unread = sum(bad for _, bad in kept)
@@ -182,6 +191,13 @@ def detect_region(source, detector, spec: ModelSpec, x: float, y: float, w: floa
         if spec.outputs:  # a model without outputs keeps the result it always had
             whole = (x0, y0, x1, y1) == (0, 0, source.width, source.height)
             labelled = {"labels": labels, "whole": whole}
+    if raw_areas is not None:
+        maps, unused = run_areas(raw_areas, spec, (left, top, left + width, top + height), (x0, y0, x1, y1))
+        if unused:
+            warnings.append(_areas_warning(unused))
+            log.warning("model %s: %s", spec.id, warnings[-1])
+        if maps:
+            labelled = {**labelled, "areas": maps}
     return {"objects": objects, "counts": count(objects, spec.classes), "area_mm2": area,
             "seconds": round(time.perf_counter() - started, 3), "region": [x0, y0, x1 - x0, y1 - y0], "frame": frame,
             "warnings": warnings, **labelled}
@@ -218,7 +234,8 @@ def detect_frames(source, detector, spec: ModelSpec, frames: list[int], x: float
         if frame >= source.frames:
             break  # the video turned out shorter than its stated frame count
         try:
-            results.append(detect_region(source, detector, spec, x, y, w, h, frame=frame, cancel=stop, max_pixels=max_pixels, report=False))
+            found = detect_region(source, detector, spec, x, y, w, h, frame=frame, cancel=stop, max_pixels=max_pixels, report=False)
+            results.append({key: value for key, value in found.items() if key != "areas"})  # a range of frames keeps no maps
         except ValueError:
             if frame >= source.frames:  # this frame was past the real end, and the count is now corrected
                 break

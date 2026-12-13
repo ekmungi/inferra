@@ -74,10 +74,10 @@ def test_a_higher_format_is_refused_with_both_numbers(tmp_path):
 def test_an_output_of_an_unknown_kind_is_skipped_and_named(tmp_path):
     handover = make_label_handover(tmp_path)
     change_manifest(handover, lambda m: m["ground_truth"]["outputs"].append(
-        {"name": "tumour", "kind": "areas", "classes": ["tumour"]}))
+        {"name": "tumour", "kind": "hologram", "classes": ["tumour"]}))
     handed = read_handed(handover)
     assert handed.outputs == (ANIMAL,)
-    assert handed.skipped == ('the ground truth holds the output "tumour" of the kind areas, which this Inferra does '
+    assert handed.skipped == ('the ground truth holds the output "tumour" of the kind hologram, which this Inferra does '
                               "not show",)
 
 
@@ -134,10 +134,10 @@ def test_a_project_of_a_format_1_folder_is_still_written_as_format_3(tmp_path):
 def test_an_unknown_kind_gives_a_warning_and_the_project_is_still_made(tmp_path):
     handover = make_label_handover(tmp_path)
     change_manifest(handover, lambda m: m["ground_truth"]["outputs"].append(
-        {"name": "tumour", "kind": "areas", "classes": ["tumour"]}))
+        {"name": "tumour", "kind": "hologram", "classes": ["tumour"]}))
     code, answer = command(handover, tmp_path / "data")
     assert code == 0 and answer["warnings"] == [
-        'the ground truth holds the output "tumour" of the kind areas, which this Inferra does not show']
+        'the ground truth holds the output "tumour" of the kind hologram, which this Inferra does not show']
 
 
 def test_an_update_replaces_the_answers_sets_it_wrote_and_keeps_a_persons_set(tmp_path):

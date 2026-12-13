@@ -87,6 +87,15 @@ To stop Inferra, press Ctrl+C in the window where it runs.
 - **Stored objects**: stored answers may also hold the objects a model's run found. A pane that shows them
   draws them and compares them with the human annotations as it does for a model it runs, always on the whole
   picture.
+- **Areas**: a project may also hold areas, a class for each pixel, such as tumour and stroma on a tissue
+  picture. They come as a small grey picture of class numbers beside the annotations, at the picture's size or
+  coarser. A pane that shows the human annotations, a model's stored answers or a model's run draws the areas
+  over the picture in the classes' colours; the **Areas** slider under Display sets how strongly, and each class
+  has a box in the pane's card to hide it. The card lists each class's share of the picture. Where a model's
+  areas and the chosen set's areas carry the same name, it lists for each class the **Dice** score (twice the
+  shared area over the area of both) and the **Overlap** (the shared area over the area of either), with the
+  mean Dice: for a run inside the region that was run, for stored answers over the whole picture. A class that
+  neither side has there gets no score. A slide's areas are sent to the page at up to 2,048 pixels a side.
 - **Shapes**: each object, whether a model's find or a human annotation, is drawn as its outline when it
   has one and the outline is large enough on screen to read, else as its box under the same rule, else
   as a dot for a model's find or a ring as wide as the matching distance for a human annotation. The
@@ -444,10 +453,16 @@ def detect(self, image):
                                      "scores": {"benign": 0.91, "malignant": 0.09}}}}
 ```
 
+A model may give areas in the same way: the card declares `{"name": "tissue", "kind": "areas", "classes":
+["tumour", "stroma"]}`, and `detect` adds `"areas": {"tissue": <a 2-D array of class numbers>}`, where 1 is the
+first class and 0 no class. The array may have any size; it covers the picture the model was shown. A network
+exported to ONNX gives areas with the `areas` setting of its `onnx` block, which takes at each pixel the class
+whose output channel is highest: `"areas": {"output": "tissue", "channels": [1, 2], "none_channel": 0}`.
+
 `outputs` is read only in a card that says `"format": 2`. A model that finds objects too adds `"objects": [...]`
 to what it returns. The model sees the region that was
 run, so the label describes that region; Inferra compares it with the picture's reference label only when the
-run covered the whole picture. The built-in ONNX runner does not read a classifier yet.
+run covered the whole picture. The built-in ONNX runner does not read a classifier's label yet.
 
 `detector.py`:
 

@@ -21,6 +21,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from inferra.areas import clean_areas
 from inferra.json_files import positive_number, read_json
 from inferra.label_scores import verdict
 from inferra.labels import clean_labels
@@ -36,8 +37,9 @@ ALL = "all"  # the row that ignores class
 
 
 def read_marks_counted(path: Path) -> tuple[dict | None, int]:
-    """A marks file as {"note", "distance", "marks", "labels"}, and how many boxes and outlines in it could not be
-    read. A label that cannot be read is left out and logged, and is not part of that count.
+    """A marks file as {"note", "distance", "marks", "labels", "areas"}, and how many boxes and outlines in it
+    could not be read. A label or an areas entry that cannot be read is left out and logged, and is not part of
+    that count. areas names the picture's areas files by output name (inferra.areas).
 
     (None, 0) when the file cannot be read. An entry without a finite centre is dropped; an entry whose box or
     outline is malformed keeps its centre and class without it (inferra.objects.clean_object). At most MAX_MARKS
@@ -59,9 +61,12 @@ def read_marks_counted(path: Path) -> tuple[dict | None, int]:
             unread += dropped
     distance = positive_number(raw.get("distance")) or DEFAULT_DISTANCE
     labels, unread_labels = clean_labels(raw.get("labels"))
-    if unread_labels:
-        log.warning("%s: %d of its labels could not be read and are left out", path, unread_labels)
-    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks, "labels": labels}, unread
+    areas, unread_areas = clean_areas(raw.get("areas"))
+    if unread_labels or unread_areas:
+        log.warning("%s: %d of its labels and %d of its areas could not be read and are left out", path, unread_labels,
+                    unread_areas)
+    return {"note": str(raw.get("note", ""))[:400], "distance": distance, "marks": marks, "labels": labels,
+            "areas": areas}, unread
 
 
 def read_marks(path: Path) -> dict | None:

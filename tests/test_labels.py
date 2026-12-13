@@ -17,10 +17,10 @@ from inferra.scoring import read_marks, read_marks_counted
 
 def test_read_outputs_keeps_the_labels_and_names_what_it_skips():
     raw = [{"name": "digit", "kind": "label", "classes": ["0", "1"]},
-           {"name": "tumour", "kind": "areas", "classes": ["tumour"]}]
+           {"name": "tumour", "kind": "hologram", "classes": ["tumour"]}]
     known, skipped = read_outputs(raw, "the manifest's ground_truth")
     assert known == (Output("digit", LABEL, ("0", "1")),)
-    assert skipped == ('"tumour" of the kind areas',)
+    assert skipped == ('"tumour" of the kind hologram',)
 
 
 @pytest.mark.parametrize("raw, said", [
@@ -42,7 +42,7 @@ def test_read_outputs_refuses_a_malformed_list_with_the_reason(raw, said):
 
 def test_lenient_outputs_drop_what_cannot_be_read():
     raw = [{"name": "digit", "kind": "label", "classes": ["0", "1"]}, {"name": "", "kind": "label"}, "x",
-           {"name": "later", "kind": "areas", "classes": []}]
+           {"name": "later", "kind": "hologram", "classes": []}]
     assert lenient_outputs(raw) == (Output("digit", LABEL, ("0", "1")),)
     assert lenient_outputs(None) == ()
 

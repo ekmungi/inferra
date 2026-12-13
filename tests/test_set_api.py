@@ -54,7 +54,7 @@ def test_a_picture_with_two_sets_returns_both_with_their_shapes(two_sets):
     assert [s["label"] for s in info["sets"]] == ["Human annotations", "Recount"]
     assert [s["shape"] for s in info["sets"]] == ["points", "outlines"]
     first, second = info["sets"]
-    assert set(first) == {"id", "label", "shape", "note", "distance", "marks", "labels", "outputs"}
+    assert set(first) == {"id", "label", "shape", "note", "distance", "marks", "labels", "outputs", "areas"}
     assert first["labels"] == {} and first["outputs"] == [] and first["id"] != second["id"]
     assert len(first["marks"]) == 160 and len(second["marks"]) == 80
     assert second["marks"][0]["outline"] == two_sets["second"][0]["outline"]

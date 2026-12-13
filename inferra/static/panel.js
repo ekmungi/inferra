@@ -17,6 +17,12 @@ class Panel {
     this.mistakes = $("only-mistakes");
     this.dim = $("dim-correct");
     this.overlap = $("by-overlap");
+    this.areas = $("areas-strength");
+    this.areas.value = String(Math.round(100 * pictureAreas.readStrength(localStorage.getItem(pictureAreas.STORE))));
+    this.areas.addEventListener("input", () => {
+      localStorage.setItem(pictureAreas.STORE, String(this.areas.value / 100));
+      hooks.onOptions();
+    });
     // The boxes start as they were left at the last visit, and each change is kept for the next
     const kept = display.read(localStorage.getItem(display.STORE));
     [[this.marks, kept.marks], [this.mistakes, kept.onlyMistakes], [this.dim, kept.dim], [this.overlap, kept.byOverlap]].forEach(([box, checked]) => {
@@ -71,12 +77,12 @@ class Panel {
 
   /**
    * The display options: whether the models' panes show the marks, whether only mistakes, whether the correct
-   * matches are dimmed, whether finds pair with annotations by the overlap of their shapes, and the set the
-   * models' panes use.
+   * matches are dimmed, whether finds pair with annotations by the overlap of their shapes, how strongly areas
+   * are drawn over the picture (0 to 1), and the set the models' panes use.
    */
   options() {
     return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, dim: this.dim.checked,
-      byOverlap: this.overlap.checked, setId: this.setId };
+      byOverlap: this.overlap.checked, areaStrength: this.areas.value / 100, setId: this.setId };
   }
 
   /**

@@ -364,3 +364,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .rw-picture img { width: 48px; height: 48px; object-fit: contain; background: var(--pane); border-radius: 4px; flex: none; }
 .rw-picture-text { display: flex; flex-direction: column; min-width: 0; }
 .rw-picture-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Areas: the strength slider under Display */
+.areas-row { display: flex; align-items: center; gap: 8px; }
+.areas-row input { flex: 1; min-width: 0; accent-color: var(--accent); }
