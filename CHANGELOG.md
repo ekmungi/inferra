@@ -1,5 +1,5 @@
 # Changelog
-## 0.12.0 (unreleased)
+## 0.12.0 (2026-12-14)
 
 - **Landmarks.** A project may hold landmarks, the places of points that each have a name: an output of the kind
   `landmarks`, which names its points in order, and `landmarks` in the marks files. A pane draws the reference's
@@ -12,7 +12,7 @@
 - The list of human annotations names the outputs a set holds beside labels, such as a number or landmarks.
 - The contract's formats stay 2. An Inferra before 0.12 skips a landmarks output with a warning.
 
-## 0.11.0 (unreleased)
+## 0.11.0 (2026-12-14)
 
 - **Heat maps.** A project may hold heat maps, a strength for each pixel, such as how much a model looked at each
   place: an output of the kind `heat`, and an 8-bit grey picture beside the marks file that names it under `heat`.
@@ -23,7 +23,7 @@
   its objects, and `inferra model check` writes each map whole.
 - The contract's formats stay 2. An Inferra before 0.11 skips a heat output with a warning.
 
-## 0.10.0 (unreleased)
+## 0.10.0 (2026-12-14)
 
 - **A number for the whole picture.** A project may hold one value for each picture, such as an age or a count,
   with its unit: an output of the kind `number`, and the `numbers` key of a marks file. The card shows the
