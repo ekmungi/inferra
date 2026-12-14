@@ -10,23 +10,18 @@ each class it reports. A value that is plain text is read as its class.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 
-from inferra.outputs import NAME_MAX, OUTPUTS_MAX
+from inferra.json_files import real_number
+from inferra.outputs import NAME_MAX, clean_named
 
 SCORES_MAX = 64  # class confidences kept for one label, the highest first
 
 
 def _confidence(value: object) -> float | None:
     """A confidence from 0 to 1, or None; text, true and false are not confidences."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    return number if math.isfinite(number) and 0.0 <= number <= 1.0 else None
+    number = real_number(value)
+    return number if number is not None and 0.0 <= number <= 1.0 else None
 
 
 def _scores(raw: object) -> dict[str, float]:
@@ -52,19 +47,7 @@ def clean_label(raw: object) -> dict | None:
 def clean_labels(raw: object) -> tuple[dict[str, dict], int]:
     """The labels read from a file or a model, by output name, and how many entries could not be read.
 
-    None gives no labels and no fault; anything else that is not an object counts as one unread entry. At most
-    OUTPUTS_MAX labels are read, and each one beyond them counts as unread; a name is cut to NAME_MAX characters.
-    A score that is no confidence is left out without counting, as an object's score is. The input is not changed.
+    A score that is no confidence is left out without counting, as an object's score is (inferra.outputs.clean_named
+    says what counts).
     """
-    if raw is None:
-        return {}, 0
-    if not isinstance(raw, Mapping):
-        return {}, 1
-    labels, unread = {}, max(0, len(raw) - OUTPUTS_MAX)
-    for name, value in list(raw.items())[:OUTPUTS_MAX]:
-        label = clean_label(value) if isinstance(name, str) and name else None
-        if label is None:
-            unread += 1
-        else:
-            labels[name[:NAME_MAX]] = label
-    return labels, unread
+    return clean_named(raw, clean_label)

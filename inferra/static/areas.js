@@ -96,20 +96,24 @@ const pictureAreas = (() => {
     return null;
   }
 
-  /** A loaded map as a canvas in its classes' colours, made once for each choice of colours and shown classes. */
-  function canvasOf(address, map, colors, shown) {
-    const key = `${address}\n${colors.join(",")}\n${shown.join(",")}`;
+  /** A loaded map as a canvas of the colours that color() gives, made once for each key. */
+  function paintedOnce(key, map, color) {
     if (painted.has(key)) return painted.get(key);
     const canvas = document.createElement("canvas");
     canvas.width = map.width;
     canvas.height = map.height;
-    canvas.getContext("2d").putImageData(new ImageData(paint(map.values, colors, shown), map.width, map.height), 0, 0);
+    canvas.getContext("2d").putImageData(new ImageData(color(), map.width, map.height), 0, 0);
     painted.set(key, canvas);
     trim(painted, PAINTED);
     return canvas;
   }
 
-  return { STORE, STRENGTH, KEPT, rgb, numbers, paint, shares, classNames, readStrength, load, canvasOf };
+  /** A loaded map as a canvas in its classes' colours, made once for each choice of colours and shown classes. */
+  function canvasOf(address, map, colors, shown) {
+    return paintedOnce(`${address}\n${colors.join(",")}\n${shown.join(",")}`, map, () => paint(map.values, colors, shown));
+  }
+
+  return { STORE, STRENGTH, KEPT, rgb, numbers, paint, shares, classNames, readStrength, load, paintedOnce, canvasOf };
 })();
 
 if (typeof module !== "undefined") module.exports = pictureAreas; // for the tests, which run in Node

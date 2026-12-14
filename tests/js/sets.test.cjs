@@ -116,6 +116,9 @@ test("a set that declares a label names it, with the open picture's label, and s
   assert.equal(humanSets.setLine(animal, 0, { animal: { cls: "cat" } }), 'Label "animal" · cat on this picture');
   assert.equal(humanSets.setLine(animal, 0, {}), 'Label "animal" · none on this picture');
   const both = { ...animal, classes: ["cell"], outputs: [...animal.outputs, { name: "grade", kind: "label", classes: ["1", "2"] }] };
+  const hand = { shape: "points", format: "marks", classes: [], outputs: [{ name: "hand", kind: "landmarks" }, { name: "age", kind: "number" }] };
+  assert.equal(humanSets.setLine(hand, 0, {}), 'Landmarks "hand"; Number "age"');
+  assert.equal(humanSets.setLine(hand, 2, {}), 'Landmarks "hand"; Number "age"; Points · 2 on this picture');
   assert.equal(humanSets.setLine(both, 3, { animal: { cls: "cat" }, grade: { cls: "2" } }),
     "Labels animal, grade · animal: cat, grade: 2 on this picture; Points · 3 on this picture");
   assert.equal(humanSets.setLine({ format: "marks", shape: "points" }, 2), "Points · 2 on this picture"); // as before

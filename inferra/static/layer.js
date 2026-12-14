@@ -79,8 +79,9 @@ class MarkLayer {
     this.visible = new Set();
     this.ringRadius = 8;
     this.strengths = { dim: false, onlyMistakes: false };
-    this.areas = []; // the areas drawn under the marks: [{canvas, rect: [x, y, width, height] in image pixels}]
+    this.areas = []; // the areas drawn under the marks: [{canvas, rect: [x, y, width, height] in image pixels, strength}]
     this.areaStrength = 0.45;
+    this.landmarks = []; // the landmarks drawn over everything else (landmark-layer.js)
     this.drawn = null; // where the view was at the last drawing (viewKey)
     // While the view moves the viewer reports each frame twice, as an animation and as an update: draw it once
     ["animation", "update-viewport"].forEach((e) => viewer.addHandler(e, () => this.drawIfMoved()));
@@ -126,6 +127,12 @@ class MarkLayer {
     this.areaStrength = strength;
   }
 
+  /** The landmarks to draw over the marks at the next drawing: [{points, lines, color, markColor}]. */
+  setLandmarks(landmarks) { this.landmarks = landmarks; }
+
+  /** One more map to draw over the areas and under the marks, {canvas, rect, strength}, at the next drawing. */
+  addMap(map) { this.areas = [...this.areas, map]; }
+
   /**
    * One batch per class, shape and strength for the items on screen, each a few paths of up to PATH_POINTS
    * points: far faster than one path per item when there are thousands. Items of a hidden class, and correct
@@ -167,7 +174,7 @@ class MarkLayer {
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, width, height);
     const item = itemOf(this.viewer);
-    if ((!this.objects.length && !this.marks.length && !this.areas.length) || !item) return;
+    if (!item || ![this.objects, this.marks, this.areas, this.landmarks].some((held) => held.length)) return;
 
     // One affine transform from image pixels to screen pixels (the viewer never rotates here)
     const origin = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0));
@@ -180,8 +187,8 @@ class MarkLayer {
     // Areas lie under everything else: each map is stretched over the picture pixels it covers, its pixels kept
     // sharp, so a class never blurs into its neighbour
     ctx.imageSmoothingEnabled = false;
-    ctx.globalAlpha = this.areaStrength;
-    for (const { canvas: map, rect } of this.areas) {
+    for (const { canvas: map, rect, strength = this.areaStrength } of this.areas) {
+      ctx.globalAlpha = strength;
       ctx.drawImage(map, origin.x + rect[0] * scale, origin.y + rect[1] * scale, rect[2] * scale, rect[3] * scale);
     }
     ctx.globalAlpha = 1;
@@ -203,5 +210,6 @@ class MarkLayer {
       batch.paths.forEach((path) => { ctx.fill(path); ctx.stroke(path); });
     }
     ctx.globalAlpha = 1;
+    landmarkLayer.draw(ctx, this.landmarks, ([x, y]) => [origin.x + x * scale, origin.y + y * scale]);
   }
 }

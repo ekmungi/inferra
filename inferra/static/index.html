@@ -121,6 +121,8 @@
         <label class="needs-marks" title="A model's find and a human annotation that match are drawn faint, so the missed and extra ones stand out"><input id="dim-correct" type="checkbox"> Dim the correct ones</label>
         <label class="needs-marks" title="A find and a human annotation pair when their outlines or boxes overlap by at least half, not when their centres are near. It needs an outline or a box on every find and every annotation; otherwise they pair by distance, and the card says so."><input id="by-overlap" type="checkbox"> Pair by how much the shapes overlap</label>
         <label class="areas-row" title="How strongly areas, a class for each pixel, are drawn over the picture. Each class has a box in the pane's card to hide it.">Areas <input id="areas-strength" type="range" min="0" max="100" step="5" value="45" aria-label="How strongly areas are drawn over the picture"></label>
+        <label class="areas-row" title="How strongly a heat map, a strength for each pixel, is drawn over the picture. The pane's card chooses the map.">Heat maps <input id="heat-strength" type="range" min="0" max="100" step="5" value="80" aria-label="How strongly heat maps are drawn over the picture"></label>
+        <label class="areas-row" title="Nothing of a heat map is drawn where it is weaker than this share of its strongest value.">Leave out below <input id="heat-cut" type="range" min="0" max="95" step="5" value="10" aria-label="The share of the strongest value below which nothing of a heat map is drawn"></label>
         <p id="no-marks-note" class="small muted" hidden>This file has no human annotations, so there is nothing to show or to score the models against. Add annotations made with another tool in Project settings, part 2.</p>
       </div>
       </section>
@@ -218,13 +220,12 @@
       <h2 id="rw-title">Results across this project's pictures</h2>
       <p id="rw-what" class="small muted"></p>
       <p id="rw-headline" class="rw-headline num"></p>
-      <p id="rw-accuracy" class="num"></p>
+      <p id="rw-detail" class="num"></p>
       <p id="rw-cover" class="small muted"></p>
-      <div id="rw-grid" class="rw-scroll"></div>
-      <div id="rw-classes" class="rw-scroll"></div>
+      <div id="rw-parts" class="rw-parts"></div>
       <div class="rw-list-head">
         <h3 id="rw-list-title"></h3>
-        <button type="button" id="rw-mistakes" hidden>Show the wrong answers</button>
+        <button type="button" id="rw-back" hidden></button>
       </div>
       <ul id="rw-list" class="rw-list"></ul>
       <p id="rw-more" class="small muted"></p>
@@ -241,14 +242,22 @@
   <script src="/static/shapes.js"></script>
   <script src="/static/sets.js"></script>
   <script src="/static/labels.js"></script>
+  <script src="/static/outputs.js"></script>
+  <script src="/static/numbers.js"></script>
   <script src="/static/areas.js"></script>
+  <script src="/static/heat.js"></script>
+  <script src="/static/landmarks.js"></script>
+  <script src="/static/landmark-layer.js"></script>
   <script src="/static/display.js"></script>
   <script src="/static/layer.js"></script>
   <script src="/static/progress.js"></script>
   <script src="/static/tables.js"></script>
   <script src="/static/cards.js"></script>
   <script src="/static/label-cards.js"></script>
+  <script src="/static/whole-cards.js"></script>
   <script src="/static/area-cards.js"></script>
+  <script src="/static/heat-cards.js"></script>
+  <script src="/static/landmark-cards.js"></script>
   <script src="/static/badge.js"></script>
   <script src="/static/pane.js"></script>
   <script src="/static/folds.js"></script>
@@ -259,6 +268,7 @@
   <script src="/static/region.js"></script>
   <script src="/static/video.js"></script>
   <script src="/static/project-window.js"></script>
+  <script src="/static/result-views.js"></script>
   <script src="/static/results-window.js"></script>
   <script src="/static/link.js"></script>
   <script src="/static/runs.js"></script>

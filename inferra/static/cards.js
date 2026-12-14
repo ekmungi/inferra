@@ -8,10 +8,11 @@ const areaText = (mm2) => `${mm2.toFixed(mm2 < 0.1 ? 3 : 2)} mm²`;
 
 /**
  * Draw one set of human annotations in the pane, and count them per class on the card. set: {label, note, distance,
- * marks, labels}. A picture with a label and no objects shows the label as the card's headline.
+ * marks, labels, numbers}. A picture without objects shows its label, or else its number, as the card's headline.
  */
 function marksCard(pane, set) {
-  const areaParts = showAreas(pane, setAreaSources(pane.file, set, "marked"));
+  const areaParts = [...showAreas(pane, setAreaSources(pane.file, set, "marked")), ...showHeat(pane, setMapSources(pane.file, set, "heat"), set.outputs)];
+  const landmarks = showLandmarks(pane, { found: null, reference: set.landmarks, outputs: set.outputs });
   const marks = set.marks.filter((m) => inside(m, pane.region));
   const counts = {};
   marks.forEach((m) => { counts[m.cls] = (counts[m.cls] || 0) + 1; });
@@ -21,20 +22,25 @@ function marksCard(pane, set) {
   pane.layer.show([], colors, visible, { marks, ringRadius: set.distance, markColors: colors });
   const toggle = (name, shown) => pane.toggleClass(name, shown);
   const labelRows = pictureLabels.rows(set.labels, null);
+  const whole = joinParts(wholeReference(set), landmarks);
   if (labelRows.length && !set.marks.length) {
     fillCard(pane, labelRows[0].cls, labelRows[0].name, "label for the whole picture",
-      [...referenceBlocks(labelRows), ...areaParts, make("p", "note small", set.note)]);
+      [...referenceBlocks(labelRows), ...whole.blocks, ...areaParts, make("p", "note small", set.note)]);
     return;
   }
-  const areaNames = Object.keys(set.areas || {});
-  if (areaNames.length && !set.marks.length) {
-    fillCard(pane, areaNames.length === 1 ? areaNames[0] : number(areaNames.length), areaNames.length === 1 ? "areas" : "sets of areas",
-      "a class for each pixel, on the whole picture", [...areaParts, make("p", "note small", set.note)]);
+  if (whole.heads.length && !set.marks.length) {
+    const { big, label, line } = whole.heads[0];
+    fillCard(pane, big, label, line, [...whole.blocks, ...areaParts, make("p", "note small", set.note)]);
+    return;
+  }
+  const maps = mapsHead(Object.keys(set.areas || {}), Object.keys(set.heat || {}), "on the whole picture");
+  if (maps && !set.marks.length) {
+    fillCard(pane, maps.big, maps.label, maps.line, [...areaParts, make("p", "note small", set.note)]);
     return;
   }
   fillCard(pane, number(marks.length), marks.length === 1 ? "human annotation" : "human annotations",
     pane.region ? "in the region" : "on the whole picture",
-    [...referenceBlocks(labelRows), ...areaParts, countTable(counts, names, colors, null, pane.hidden, toggle), make("p", "note small", set.note)]);
+    [...referenceBlocks(labelRows), ...whole.blocks, ...areaParts, countTable(counts, names, colors, null, pane.hidden, toggle), make("p", "note small", set.note)]);
 }
 
 /**
@@ -50,26 +56,32 @@ function resultCard(pane, result, scored, set, more = []) {
   const names = unique([...model.classes, ...Object.keys(result.counts)]);
   const colors = Object.fromEntries(names.map((n) => [n, classColor("found", n, model.colors)]));
   const toggle = (name, shown) => pane.toggleClass(name, shown);
-  const labelRows = pictureLabels.resultRows(result, set);
+  // Stored labels are compared here, because the server scores only a run and stored objects and areas
+  const labelRows = result.stored ? pictureLabels.rows(result.labels, set ? set.labels : null) : pictureLabels.resultRows(result, set);
   const setLabel = set ? set.label : null, whole = result.whole !== false;
+  const landmarks = showLandmarks(pane, { found: result.landmarks, reference: set ? set.landmarks : null, outputs: result.landmarks ? sharedOutputs.merged(model.outputs, set && set.outputs) : [],
+    drawn: pane.hooks.options().marks,
+    region: whole || !result.region ? null : { x: result.region[0], y: result.region[1], w: result.region[2], h: result.region[3] }, setLabel, colors: model.colors });
+  const beside = joinParts(wholeAnswer(result, model.outputs, set, whole), landmarks);
   const setScores = (set && result.scores && result.scores[set.id] && result.scores[set.id].areas) || {};
-  const areaParts = showAreas(pane, result.areaSources ? result.areaSources(setScores) : runAreaSources(result, setScores));
-  if (areaParts.length && !names.length && !labelRows.length) {
+  const areaParts = [...showAreas(pane, result.areaSources ? result.areaSources(setScores) : runAreaSources(result, setScores)),
+    ...showHeat(pane, result.heatSources || runHeatSources(result), model.outputs)];
+  if (!names.length && !labelRows.length && (areaParts.length || beside.heads.length)) {
     pane.layer.clear();
-    const areaNames = result.areaNames || Object.keys(result.areas || {});
-    fillCard(pane, areaNames.length === 1 ? areaNames[0] : number(areaNames.length), areaNames.length === 1 ? "areas" : "sets of areas",
-      result.stored ? "on the whole picture" : pane.where(),
-      [...areaParts, make("p", "muted small", result.stored ? STORED_NOTE : `Run in ${result.seconds.toFixed(2)} s.`),
+    const heatNames = (result.heatSources || runHeatSources(result)).map((source) => source.name);
+    const head = beside.heads[0] || mapsHead(result.areaNames || Object.keys(result.areas || {}), heatNames, result.stored ? "on the whole picture" : pane.where());
+    fillCard(pane, head.big, head.label, head.line,
+      [...beside.blocks, ...areaParts, make("p", "muted small", result.stored ? STORED_NOTE : `Run in ${result.seconds.toFixed(2)} s.`),
         make("p", "muted small", (!result.stored && model.description) || ""), ...modelNotes(model), ...more]);
     return;
   }
   if (labelRows.length && !names.length) {
     pane.layer.clear();
-    labelCard(pane, labelRows, setLabel, whole, [...areaParts, make("p", "muted small", `Run ${pane.where()} in ${result.seconds.toFixed(2)} s.`),
-      make("p", "muted small", model.description || ""), ...modelNotes(model)]);
+    labelCard(pane, labelRows, setLabel, whole, [...beside.blocks, ...areaParts, make("p", "muted small", result.stored ? STORED_NOTE : `Run ${pane.where()} in ${result.seconds.toFixed(2)} s.`),
+      make("p", "muted small", (!result.stored && model.description) || ""), ...modelNotes(model), ...more]);
     return;
   }
-  const labelParts = [...labelBlocks(labelRows, setLabel, whole), ...areaParts];
+  const labelParts = [...labelBlocks(labelRows, setLabel, whole), ...beside.blocks, ...areaParts];
   if (!scored) {
     const visible = new Set(names.filter((n) => !pane.hidden.has(n)));
     pane.layer.show(result.objects, colors, visible);

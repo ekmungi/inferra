@@ -99,7 +99,7 @@ def test_a_picture_says_which_areas_each_set_holds_and_the_map_comes_as_a_pictur
     client, project, picture = served
     assert project["sets"][0]["outputs"] == [TISSUE] and project["answers"][0]["outputs"] == [TISSUE]
     info = client.get(f"/api/media/{picture}").json()
-    assert info["sets"][0]["areas"] == {"tissue": {"scale": 2.0, "extent": [20.0, 10.0]}}
+    assert info["sets"][0]["areas"]["tissue"].items() >= {"scale": 2.0, "extent": [20.0, 10.0]}.items()
     sent = client.get(f"/api/media/{picture}/areas", params={"set": info["sets"][0]["id"], "output": "tissue"})
     assert sent.status_code == 200 and sent.headers["content-type"] == "image/png"
     assert pixels(sent.content)[0] == [1, 1, 1, 1, 2, 2, 2, 2, 2, 2]
@@ -109,7 +109,7 @@ def test_stored_areas_are_compared_with_the_reference_over_the_whole_picture(ser
     client, _, picture = served
     info = client.get(f"/api/media/{picture}").json()
     (stored,) = info["answers"]
-    assert stored["areas"] == {"tissue": {"scale": 1.0, "extent": [20.0, 10.0]}}
+    assert stored["areas"]["tissue"].items() >= {"scale": 1.0, "extent": [20.0, 10.0]}.items()
     found = stored["scores"][info["sets"][0]["id"]]["areas"]["tissue"]
     rows = {row["name"]: row for row in found["rows"]}
     # reference tumour 8 of 20 columns, answered 10: shared 8; stroma 12 and 10: shared 10

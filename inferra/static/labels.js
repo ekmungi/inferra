@@ -86,13 +86,23 @@ const pictureLabels = (() => {
     return `Accuracy ${table.accuracy.toFixed(3)} (95% interval ${low.toFixed(3)} to ${high.toFixed(3)}), macro F1 ${table.macro_f1.toFixed(3)}`;
   }
 
-  /** How many of the project's pictures the numbers cover, and how many lack a reference or an answer. */
-  function coverText(table) {
-    const parts = [table.compared
-      ? `${number(table.compared)} of this project's ${plural(table.pictures, "picture", "pictures")} have a reference label and an answer.`
-      : `None of this project's ${plural(table.pictures, "picture", "pictures")} has both a reference label and an answer.`];
+  /** How far the answers of a label whose classes are in order are off; "" for any other label. */
+  function stepsText(table) {
+    const found = table.ordered;
+    if (!found) return "";
+    const kappa = found.kappa === null ? "" : `, weighted kappa ${found.kappa.toFixed(3)}`;
+    return `${percent(found.within_one)} right or one step off (${number(found.one_off)} one step, ${number(found.further)} further)${kappa}`;
+  }
+
+  /** How many of the project's pictures the numbers cover, and how many lack a reference or an answer. word names
+   * what the reference holds. A table of points counts its pictures with both under with_both, any other under compared. */
+  function coverText(table, word = "label") {
+    const both = table.with_both === undefined ? table.compared : table.with_both;
+    const parts = [both
+      ? `${number(both)} of this project's ${plural(table.pictures, "picture", "pictures")} have a reference ${word} and an answer.`
+      : `None of this project's ${plural(table.pictures, "picture", "pictures")} has both a reference ${word} and an answer.`];
     const unlabelled = table.pictures - table.with_reference, unanswered = table.pictures - table.with_answer;
-    if (unlabelled) parts.push(`${number(unlabelled)} ${unlabelled === 1 ? "has" : "have"} no reference label.`);
+    if (unlabelled) parts.push(`${number(unlabelled)} ${unlabelled === 1 ? "has" : "have"} no reference ${word}.`);
     if (unanswered) parts.push(`${number(unanswered)} ${unanswered === 1 ? "has" : "have"} no stored answer.`);
     return parts.join(" ");
   }
@@ -115,7 +125,7 @@ const pictureLabels = (() => {
   const drawsGrid = (table) => table.classes.length > 0 && table.classes.length <= GRID_MAX;
 
   return { choiceOf, isAnswersChoice, showsFile, answersOf, paneOptions, percent, rows, resultRows, verdictText,
-    headline, accuracyText, coverText, pictures, listTitle, pictureLine, drawsGrid };
+    headline, accuracyText, stepsText, coverText, pictures, listTitle, pictureLine, drawsGrid };
 })();
 
 if (typeof module !== "undefined") module.exports = pictureLabels; // for the tests, which run in Node

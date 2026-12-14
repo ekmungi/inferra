@@ -23,6 +23,14 @@ class Panel {
       localStorage.setItem(pictureAreas.STORE, String(this.areas.value / 100));
       hooks.onOptions();
     });
+    this.heat = { strength: $("heat-strength"), cut: $("heat-cut") };
+    Object.entries(pictureHeat.read(localStorage.getItem(pictureHeat.STORE))).forEach(([name, value]) => {
+      this.heat[name].value = String(Math.round(100 * value));
+      this.heat[name].addEventListener("input", () => {
+        localStorage.setItem(pictureHeat.STORE, pictureHeat.write(this.options().heat));
+        hooks.onOptions();
+      });
+    });
     // The boxes start as they were left at the last visit, and each change is kept for the next
     const kept = display.read(localStorage.getItem(display.STORE));
     [[this.marks, kept.marks], [this.mistakes, kept.onlyMistakes], [this.dim, kept.dim], [this.overlap, kept.byOverlap]].forEach(([box, checked]) => {
@@ -78,11 +86,13 @@ class Panel {
   /**
    * The display options: whether the models' panes show the marks, whether only mistakes, whether the correct
    * matches are dimmed, whether finds pair with annotations by the overlap of their shapes, how strongly areas
-   * are drawn over the picture (0 to 1), and the set the models' panes use.
+   * are drawn over the picture (0 to 1), how strongly heat maps are and the share of the strongest below which
+   * nothing of them is drawn, and the set the models' panes use.
    */
   options() {
     return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, dim: this.dim.checked,
-      byOverlap: this.overlap.checked, areaStrength: this.areas.value / 100, setId: this.setId };
+      byOverlap: this.overlap.checked, areaStrength: this.areas.value / 100,
+      heat: { strength: this.heat.strength.value / 100, cut: this.heat.cut.value / 100 }, setId: this.setId };
   }
 
   /**

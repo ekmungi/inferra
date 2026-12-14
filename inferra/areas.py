@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from inferra.json_files import positive_number
 from inferra.outputs import NAME_MAX, OUTPUTS_MAX
 
 log = logging.getLogger(__name__)
@@ -58,9 +59,7 @@ def _scale(value: object) -> float | None:
     """A scale above 0, 1 when none is given, or None for anything else."""
     if value is None:
         return 1.0
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        return None
-    return float(value)
+    return positive_number(value)
 
 
 def clean_areas(raw: object) -> tuple[dict[str, dict], int]:
@@ -90,47 +89,47 @@ _maps: OrderedDict[tuple, np.ndarray] = OrderedDict()
 _lock = threading.Lock()
 
 
-def _size(path: Path) -> tuple[int, int]:
-    """An areas file's (width, height) from its header. Raises ValueError when it is no 8-bit grey PNG of an
-    allowed size."""
+def _size(path: Path, palette: bool = True) -> tuple[int, int]:
+    """A map file's (width, height) from its header. palette lets a picture with a colour palette through: its indexes
+    are class numbers, and they are no strengths. Raises ValueError when it is no 8-bit grey PNG of an allowed size."""
     try:
         with Path(path).open("rb") as file:
             head = file.read(26)  # the signature and the header: its bit depth and colour type are bytes 24 and 25
         with Image.open(path) as picture:
             kind, size = picture.format, picture.size
     except Exception as error:  # Pillow raises errors of many kinds for a damaged file; none may stop a request
-        raise ValueError(f"the areas file {path.name} cannot be read: {error}") from None
+        raise ValueError(f"the map file {path.name} cannot be read: {error}") from None
     depth, colour = (head[24], head[25]) if len(head) == 26 else (0, -1)
     # A grey picture of fewer bits would be stretched to 0 to 255 when it is read, and its numbers changed
-    if kind != "PNG" or not ((colour == PNG_GREY and depth == 8) or colour == PNG_PALETTE):
-        raise ValueError(f"the areas file {path.name} is not an 8-bit grey PNG whose pixel values are class numbers")
+    if kind != "PNG" or not ((colour == PNG_GREY and depth == 8) or (palette and colour == PNG_PALETTE)):
+        raise ValueError(f"the map file {path.name} is not an 8-bit grey PNG, whose pixel values are a map's numbers")
     if max(size) > SIDE_MAX or size[0] * size[1] > PIXELS_MAX:
-        raise ValueError(f"the areas file {path.name} is {size[0]} x {size[1]} pixels, larger than {SIDE_MAX} a side "
+        raise ValueError(f"the map file {path.name} is {size[0]} x {size[1]} pixels, larger than {SIDE_MAX} a side "
                          f"or {PIXELS_MAX:,} pixels in all; save it at a coarser scale")
     return size
 
 
-def load_map(path: Path) -> np.ndarray:
-    """An areas file as an array of class numbers (height, width), read again only when the file changed.
-    Raises ValueError when it cannot be read as one."""
+def load_map(path: Path, palette: bool = True) -> np.ndarray:
+    """An areas file as an array of class numbers (height, width), or a heat map's file as its strengths, read again
+    only when the file changed; palette as _size says. Raises ValueError when it cannot be read as one."""
     path = Path(path)
     try:
         stat = path.stat()
     except OSError as error:
-        raise ValueError(f"the areas file {path.name} cannot be read: {error}") from None
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
+        raise ValueError(f"the map file {path.name} cannot be read: {error}") from None
+    key = (str(path), stat.st_mtime_ns, stat.st_size, palette)
     with _lock:
         if key in _maps:
             _maps.move_to_end(key)
             return _maps[key]
-    _size(path)
+    _size(path, palette)
     try:
         with Image.open(path) as picture:
             array = np.array(picture, dtype=np.uint8)  # a palette picture gives its indexes, which are the numbers
     except Exception as error:  # a file damaged past its header fails here, with an error of any kind
-        raise ValueError(f"the areas file {path.name} cannot be read: {error}") from None
+        raise ValueError(f"the map file {path.name} cannot be read: {error}") from None
     if array.ndim != 2:
-        raise ValueError(f"the areas file {path.name} is not an 8-bit grey PNG whose pixel values are class numbers")
+        raise ValueError(f"the map file {path.name} is not an 8-bit grey PNG, whose pixel values are a map's numbers")
     array.setflags(write=False)
     with _lock:
         _maps[key] = array
@@ -139,22 +138,24 @@ def load_map(path: Path) -> np.ndarray:
     return array
 
 
-def describe(path: Path, scale: float) -> dict | None:
-    """What the page needs of an areas file to stretch it over the picture: its scale and the picture pixels it
-    covers, {"scale", "extent": [width, height]}; None when the file cannot be used."""
+def describe(path: Path, scale: float, palette: bool = True) -> dict | None:
+    """What the page needs of a map file to stretch it over the picture: its scale, the picture pixels it covers, and
+    a text that changes with the file, {"scale", "extent": [width, height], "version"}; None when the file cannot be
+    used. palette is as _size says."""
     try:
-        width, height = _size(Path(path))
-    except ValueError as error:
+        width, height = _size(Path(path), palette)
+        stat = Path(path).stat()
+    except (ValueError, OSError) as error:
         log.warning("%s", error)
         return None
-    return {"scale": scale, "extent": [width * scale, height * scale]}
+    return {"scale": scale, "extent": [width * scale, height * scale], "version": f"{stat.st_mtime_ns:x}-{stat.st_size:x}"}
 
 
-def described_areas(marks_file: Path, document: Mapping) -> dict:
-    """What the page needs of each areas file a set's document names for a picture, by output name; the files
-    lie beside the picture's marks file, and one that cannot be used is left out."""
-    found = {name: describe(Path(marks_file).parent / named["file"], named["scale"])
-             for name, named in document["areas"].items()}
+def described_maps(marks_file: Path, named: Mapping[str, Mapping], palette: bool = True) -> dict:
+    """What the page needs of each map file, areas or heat, that a set's document names for a picture, by output
+    name; the files lie beside the picture's marks file, and one that cannot be used is left out."""
+    found = {name: describe(Path(marks_file).parent / entry["file"], entry["scale"], palette)
+             for name, entry in named.items()}
     return {name: described for name, described in found.items() if described is not None}
 
 

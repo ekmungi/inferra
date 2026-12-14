@@ -53,8 +53,8 @@ function labelCard(pane, rows, setLabel, whole, more) {
  * null when the model's run saved none for it; set: the human set the answer is compared with, or null.
  */
 function answersCard(pane, stored, set) {
-  const areas = stored ? Object.keys(stored.areas || {}) : [];
-  if (stored && (stored.marks.length || stored.classes.length || areas.length)) { storedObjectsCard(pane, stored, set); return; }
+  const beside = stored ? [stored.areas, stored.numbers, stored.heat, stored.landmarks].some((held) => Object.keys(held || {}).length) : false;
+  if (stored && (stored.marks.length || stored.classes.length || beside)) { storedObjectsCard(pane, stored, set); return; }
   pane.layer.clear();
   const rows = stored ? pictureLabels.rows(stored.labels, set ? set.labels : null) : [];
   if (!rows.length) {
@@ -62,22 +62,23 @@ function answersCard(pane, stored, set) {
       stored ? "The stored answer for this picture holds no label." : "The model's run saved no answer for this picture.", []);
     return;
   }
-  labelCard(pane, rows, set ? set.label : null, true, [allPicturesButton(pane, stored.id, rows[0].name), make("p", "muted small", STORED_NOTE)]);
+  labelCard(pane, rows, set ? set.label : null, true, [...acrossButtons(pane, stored), make("p", "muted small", STORED_NOTE)]);
 }
 
 const STORED_NOTE = "Stored answers: what the model's own run saved. Nothing was run here.";
 
-/** The button that opens the results window on one label of a model's stored answers. */
-function allPicturesButton(pane, answersId, output) {
-  const all = make("button", "all-pictures", "All pictures of this project");
+/** The button that opens the results window on one output, {name, kind}, of a model's stored answers; named says
+ * the output's name on the button, for answers with several. */
+function allPicturesButton(pane, answersId, output, named) {
+  const all = make("button", "all-pictures", named ? `All pictures of this project: ${output.name}` : "All pictures of this project");
   all.type = "button";
-  all.title = "Right and wrong answers across this project's pictures, with the worst mistakes first";
+  all.title = "The answers across this project's pictures against the human annotations, with the worst first";
   all.addEventListener("click", () => pane.hooks.onResults(answersId, output));
   return all;
 }
 
 /**
- * The card of stored answers that hold objects or areas: drawn and compared with the set as a model's run is,
+ * The card of stored answers that hold more than labels: drawn and compared with the set as a model's run is,
  * for the whole picture; objects by distance or by the overlap of the shapes as the display options say.
  */
 function storedObjectsCard(pane, stored, set) {
@@ -85,10 +86,10 @@ function storedObjectsCard(pane, stored, set) {
   stored.marks.forEach((o) => { counts[o.cls] = (counts[o.cls] || 0) + 1; });
   // The headline counts every stored object, also of a class the manifest does not list
   const classes = unique([...stored.classes, ...Object.keys(counts)]);
-  const result = { objects: stored.marks, counts, scores: stored.scores || {}, labels: stored.labels, whole: true, area_mm2: null, stored: true,
+  const result = { objects: stored.marks, counts, scores: stored.scores || {}, labels: stored.labels, numbers: stored.numbers, landmarks: stored.landmarks, whole: true, area_mm2: null, stored: true,
     areaNames: Object.keys(stored.areas || {}), areaSources: (scores) => setAreaSources(pane.file, stored, "found", scores),
-    modelInfo: { classes, target_classes: classes, colors: {}, count_label: "", description: STORED_NOTE } };
-  const labelled = Object.keys(stored.labels);
+    heatSources: setMapSources(pane.file, stored, "heat"),
+    modelInfo: { outputs: stored.outputs, classes, target_classes: classes, colors: {}, count_label: "", description: STORED_NOTE } };
   resultCard(pane, result, humanSets.scoreFor(result, set, pane.hooks.options().byOverlap), set,
-    labelled.length ? [allPicturesButton(pane, stored.id, labelled[0])] : []);
+    acrossButtons(pane, stored));
 }

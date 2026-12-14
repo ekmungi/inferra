@@ -1,3 +1,3 @@
 """Inferra: see what an image model finds in your pictures, videos and slides."""
 
-__version__ = "0.9.0"
+__version__ = "0.12.0"
