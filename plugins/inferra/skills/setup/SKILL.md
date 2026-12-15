@@ -28,15 +28,21 @@ never read it, show it or quote it yourself.
 3. **The root folder,** only when `inferra_dir_from` is `default`:
    - With an `older_key`, tell the person that the settings file names Inferra's folder `<older_key>` under the
      older name `INFERRA_DATA_DIR`, and ask whether to rename that line to `INFERRA_DIR`. Say that the value stays as
-     it is, and that a copy of the file is kept as `~/.env_claude.inferra-backup`. On yes, run `rename-key`.
+     it is, and that a copy of the file is kept as `~/.env_claude.inferra-backup`. The copy holds everything the
+     settings file holds, other programs' secrets included, so offer the rename without a copy as well. On yes, run
+     `rename-key`; on yes without a copy, run `rename-key --no-backup`.
    - Without one, ask where Inferra's root folder should be, suggesting `~/.inferra`. On yes, run
      `set-root "<folder>"` with the full path; it makes the folder and adds the line.
-   - Report the key, the folder and the backup from the answer. An answer with `ok` false gives its `reason`; pass it
-     on and change nothing else.
+   - Report the key and the folder from the answer. When its `backup` is not null, give that full path as the place
+     where the copy lies. An answer with `ok` false gives its `reason`; pass it on and change nothing else.
    - When the person declines, write nothing and go on with the default folder.
 4. **The `inferra` command,** only when `inferra_command` is null. Offer to install it with uv, and run the command
    only on the person's yes:
-   - from the person's clone of the Inferra repository: `uv tool install --editable "<clone>[models,onnx]"`;
+   - from the person's clone of the Inferra repository: `uv tool install --editable "<clone>[models,onnx]"`. Such a
+     command runs whichever branch the clone has checked out, so before the install run
+     `git -C "<clone>" branch --show-current`. When the answer is not `main`, tell the person which branch the
+     `inferra` command would run (no answer means the clone is on no branch) and install only on their yes to that.
+     Never switch the clone's branch yourself;
    - without a clone: `uv tool install "inferra[models,onnx] @ git+https://github.com/ekmungi/inferra"`.
 
    Say that the first install downloads PyTorch, which takes some minutes and a few gigabytes. Then run `check`

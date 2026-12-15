@@ -18,6 +18,8 @@ import traceback
 import webbrowser
 from pathlib import Path
 
+from inferra import __version__
+
 HOME = Path.home() / ".inferra"  # outside the code folder, so a fresh clone or an update never touches your files
 DEFAULT_PORT = 8800
 DEMO_MARK = ".demo-made"  # hidden, so the data folder's scan skips it
@@ -72,6 +74,8 @@ def main() -> None:
         if sys.argv[1:1 + len(words)] == list(words):
             raise SystemExit(importlib.import_module(module).main(sys.argv[1 + len(words):]))
     parser = argparse.ArgumentParser(description=__doc__)
+    # argparse prints and exits while it parses, so nothing is prepared, served or opened
+    parser.add_argument("--version", action="version", version=f"inferra {__version__}")
     parser.add_argument("--data", type=Path, default=HOME / "data",
                         help="folder of projects: one folder of pictures, videos or slides each (default: ~/.inferra/data)")
     parser.add_argument("--models", type=Path, default=HOME / "models", help="folder of model folders (default: ~/.inferra/models)")

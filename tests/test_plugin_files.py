@@ -57,3 +57,37 @@ def test_the_skills_use_only_the_helper_s_commands_and_the_open_skill_answers_ev
         assert named and named <= commands, skill
     table = (PLUGIN / "skills" / "open" / "SKILL.md").read_text(encoding="utf-8")
     assert all(f"`{outcome}`" in table for outcome in OPEN_OUTCOMES)
+
+
+def setup_text() -> str:
+    """The setup skill's text on one line, so that a sentence is found wherever its lines break."""
+    return " ".join((PLUGIN / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8").split())
+
+
+def test_the_setup_skill_offers_the_rename_with_and_without_a_copy_and_says_where_the_copy_lies():
+    text = setup_text()
+    assert "`rename-key --no-backup`" in text
+    assert "`~/.env_claude.inferra-backup`" in text
+    assert "holds everything the settings file holds" in text
+    assert "full path" in text
+
+
+# The command that shows which branch a clone has checked out: an editable install runs that branch's code
+BRANCH_CHECK = 'branch --show-current'
+
+
+def test_the_readme_warns_that_an_install_from_a_clone_runs_the_clone_s_branch_and_gives_the_check():
+    readme = (PLUGIN.parent.parent / "README.md").read_text(encoding="utf-8")
+    after = readme.split('uv tool install --editable', 1)[1]
+    warning = " ".join(after.split("Step by step", 1)[0].split())  # before the text goes on to something else
+    assert "whichever branch the clone has checked out" in warning
+    assert f'git -C "C:/path/to/your/inferra/clone" {BRANCH_CHECK}' in warning
+    assert "`main`" in warning
+
+
+def test_the_setup_skill_checks_the_clone_s_branch_before_it_installs_from_it():
+    text = setup_text()
+    clone = text.split("from the person's clone", 1)[1].split("without a clone", 1)[0]
+    assert "whichever branch the clone has checked out" in clone
+    assert f'`git -C "<clone>" {BRANCH_CHECK}`' in clone
+    assert "`main`" in clone and "Never switch the clone's branch" in clone

@@ -378,13 +378,23 @@ uv tool install --editable "C:/path/to/your/inferra/clone[models,onnx]"
 
 or, without a clone, `uv tool install "inferra[models,onnx] @ git+https://github.com/ekmungi/inferra"`.
 
+An install from a clone runs the code in that folder as it is: the `inferra` command follows whichever branch
+the clone has checked out, unfinished work included, and changes when you switch branches. Check the branch
+before you install, and again when Inferra behaves unlike its release:
+
+```
+git -C "C:/path/to/your/inferra/clone" branch --show-current
+```
+
+It should answer `main`. Another name is the branch you would run, and no answer means the clone is on no branch.
+
 Step by step, "open plates in Inferra":
 
 1. The plugin's helper reads Inferra's root folder from the key `INFERRA_DIR`, in the environment or in the
    settings file `~/.env_claude`, or uses `~/.inferra` without it. Projects are in `<root>/data` and models
    in `<root>/models`. The first time, setup offers to add the key, or to rename an older `INFERRA_DATA_DIR`
-   line to it, keeping a copy of the file as `~/.env_claude.inferra-backup`. It reads no other line of that
-   file.
+   line to it. A rename keeps a copy of the file as `~/.env_claude.inferra-backup`, unless you ask for none;
+   the copy holds everything that file holds. It reads no other line of that file.
 2. The helper runs `inferra open plates --data <root>/data --models <root>/models`.
 3. That command finds the project called plates, starts Inferra in a window of its own when it is not
    running, and opens the project's page in a new browser tab.
