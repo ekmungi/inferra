@@ -32,6 +32,25 @@ def test_a_demo_folder_from_an_earlier_start_is_left_alone(tmp_path):
     assert list((tmp_path / "demo").iterdir()) == []
 
 
+def test_version_prints_the_name_and_the_version_and_starts_nothing(monkeypatch, capsys):
+    import sys
+
+    import pytest
+
+    import inferra.__main__ as start
+    from inferra import __version__
+
+    def serve(args):
+        raise AssertionError("--version started Inferra")
+
+    monkeypatch.setattr(start, "serve", serve)
+    monkeypatch.setattr(sys, "argv", ["inferra", "--version"])
+    with pytest.raises(SystemExit) as raised:
+        start.main()
+    assert raised.value.code == 0
+    assert capsys.readouterr().out == f"inferra {__version__}\n"
+
+
 def _main_with(monkeypatch, failure, argv=("--pause-on-error",)):
     """Run main with serve replaced by one that raises failure; whether it paused, and what main raised."""
     import sys

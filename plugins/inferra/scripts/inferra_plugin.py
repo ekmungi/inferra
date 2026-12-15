@@ -6,7 +6,8 @@ Python's standard library only and never touches the environment of the project 
 prints one line of JSON and exits with 0 for success, 2 for an answer the caller can act on, and 1 for a failure.
 
     check                    what the settings say, and where the `inferra` command is
-    rename-key               rename the older INFERRA_DATA_DIR line of ~/.env_claude to INFERRA_DIR
+    rename-key [--no-backup] rename the older INFERRA_DATA_DIR line of ~/.env_claude to INFERRA_DIR; the file as it
+                             was is kept as ~/.env_claude.inferra-backup, unless --no-backup is given
     set-root <folder>        make the folder and add INFERRA_DIR=<folder> to ~/.env_claude
     open <what> [--port <port>] [--link-only]
                              `inferra open <what>` with the data and models folders below INFERRA_DIR
@@ -179,8 +180,9 @@ def replace_file(path: Path, text: str, backup: bool) -> Path | None:
     return copy
 
 
-def rename_key(home: Path) -> tuple[int, dict]:
-    """Rename the one INFERRA_DATA_DIR line to INFERRA_DIR, keeping every other byte."""
+def rename_key(home: Path, backup: bool = True) -> tuple[int, dict]:
+    """Rename the one INFERRA_DATA_DIR line to INFERRA_DIR, keeping every other byte. The answer names the copy made
+    of the file as it was, or has no backup when backup is false; a copy from an earlier run is not touched."""
     path = settings_path(home)
     text = read_text(path)
     lines = text.splitlines(keepends=True)
@@ -196,9 +198,10 @@ def rename_key(home: Path) -> tuple[int, dict]:
     line = lines[older[0]]
     equals = line.index("=")
     lines[older[0]] = line[:equals].replace(OLD_KEY, ROOT_KEY, 1) + line[equals:]
-    copy = replace_file(path, "".join(lines), backup=True)
+    copy = replace_file(path, "".join(lines), backup=backup)
     folder = str(Path(os.path.expanduser(line_value(line))))
-    return SUCCESS, {"ok": True, "outcome": "renamed", "key": ROOT_KEY, "folder": folder, "backup": str(copy)}
+    return SUCCESS, {"ok": True, "outcome": "renamed", "key": ROOT_KEY, "folder": folder,
+                     "backup": str(copy) if copy else None}
 
 
 def set_root(home: Path, folder: str) -> tuple[int, dict]:
@@ -254,7 +257,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="inferra_plugin.py", description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check")
-    commands.add_parser("rename-key")
+    renaming = commands.add_parser("rename-key")
+    renaming.add_argument("--no-backup", action="store_true")
     root = commands.add_parser("set-root")
     root.add_argument("folder")
     opening = commands.add_parser("open")
@@ -280,7 +284,7 @@ def run(argv: list[str], environ: dict | None = None, home: Path | None = None) 
         if args.command == "check":
             return SUCCESS, check(environ, home)
         if args.command == "rename-key":
-            return rename_key(home)
+            return rename_key(home, backup=not args.no_backup)
         if args.command == "set-root":
             return set_root(home, args.folder)
         root = Path(settings(environ, home)["inferra_dir"])

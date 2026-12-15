@@ -121,6 +121,36 @@ def test_rename_key_changes_only_the_name_and_keeps_one_backup(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == [".env_claude", ".env_claude.inferra-backup"]
 
 
+def test_rename_key_without_a_backup_leaves_no_copy_of_the_settings_file(tmp_path):
+    path = settings_file(tmp_path, f"API_KEY={SECRET}\nINFERRA_DATA_DIR=C:/x\n")
+    code, answer = helper.run(["rename-key", "--no-backup"], environment(), tmp_path)
+    assert code == 0 and answer == {"ok": True, "outcome": "renamed", "key": "INFERRA_DIR",
+                                    "folder": str(Path("C:/x")), "backup": None}
+    assert path.read_text(encoding="utf-8") == f"API_KEY={SECRET}\nINFERRA_DIR=C:/x\n"
+    assert [p.name for p in tmp_path.iterdir()] == [".env_claude"]
+
+
+def test_rename_key_without_a_backup_leaves_an_earlier_copy_as_it_is(tmp_path):
+    settings_file(tmp_path, "INFERRA_DATA_DIR=C:/x\n")
+    earlier = tmp_path / ".env_claude.inferra-backup"
+    earlier.write_text("an earlier backup", encoding="utf-8")
+    assert helper.run(["rename-key", "--no-backup"], environment(), tmp_path)[1]["outcome"] == "renamed"
+    assert earlier.read_text(encoding="utf-8") == "an earlier backup"
+
+
+def test_a_write_without_a_backup_that_fails_leaves_the_file_as_it_was_and_nothing_beside_it(tmp_path, monkeypatch):
+    path = settings_file(tmp_path, f"API_KEY={SECRET}\nINFERRA_DATA_DIR=C:/x\n")
+
+    def refuse(source, target):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(helper.os, "replace", refuse)
+    code, answer = helper.run(["rename-key", "--no-backup"], environment(), tmp_path)
+    assert (code, answer["outcome"]) == (1, "failed") and str(path) in answer["reason"]
+    assert [p.name for p in tmp_path.iterdir()] == [".env_claude"]
+    assert path.read_text(encoding="utf-8") == f"API_KEY={SECRET}\nINFERRA_DATA_DIR=C:/x\n"
+
+
 @pytest.mark.parametrize(("text", "code", "outcome"), [
     ("INFERRA_DATA_DIR=C:/a\nINFERRA_DATA_DIR=C:/b\n", 2, "refused"),
     ("INFERRA_DATA_DIR=C:/a\nINFERRA_DIR=C:/b\n", 0, "unchanged"),
