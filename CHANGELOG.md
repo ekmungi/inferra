@@ -1,4 +1,9 @@
 # Changelog
+## 0.12.1 (not released yet)
+
+- **A new icon** in the browser tab and beside the name at the top: the frame around what the model found, on a green
+  tile. The version stands below the name as before.
+
 ## 0.12.0 (2026-12-14)
 
 - **Landmarks.** A project may hold landmarks, the places of points that each have a name: an output of the kind
