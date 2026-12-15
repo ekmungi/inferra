@@ -1,8 +1,13 @@
 # Changelog
-## 0.12.1 (not released yet)
+## 0.12.1 (2026-12-16)
 
 - **A new icon** in the browser tab and beside the name at the top: the frame around what the model found, on a green
   tile. The version stands below the name as before.
+- **`inferra --version`** prints the version and starts nothing.
+- **The plugin's setup can rename the older settings line without leaving a copy.** A copy of the settings file is
+  still the default and setup says where it lies; `rename-key --no-backup` leaves none.
+- **An install from a clone runs the branch the clone has checked out.** The README and the plugin's setup now say
+  so and give the command that shows the branch.
 
 ## 0.12.0 (2026-12-14)
 
