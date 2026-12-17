@@ -204,3 +204,13 @@ def test_a_damaged_areas_file_is_left_out_and_never_fails_a_request(served, tmp_
     assert sent.status_code in (200, 404)  # the map is sent when Pillow reads over the damage, else there is none
     found = client.post("/api/detect", json={"media": picture, "model": "halves", "x": 0, "y": 0, "w": 20, "h": 10})
     assert found.status_code == 200 and "tissue" in found.json()["areas"]
+
+
+def test_a_cancel_that_names_a_run_stops_that_run_alone(served):
+    """The page may cancel a run before its request arrives; a run of another name still gives its answer."""
+    client, _, picture = served
+    body = {"media": picture, "model": "halves", "x": 0, "y": 0, "w": 20, "h": 10, "group": "press"}
+    assert client.post("/api/cancel", params={"run": "first"}).status_code == 200
+    assert client.post("/api/detect", json={**body, "run": "first"}).json() == {"cancelled": True}
+    assert client.post("/api/detect", json={**body, "run": "second"}).json()["cancelled"] is False
+    assert client.post("/api/cancel", params={"run": "x" * 61}).status_code == 422

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -60,6 +60,8 @@ class Region(BaseModel):
     # The panes of one press of Run share a group: they queue behind each other, and a new press
     # stops them all. Without a group, a run stops every earlier run.
     group: str | None = Field(default=None, max_length=40)
+    # The page's own name for this run, with which it can be cancelled alone
+    run: str | None = Field(default=None, max_length=60)
 
 
 class DetectRequest(Region):
@@ -206,10 +208,10 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             ticket.stage("loading", spec.name)
         return library.detector(spec)
 
-    def run_or_report(work, spec: ModelSpec, group: str | None) -> dict:
+    def run_or_report(work, spec: ModelSpec, request: Region) -> dict:
         """Run work in the queue; a cancel becomes {"cancelled": True} and a failure an HTTP error."""
         try:
-            return runs.run(work, group=group, label=spec.id)
+            return runs.run(work, group=request.group, label=spec.id, name=request.run)
         except Cancelled:
             return {"cancelled": True}
         except ValueError as error:  # includes RegionTooLarge, whose message says what to do
@@ -227,7 +229,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             detector = ready_detector(ticket, spec)
             return detect_region(source, detector, spec, request.x, request.y, request.w, request.h, frame=request.frame, cancel=ticket)
 
-        result = run_or_report(work, spec, request.group)
+        result = run_or_report(work, spec, request)
         if result.get("cancelled"):
             return result
         # Scored against every set, so the page can switch sets without running again
@@ -250,7 +252,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             detector = ready_detector(ticket, spec)
             return detect_frames(source, detector, spec, frames, request.x, request.y, request.w, request.h, cancel=ticket)
 
-        result = run_or_report(work, spec, request.group)
+        result = run_or_report(work, spec, request)
         if result.get("cancelled"):
             return result
         return {**result, "cancelled": False, "model": spec.id, "media": request.media,
@@ -261,8 +263,9 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         return runs.status()
 
     @app.post("/api/cancel")
-    def cancel() -> dict:
-        runs.cancel()
+    def cancel(run: str | None = Query(default=None, max_length=60)) -> dict:
+        """Stop every run, or only the one the page named run."""
+        runs.cancel(run)
         return {"cancelled": True}
 
     # ---- The add buttons ---------------------------------------------------------------------------
