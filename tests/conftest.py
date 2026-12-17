@@ -11,6 +11,12 @@ from inferra.server import create_app
 BASE_URL = "http://127.0.0.1:8800"  # a host the app accepts
 
 
+@pytest.fixture(autouse=True)
+def own_appearance(tmp_path_factory, monkeypatch) -> None:
+    """Keep the reader's real choice of light or dark out of every test."""
+    monkeypatch.setenv("APPEARANCE_DIR", str(tmp_path_factory.mktemp("appearance")))
+
+
 @pytest.fixture(scope="session")
 def demo_data(tmp_path_factory) -> Path:
     """A data folder whose "demo" project holds the generated picture, its annotation set and the video."""
