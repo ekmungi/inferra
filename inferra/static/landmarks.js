@@ -51,9 +51,9 @@ const pictureLandmarks = (() => {
         line: setLabel ? `${setLabel} marks none of them here` : "No human annotations to compare with" };
     }
     const missed = s.missed ? `${s.missed} of ${pointsText(s.marked)} not found` : "";
-    if (!s.compared) return { big: "–", label: `mean distance · ${output.name}`, line: missed };
+    if (!s.compared) return { big: "–", label: `mean radial error · ${output.name}`, line: missed };
     const largest = s.compared > 1 ? `largest ${distanceText(s.largest, mpp)} at ${s.worst}` : `at ${s.worst}`;
-    return { big: distanceText(s.mean, mpp), label: `mean distance · ${output.name}`, line: [largest, missed].filter(Boolean).join("; ") };
+    return { big: distanceText(s.mean, mpp), label: `mean radial error · ${output.name}`, line: [largest, missed].filter(Boolean).join("; ") };
   }
 
   /** The headline of one output of a human set. */
@@ -82,7 +82,7 @@ const pictureLandmarks = (() => {
   }
 
   /** The results window's headline. Distances across pictures stay in pixels: each may have its own resolution. */
-  const headline = (table) => (table.mean === null ? "Nothing to compare" : `Mean distance ${distanceText(table.mean)}`);
+  const headline = (table) => (table.mean === null ? "Nothing to compare" : `Mean radial error (MRE) ${distanceText(table.mean)}`);
 
   /** How many points were compared, the largest distance, the share within the distance and the points not found. */
   function detail(table) {
@@ -90,7 +90,7 @@ const pictureLandmarks = (() => {
     const pictures = `${table.with_both} ${table.with_both === 1 ? "picture" : "pictures"}`;
     const parts = [`${table.compared} of ${pointsText(table.marked)} in ${pictures} compared`];
     if (table.largest !== null) parts.push(`largest ${distanceText(table.largest)}`);
-    if (table.share !== null) parts.push(`${shareText(table.share)} within ${distanceText(table.within)}`);
+    if (table.share !== null) parts.push(`Success detection rate (SDR) ${shareText(table.share)} within ${distanceText(table.within)}`);
     if (table.missed) parts.push(`${table.missed} not found, and not in the mean`);
     return `${parts.join("; ")}.`;
   }

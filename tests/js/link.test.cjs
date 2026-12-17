@@ -90,3 +90,21 @@ test("the tidied address drops the run with the project", () => {
   assert.equal(link.tidied("http://127.0.0.1:8800/?project=abc&answers=exp-001-run-001"), "/");
   assert.equal(link.tidied("http://127.0.0.1:8800/?a=1&project=abc&answers=x#y"), "/?a=1#y");
 });
+
+// ---- One model, ready for a picture of your own: /?project=<id>&model=<model id> ----
+
+test("the asked model is read in lowercase, only with a project and not beside a run", () => {
+  assert.equal(link.askedModel("?project=x&model=Exp-007-onnx"), "exp-007-onnx");
+  assert.equal(link.askedModel("?model=unet"), null);
+  assert.equal(link.askedModel("?project=x&model="), null);
+  assert.equal(link.askedModel("?project=x&model=unet&answers=unet"), null);
+  assert.equal(link.tidied("http://127.0.0.1:8800/?project=x&model=unet"), "/");
+});
+
+test("a model that is ready asks for a picture, and any other says what is wrong", () => {
+  const offered = [{ id: "unet", name: "U-Net", available: true }, { id: "bad", available: false, error: "no weights" }];
+  assert.equal(link.modelState(offered, "unet").ready, true);
+  assert.ok(link.modelState(offered, "unet").text.includes("U-Net"));
+  assert.deepEqual([link.modelState(offered, "bad").ready, link.modelState(offered, "bad").text.includes("no weights")], [false, true]);
+  assert.ok(link.modelState([], "gone").text.includes('"gone"'));
+});

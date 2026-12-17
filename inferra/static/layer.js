@@ -1,12 +1,26 @@
 // Draws what a model found and what people annotated on a canvas laid over a pane's viewer. Each object is
 // drawn as its outline, else its box, when that is large enough on screen to read (shapes.js), else as a dot
-// for a model's find and a ring for a person's annotation. Correct matches may be dimmed or hidden. The canvas
+// for a model's find and a ring for a person's annotation. A missed object is a thick broken line in amber and a
+// false find is a pink cross, so the shape alone tells them apart (mark-kinds.js). The canvas
 // is redrawn whenever the view moves, so the marks stay on their objects while zooming, and only what is on
 // screen is drawn.
 
 const HALO = "rgba(0,0,0,0.7)"; // a dark halo keeps a pale line visible on a pale picture
 const FOUND_HALO = "rgba(0,0,0,0.6)";
 const DOT_EDGE = "rgba(0,0,0,0.85)";
+// The mistakes' own colours, from the shared look: the same in light and dark, because a picture's ground is too
+const mistakeColors = () => {
+  const style = getComputedStyle(document.documentElement);
+  return { missed: style.getPropertyValue("--missed").trim(), wrong: style.getPropertyValue("--wrong").trim() };
+};
+// How each kind is stroked, in screen pixels: the line, the dark halo around it, and the gaps of a broken line
+const STROKES = {
+  found: { line: 1.5, halo: 3.5, dash: [] }, ring: { line: 1.25, halo: 2.75, dash: [] },
+  missed: { line: 4, halo: 6.5, dash: [10, 6] }, wrong: { line: 3.5, halo: 6, dash: [] },
+};
+const RING_ALPHA = 0.6; // beside a model's finds a ring stays calm; where people's marks stand alone it is drawn in full
+const MISSED_MIN = 9; // the least radius of a missed object's ring on screen, so it is seen when zoomed out
+const CROSS_MIN = 6; // half the least width of a false find's cross on screen
 // A path takes this many points before a new one starts. Building one huge path slows down much faster than its
 // size grows: 5,000 outlines of 60 points took over a second as one path and about 8 ms as paths of 500 points
 const PATH_POINTS = 500;
@@ -57,14 +71,27 @@ function traceShape(path, item, shape, view, r) {
   return 4;
 }
 
+/** Add a cross around an item's centre to a path, its arms r long in each direction. Returns how many points it added. */
+function traceCross(path, item, view, r) {
+  const x = view.ox + item.x * view.scale, y = view.oy + item.y * view.scale;
+  path.moveTo(x - r, y - r);
+  path.lineTo(x + r, y + r);
+  path.moveTo(x + r, y - r);
+  path.lineTo(x - r, y + r);
+  return 4;
+}
+
 /** Stroke paths twice: every wide dark halo first, then the colour on top, so no halo covers a line. */
-function strokeWithHalo(ctx, paths, halo, haloWidth, color) {
-  ctx.lineWidth = haloWidth;
+function strokeWithHalo(ctx, paths, halo, color, { line, halo: wide, dash }) {
+  ctx.lineCap = dash.length ? "butt" : "round";
+  ctx.setLineDash(dash);
+  ctx.lineWidth = wide;
   ctx.strokeStyle = halo;
   paths.forEach((path) => ctx.stroke(path));
-  ctx.lineWidth = 2;
+  ctx.lineWidth = line;
   ctx.strokeStyle = color;
   paths.forEach((path) => ctx.stroke(path));
+  ctx.setLineDash([]);
 }
 
 class MarkLayer {
@@ -79,6 +106,7 @@ class MarkLayer {
     this.visible = new Set();
     this.ringRadius = 8;
     this.strengths = { dim: false, onlyMistakes: false };
+    this.kinds = markKinds.read(null); // which kinds of marks are drawn
     this.areas = []; // the areas drawn under the marks: [{canvas, rect: [x, y, width, height] in image pixels, strength}]
     this.areaStrength = 0.45;
     this.landmarks = []; // the landmarks drawn over everything else (landmark-layer.js)
@@ -106,7 +134,7 @@ class MarkLayer {
    * Replace what is drawn. colors maps class to colour; visible is the set of classes to show.
    * extra: marks, the people's marks; ringRadius, the pairing distance in image pixels, which is the
    * ring's size; onlyMistakes, which hides every mark and object that found a partner; dim, which draws them
-   * faint instead; markColors.
+   * faint instead; markColors; kinds, which kinds of marks the legend shows (mark-kinds.js), all without it.
    */
   show(objects, colors, visible, extra = {}) {
     this.objects = objects;
@@ -116,6 +144,7 @@ class MarkLayer {
     this.ringRadius = extra.ringRadius || 8;
     this.strengths = { dim: !!extra.dim, onlyMistakes: !!extra.onlyMistakes };
     this.markColors = extra.markColors || colors;
+    this.kinds = extra.kinds || markKinds.read(null);
     this.draw();
   }
 
@@ -134,27 +163,32 @@ class MarkLayer {
   addMap(map) { this.areas = [...this.areas, map]; }
 
   /**
-   * One batch per class, shape and strength for the items on screen, each a few paths of up to PATH_POINTS
-   * points: far faster than one path per item when there are thousands. Items of a hidden class, and correct
-   * matches hidden by onlyMistakes, are left out. r is a point's radius in screen pixels.
-   * Returns [{cls, shape, strength, paths}].
+   * One batch per class, kind, shape and strength for the items on screen, each a few paths of up to PATH_POINTS
+   * points: far faster than one path per item when there are thousands. Items of a hidden class or kind, and correct
+   * matches hidden by onlyMistakes, are left out. human says whether the items are human annotations, and radii holds
+   * a point's radius in screen pixels for each kind. A false find is always a cross, with its shape when that shows.
+   * Returns [{cls, kind, shape, strength, paths}].
    */
-  batches(items, view, r) {
+  batches(items, view, human, radii) {
     const out = new Map();
     for (const item of items) {
       if (!this.visible.has(item.cls)) continue;
-      const strength = shapes.strength(item, this.strengths);
+      const kind = markKinds.kindOf(item, human);
+      const strength = this.kinds[kind] ? shapes.strength(item, this.strengths) : 0;
       if (!strength) continue;
+      const r = radii[kind];
       const shape = shapes.shapeFor(item, view.scale);
       if (!shapeOnScreen(item, shape, view, r)) continue;
-      const key = `${shape}\n${strength}\n${item.cls}`;
-      if (!out.has(key)) out.set(key, { cls: item.cls, shape, strength, paths: [new Path2D()], size: 0 });
+      const key = `${shape}\n${kind}\n${strength}\n${item.cls}`;
+      if (!out.has(key)) out.set(key, { cls: item.cls, kind, shape, strength, paths: [new Path2D()], size: 0 });
       const batch = out.get(key);
       if (batch.size >= PATH_POINTS) {
         batch.paths.push(new Path2D());
         batch.size = 0;
       }
-      batch.size += traceShape(batch.paths[batch.paths.length - 1], item, shape, view, r);
+      const path = batch.paths[batch.paths.length - 1];
+      if (kind === "wrong") batch.size += traceCross(path, item, view, r);
+      if (kind !== "wrong" || shape !== "point") batch.size += traceShape(path, item, shape, view, r);
     }
     return [...out.values()];
   }
@@ -180,7 +214,8 @@ class MarkLayer {
     const origin = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0));
     const unit = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(1000, 0));
     const scale = (unit.x - origin.x) / 1000;
-    const view = { ox: origin.x, oy: origin.y, scale, width, height };
+    // A coordinate counts from the centre of the top-left pixel, which lies half a pixel inside the picture's corner
+    const half = scale / 2, view = { ox: origin.x + half, oy: origin.y + half, scale, width, height };
     const radius = Math.max(2.5, Math.min(7, 3 * Math.sqrt(scale)));
     const ring = Math.max(radius + 3, this.ringRadius * scale);
 
@@ -194,22 +229,26 @@ class MarkLayer {
     ctx.globalAlpha = 1;
 
     // People's marks first, as outlines, boxes or rings, so the models' marks sit on top
-    for (const batch of this.batches(this.marks, view, ring)) {
-      ctx.globalAlpha = batch.strength;
-      strokeWithHalo(ctx, batch.paths, HALO, 4.5, this.markColors[batch.cls] || "#ffffff");
+    const mistakes = mistakeColors();
+    const radii = { found: radius, ring, missed: Math.max(MISSED_MIN, ring), wrong: Math.max(CROSS_MIN, radius * 1.5) };
+    for (const batch of this.batches(this.marks, view, true, radii)) {
+      const calm = batch.kind === "ring" && this.objects.length > 0, stroke = batch.kind === "ring" && !calm ? STROKES.found : STROKES[batch.kind];
+      ctx.globalAlpha = batch.strength * (calm ? RING_ALPHA : 1);
+      strokeWithHalo(ctx, batch.paths, HALO, mistakes[batch.kind] || this.markColors[batch.cls] || PLAIN_COLOR, stroke);
     }
     // Outlines and boxes before dots, so a small find's dot is never hidden under a large one's line
-    const found = this.batches(this.objects, view, radius).sort((a, b) => (a.shape === "point") - (b.shape === "point"));
+    const last = (batch) => (batch.kind === "wrong" ? 2 : Number(batch.shape === "point")); // the mistakes on top
+    const found = this.batches(this.objects, view, false, radii).sort((a, b) => last(a) - last(b));
     for (const batch of found) {
       ctx.globalAlpha = batch.strength;
-      const color = this.colors[batch.cls] || "#ffffff";
-      if (batch.shape !== "point") { strokeWithHalo(ctx, batch.paths, FOUND_HALO, 4, color); continue; }
+      const color = mistakes[batch.kind] || this.colors[batch.cls] || PLAIN_COLOR;
+      if (batch.shape !== "point" || batch.kind === "wrong") { strokeWithHalo(ctx, batch.paths, FOUND_HALO, color, STROKES[batch.kind]); continue; }
       ctx.lineWidth = 1;
       ctx.strokeStyle = DOT_EDGE;
       ctx.fillStyle = color;
       batch.paths.forEach((path) => { ctx.fill(path); ctx.stroke(path); });
     }
     ctx.globalAlpha = 1;
-    landmarkLayer.draw(ctx, this.landmarks, ([x, y]) => [origin.x + x * scale, origin.y + y * scale]);
+    landmarkLayer.draw(ctx, this.landmarks, ([x, y]) => [view.ox + x * scale, view.oy + y * scale]);
   }
 }

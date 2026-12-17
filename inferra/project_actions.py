@@ -74,14 +74,21 @@ def _unchecked(project: Project, specs: list[ModelSpec]) -> list[str]:
     return [model for model in found if model is not None]
 
 
+def _cover(listed: Listed) -> str | None:
+    """The id of the file whose thumbnail stands for the project: its first picture, else its first file; None
+    without any."""
+    pictures = [item for item in listed.media if item.kind == "picture"] or list(listed.media)
+    return pictures[0].id if pictures else None
+
+
 def describe(listed: Listed, specs: list[ModelSpec], models_dir: Path | None) -> dict:
     """A project as the page's project list shows it, with its problems, the models it names that are missing, and
     the models its hand-over record says the exporter did not check, by Inferra's ids. "sets" are the human
-    annotation sets, and "answers" the sets of a model's stored answers."""
+    annotation sets, "answers" the sets of a model's stored answers, and "cover" the file to show for the project."""
     project = listed.project
     problems = [*listed.problems, *model_problems(project, {spec.id for spec in specs}, models_dir)]
     return {"id": project.id, "name": project.name, "note": project.note, "folder": str(project.folder),
-            "mpp": project.mpp, "files": len(listed.media), "kinds": dict(Counter(m.kind for m in listed.media)),
+            "mpp": project.mpp, "files": len(listed.media), "kinds": dict(Counter(m.kind for m in listed.media)), "cover": _cover(listed),
             "models": offered(project, specs), "layout": project.layout, "error": project.error,
             "sets": [_set_json(index) for index in listed.sets if not is_answers(index)],
             "answers": [answers_json(index) for index in listed.sets if is_answers(index)],

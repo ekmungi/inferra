@@ -1,6 +1,6 @@
-// What the results window shows for each kind of output across a project's pictures: the request that gives its
-// table, the texts over it, the drawn parts, and the pictures it lists. results-window.js holds the window.
-// A view is {path, word, cover, headline(table), detail(table), parts(table, cell, pick), list(table, cell)}: cover, when
+// What the results screen shows for each kind of output across a project's pictures: the request that gives its
+// table, the texts over it, the drawn parts, and the pictures it lists. results-screen.js draws the cards.
+// A view is {path, word, metrics: the metrics whose help stands under the texts, cover, headline(table), detail(table), parts(table, cell, pick), list(table, cell)}: cover, when
 // given, is the word for what one picture's reference holds; pick(cell) chooses a cell whose pictures are listed, and
 // list gives {title, rows, line(row), back: the button's text or ""}.
 
@@ -48,7 +48,7 @@ const resultViews = (() => {
   }
 
   views.set("label", {
-    path: "label-table", word: "label",
+    path: "label-table", word: "label", metrics: ["accuracy", "macro_f1"],
     headline: pictureLabels.headline,
     detail: (shown) => [pictureLabels.accuracyText(shown), pictureLabels.stepsText(shown)].filter(Boolean).join(". "),
     parts: (shown, cell, pick) => [...(pictureLabels.drawsGrid(shown) ? [grid(shown, cell, pick)] : []),
@@ -93,7 +93,7 @@ const resultViews = (() => {
   }
 
   views.set("number", {
-    path: "number-table", word: "number",
+    path: "number-table", word: "number", metrics: ["mae", "bias"],
     headline: pictureNumbers.headline,
     detail: pictureNumbers.biasText,
     parts: agreement,
@@ -113,15 +113,15 @@ const resultViews = (() => {
         ...(shown.within === null ? [] : [make("td", "num", p.share === null ? "–" : pictureLandmarks.shareText(p.share))]), make("td", "num", number(p.missed)));
       return row;
     });
-    return table([["", "Point"], ["num", "Mean"], ["num", "Largest"], ...(shown.within === null ? [] : [["num", "Within"]]), ["num", "Not found"]], rows);
+    return table([["", "Point"], ["num", "MRE"], ["num", "Largest"], ...(shown.within === null ? [] : [["num", "SDR"]]), ["num", "Not found"]], rows);
   }
 
   views.set("landmarks", {
-    path: "landmark-table", word: "landmarks", cover: "landmark",
+    path: "landmark-table", word: "landmarks", cover: "landmark", metrics: ["mre", "sdr"],
     headline: pictureLandmarks.headline,
     detail: pictureLandmarks.detail,
     parts: (shown) => (shown.marked ? [byPoint(shown)] : []),
-    list: (shown) => ({ title: `${number(shown.rows.length)} ${shown.rows.length === 1 ? "picture" : "pictures"}, the largest mean distance first`,
+    list: (shown) => ({ title: `${number(shown.rows.length)} ${shown.rows.length === 1 ? "picture" : "pictures"}, the largest mean radial error first`,
       rows: shown.rows, line: (r) => pictureLandmarks.pictureLine(r), back: "" }),
   });
 

@@ -1,41 +1,123 @@
 <!DOCTYPE html>
-<!-- Inferra's single page: toolbar, one to four linked panes, the video bar, the side panel, and the status bar. -->
+<!-- Inferra's single page: the top bar, the side panel, up to four linked panes over the strip of pictures, the results
+     screen, and the status bar. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inferra</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='7.5' fill='%230b7566'/%3E%3Cpath d='M7.5 12.5V9.5a2 2 0 0 1 2-2h3M19.5 7.5h3a2 2 0 0 1 2 2v3M24.5 19.5v3a2 2 0 0 1-2 2h-3M12.5 24.5h-3a2 2 0 0 1-2-2v-3' fill='none' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='16' r='4.6' fill='%23ffc94a'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="/static/icons/pod-tab.svg">
   <link rel="stylesheet" href="/look/look.css">
   <link rel="stylesheet" href="/look/letters.css">
   <script src="/look/look.js"></script>
   <script>look.wear("{{mode}}");</script>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/panes.css">
+  <link rel="stylesheet" href="/static/results.css">
+  <link rel="stylesheet" href="/static/overview.css">
+  <link rel="stylesheet" href="/static/windows.css">
 </head>
-<body>
+<body data-view="pictures">
   <header class="bar">
     <div class="brand">
-      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7.5" fill="#0b7566"/><path d="M7.5 12.5V9.5a2 2 0 0 1 2-2h3M19.5 7.5h3a2 2 0 0 1 2 2v3M24.5 19.5v3a2 2 0 0 1-2 2h-3M12.5 24.5h-3a2 2 0 0 1-2-2v-3" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="16" r="4.6" fill="#ffc94a"/></svg>
+      <img class="logo for-light" src="/static/icons/pod-light.svg" alt=""><img class="logo for-dark" src="/static/icons/pod-dark.svg" alt="">
       <div class="name"><h1>Inferra</h1><span class="version">v{{version}}</span></div>
-      <span class="tag">See what your models find</span>
     </div>
-    <div class="controls">
-      <div class="field">
-        <span id="layout-label">Panes</span>
-        <div id="layout" class="group" role="group" aria-labelledby="layout-label">
-          <button type="button" class="with-icon" data-count="1" aria-pressed="false" title="One pane" aria-label="One pane"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/></svg>1</button>
-          <button type="button" class="with-icon" data-count="2" aria-pressed="false" title="Two panes side by side" aria-label="Two panes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M12 5v14"/></svg>2</button>
-          <button type="button" class="with-icon" data-count="4" aria-pressed="false" title="Four panes" aria-label="Four panes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M12 5v14M3.5 12h17"/></svg>4</button>
+    <details id="new-project" class="pop">
+      <summary class="project-name" title="Projects: choose one, make a new one, open a project folder, or change this one"><b id="project-name">No project</b><i data-icon="right" class="i down"></i></summary>
+      <div class="pop-menu left">
+        <div id="project-list" class="project-list" role="group" aria-label="Projects"></div>
+        <hr>
+        <button type="button" id="all-projects" title="Every project as a card or in a detailed list">All projects…</button>
+        <button type="button" id="settings-button" title="Change this project's name, note, resolution, files and models">Project settings…</button>
+        <button type="button" id="new-project-button" title="Make a project: its name, its pictures, videos or slides, and its models, in one window">New project…</button>
+        <button type="button" id="open-project" title="Open a project folder from anywhere on this computer; a folder without a project file becomes a project">Open a project folder…</button>
+        <button type="button" id="close-project" title="Take this project out of the list. Its folder and project file stay as they are, and Open brings it back">Close this project</button>
+      </div>
+    </details>
+    <label class="field find"><i data-icon="search" class="i"></i><input id="find" type="search" placeholder="Find a picture" aria-label="Find a picture by its name" autocomplete="off" spellcheck="false"></label>
+    <div class="ends">
+      <div class="row only-pictures only-panes pane-count">
+        <span id="pane-count-name" class="quiet small">Panes</span>
+        <div id="pane-count" class="seg" role="group" aria-labelledby="pane-count-name">
+          <button type="button" data-count="1" aria-pressed="true">1</button>
+          <button type="button" data-count="2" aria-pressed="false">2</button>
+          <button type="button" data-count="3" aria-pressed="false">3</button>
+          <button type="button" data-count="4" aria-pressed="false">4</button>
+        </div>
+        <div id="pane-rows" class="seg modes" role="group" aria-label="How the panes stand">
+          <button type="button" data-rows="1" title="Side by side" aria-label="Side by side" aria-pressed="true"><i data-icon="columns"></i></button>
+          <button type="button" data-rows="2" title="In two rows" aria-label="In two rows" aria-pressed="false"><i data-icon="rows"></i></button>
         </div>
       </div>
-      <button id="select" type="button" class="with-icon" title="Drag on any pane to draw a region (or hold Shift and drag at any time)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5" stroke-dasharray="3.2 2.6"/></svg>Draw region</button>
-      <button id="run" class="primary with-icon" type="button" title="Run every pane's model on the region, or on what is on screen"><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg><span id="run-label">Run</span></button>
+      <div id="run-tools" class="row" hidden>
+        <button id="select" type="button" class="btn" title="Drag on any pane to draw a region (or hold Shift and drag at any time)"><i data-icon="region" class="i"></i><span>Draw a region</span></button>
+        <button id="run" class="btn main" type="button" title="Run every pane's model on the region, or on what is on screen"><span id="run-label">Run all</span></button>
+      </div>
+      <div id="views" class="seg" role="group" aria-label="What the page shows">
+        <button type="button" data-view="pictures" aria-pressed="true">Pictures</button>
+        <button type="button" data-view="results" aria-pressed="false">Results</button>
+      </div>
+      <div id="modes" class="seg modes" role="group" aria-label="Light or dark">
+        <button type="button" data-mode="light" title="Light" aria-label="Light"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.5v1.8M10 15.700v1.800M2.500 10h1.800M15.700 10h1.800M4.700 4.700l1.300 1.300M14 14l1.300 1.300M15.300 4.700L14 6M6 14l-1.300 1.300"/></svg></button>
+        <button type="button" data-mode="dark" title="Dark" aria-label="Dark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.500 12.200A7 7 0 0 1 7.800 3.500a7 7 0 1 0 8.700 8.700z"/></svg></button>
+        <button type="button" data-mode="auto" title="As the computer" aria-label="As the computer"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="10" rx="1.500"/><path d="M7 16.500h6"/></svg></button>
+      </div>
     </div>
   </header>
   <main>
-    <div class="work">
-      <div id="panes" class="panes" data-count="1">
-        <p id="hint" class="hint"></p>
+    <aside class="side" aria-label="Models and marks">
+      <section class="only-pictures">
+        <div class="side-head"><h3><button type="button" class="fold" data-fold="models" aria-expanded="true">Models<i data-icon="right" class="i turn"></i></button></h3><span id="score-name" class="side-right"></span><button id="add-model" class="icon s" type="button" title="Add a model folder: a folder holding a model.json and its Python file. Its model joins this project" aria-label="Add a model folder"><i data-icon="plus" class="i"></i></button></div>
+        <div id="model-list" class="choices" role="group" aria-label="Models shown beside each other, up to four panes"></div>
+      </section>
+      <section class="only-pictures">
+        <h3><button type="button" class="fold" data-fold="sets" aria-expanded="true">Human annotations<i data-icon="right" class="i turn"></i></button></h3>
+        <div id="set-list" class="choices" role="group" aria-label="Human annotation sets of this project"></div>
+        <div id="marks-set-row" class="side-row" hidden>
+          <label for="marks-set">Compare with</label>
+          <select id="marks-set" class="pick" title="The set of human annotations the models' panes show and are scored against"></select>
+        </div>
+      </section>
+      <section id="display-body" class="only-pictures only-panes">
+        <h3><button type="button" class="fold" data-fold="display" aria-expanded="true">Marks<i data-icon="right" class="i turn"></i></button></h3>
+        <div id="marks" class="layers" role="group" aria-label="Marks shown on the pictures">
+          <button type="button" data-mark="found" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".7"/><circle cx="10" cy="10" r="3" fill="currentColor"/></svg><span>Found</span></button>
+          <button type="button" data-mark="missed" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="sign-missed" cx="10" cy="10" r="7" fill="none" stroke-width="3" stroke-dasharray="5 2.8"/></svg><span>Missed</span></button>
+          <button type="button" data-mark="wrong" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="sign-wrong" d="M5 5l10 10M15 5L5 15" stroke-width="3" stroke-linecap="round"/></svg><span>False find</span></button>
+          <button type="button" data-mark="ring" aria-pressed="true" id="ring-switch"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Human annotation</span></button>
+        </div>
+        <label class="side-check needs-marks"><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
+        <label class="side-check needs-marks" title="A model's find and a human annotation that match are drawn faint, so the missed and false ones stand out"><input id="dim-correct" type="checkbox"> Dim the correct ones</label>
+        <label class="side-check needs-marks" title="A find and a human annotation pair when their outlines or boxes overlap by at least half, not when their centres are near. It needs an outline or a box on every find and every annotation; otherwise they pair by distance, and the details of the pane say so."><input id="by-overlap" type="checkbox"> Pair by overlap of the shapes</label>
+        <p id="no-marks-note" class="small quiet" hidden>This file has no human annotations, so there is nothing to score the models against. Add annotations made with another tool in Project settings, part 2.</p>
+      </section>
+      <section id="maps" class="only-pictures only-panes" hidden>
+        <h3><button type="button" class="fold" data-fold="maps" aria-expanded="true">Areas and heat maps<i data-icon="right" class="i turn"></i></button></h3>
+        <label id="areas-row" class="side-slide" title="How strongly areas, a class for each pixel, are drawn over the picture. Each class has a box in the details of the pane to hide it.">Areas <input id="areas-strength" type="range" min="0" max="100" step="5" value="45" aria-label="How strongly areas are drawn over the picture"></label>
+        <label class="side-slide heat-row" title="How strongly a heat map, a strength for each pixel, is drawn over the picture. The details of the pane choose the map.">Heat maps <input id="heat-strength" type="range" min="0" max="100" step="5" value="80" aria-label="How strongly heat maps are drawn over the picture"></label>
+        <label class="side-slide heat-row" title="Nothing of a heat map is drawn where it is weaker than this share of its strongest value.">Leave out below <input id="heat-cut" type="range" min="0" max="95" step="5" value="10" aria-label="The share of the strongest value below which nothing of a heat map is drawn"></label>
+      </section>
+      <section id="colours" class="only-pictures only-panes" hidden>
+        <h3><button type="button" class="fold" data-fold="colours" aria-expanded="true">Colours of the classes<i data-icon="right" class="i turn"></i></button></h3>
+          <table class="colors">
+            <thead><tr><th>Class</th><th class="pick">Found</th><th class="pick" title="Human annotations">Human</th></tr></thead>
+            <tbody id="color-rows"></tbody>
+          </table>
+          <button id="reset-colors" class="btn" type="button">Use the standard colours</button>
+      </section>
+      <section class="only-results">
+        <div class="side-head"><h3>Models</h3><span id="result-score-name" class="side-right"></span></div>
+        <div id="result-models" class="choices" role="group" aria-label="Models with stored answers"></div>
+      </section>
+      <p class="small quiet side-foot">Inferra runs on this computer only. A model's results are for testing, not for decisions about people.</p>
+    </aside>
+    <div class="desk only-pictures only-panes">
+      <div class="stage">
+        <div id="panes" class="panes" data-count="1">
+          <p id="hint" class="hint"></p>
+        </div>
+        <div class="messages"><p id="notice" class="notice" aria-live="polite"></p><p id="error" class="error" role="alert"></p></div>
       </div>
       <div id="video-bar" class="video-bar" hidden>
         <button id="back" type="button" title="One frame back (left arrow)" aria-label="One frame back">◀︎❙</button>
@@ -50,100 +132,32 @@
           <button id="run-range" type="button" title="Run every pane's model on the same region of each frame in the range">Run range</button>
         </span>
       </div>
+      <section id="strip" class="strip" aria-label="Pictures of this project">
+        <div class="strip-head">
+          <div class="seg" role="group" aria-label="Which pictures are shown">
+            <button id="all-files" type="button" aria-pressed="true">All <span id="file-count" class="num"></span></button>
+            <button id="wrong-files" type="button" aria-pressed="false" title="Only pictures in which a shown model misses something or finds something wrongly">With mistakes <span id="wrong-count" class="num"></span></button>
+          </div>
+          <div class="row">
+            <button id="overview-button" type="button" class="btn" title="Every picture as a card or in a detailed list, the worst first">Overview</button>
+            <details id="add" class="pop">
+              <summary class="btn" title="Add pictures, videos or slides to this project"><i data-icon="plus" class="i"></i>Add pictures</summary>
+              <div class="pop-menu up">
+                <button type="button" data-kind="folder">Add a folder…</button>
+                <button type="button" data-kind="files">Add pictures, videos or slides…</button>
+                <p class="small quiet">They stay where they are; nothing is copied.</p>
+              </div>
+            </details>
+            <button id="file-before" class="icon s" type="button" title="Picture before (left arrow)" aria-label="Picture before"><i data-icon="right" class="i back"></i></button>
+            <span id="file-name" class="num small file-name"></span>
+            <button id="file-after" class="icon s" type="button" title="Next picture (right arrow)" aria-label="Next picture"><i data-icon="right" class="i"></i></button>
+          </div>
+        </div>
+        <div id="files" class="thumbs"></div>
+      </section>
     </div>
-    <aside class="side">
-      <section class="block" data-block="project">
-      <div class="block-head">
-        <label for="projects" class="block-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a1.5 1.5 0 0 1 1.5-1.5H9l2 2h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>Project</label>
-      </div>
-      <div class="projects-row">
-        <select id="projects" title="The open project: its files and its models"></select>
-        <details id="new-project" class="pop">
-          <summary class="icon-button" title="Projects: make a new one, open a project folder, or close this one" aria-label="Project menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a1.5 1.5 0 0 1 1.5-1.5H9l2 2h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10.5v6M9 13.5h6"/></svg></summary>
-          <div class="pop-menu">
-            <button type="button" id="new-project-button" title="Make a project: its name, its pictures, videos or slides, and its models, in one window">New project…</button>
-            <button type="button" id="settings-button" title="Change this project's name, note, resolution, files and models">Project settings…</button>
-            <hr>
-            <button type="button" id="open-project" title="Open a project folder from anywhere on this computer; a folder without a project file becomes a project">Open a project folder…</button>
-            <button type="button" id="close-project" title="Take this project out of the picker. Its folder and project file stay as they are, and Open brings it back">Close this project</button>
-          </div>
-        </details>
-      </div>
-      </section>
-      <section id="notice" class="muted small" aria-live="polite"></section>
-      <section id="error" class="error" role="alert"></section>
-      <section class="block grow" data-block="files">
-      <div class="block-head">
-        <button type="button" class="block-toggle" aria-expanded="true" aria-controls="files-body" title="Fold or open files"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M3.5 18l5-5 3.5 3.5 2.5-2.5 5 5"/></svg><span class="block-title">Files</span><span id="file-count" class="count num"></span></button>
-        <details id="add" class="pop">
-          <summary class="icon-button" title="Add pictures, videos or slides to this project" aria-label="Add pictures, videos or slides to this project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5H4.5A1.5 1.5 0 0 0 3 6v12a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 19 18v-7"/><circle cx="8.5" cy="10" r="1.6"/><path d="M3.5 18l5-5 3.5 3.5 2.5-2.5 4.5 4.5"/><path d="M19 2.5v6M16 5.5h6"/></svg></summary>
-          <div class="pop-menu">
-            <button type="button" data-kind="folder">Add a folder…</button>
-            <button type="button" data-kind="files">Add pictures, videos or slides…</button>
-            <p class="small muted">They stay where they are; nothing is copied.</p>
-          </div>
-        </details>
-      </div>
-      <div id="files-body" class="block-body">
-        <div id="files" class="thumbs" aria-label="Files of this project"></div>
-      </div>
-      </section>
-      <section class="block" data-block="sets">
-      <div class="block-head">
-        <button type="button" class="block-toggle" aria-expanded="true" aria-controls="sets-body" title="Fold or open human annotations"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/></svg><span class="block-title">Human annotations</span><span id="set-count" class="count num"></span></button>
-      </div>
-      <div id="sets-body" class="block-body">
-        <ul id="set-list" class="set-list" aria-label="Human annotation sets of this project"></ul>
-      </div>
-      </section>
-      <section class="block" data-block="models">
-      <div class="block-head">
-        <button type="button" class="block-toggle" aria-expanded="true" aria-controls="models-body" title="Fold or open models"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.6"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/></svg><span class="block-title">Models</span><span id="model-count" class="count num"></span></button>
-        <button id="add-model" class="icon-button" type="button" title="Add a model folder: a folder holding a model.json and its Python file. Its model joins this project" aria-label="Add a model folder"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="11" height="11" rx="1.5"/><rect x="8.5" y="8.5" width="4" height="4" rx="0.5"/><path d="M8.5 2v3M12.5 2v3M8.5 16v3M12.5 16v3M2 8.5h3M2 12.5h3M16 8.5h3M16 12.5h1.5"/><path d="M20 15v6M17 18h6"/></svg></button>
-      </div>
-      <div id="models-body" class="block-body">
-        <ul id="model-list" class="model-list" aria-label="Models of this project"></ul>
-      </div>
-      </section>
-      <section class="block" data-block="display">
-      <div class="block-head">
-        <button type="button" class="block-toggle" aria-expanded="true" aria-controls="display-body" title="Fold or open display"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="block-title">Display</span></button>
-      </div>
-      <div id="display-body" class="block-body display">
-        <div class="legend small">
-          <span class="needs-marks"><i class="glyph ring" aria-hidden="true"></i>Human annotation: a ring as wide as the matching distance</span>
-          <span><i class="glyph dot" aria-hidden="true"></i>Found by a model</span>
-          <span><i class="glyph box" aria-hidden="true"></i>Found by a model, drawn as its box when the box is large enough on screen</span>
-          <span><i class="glyph outline" aria-hidden="true"></i>An object's outline, for a human annotation or a model's find, drawn when it is large enough on screen</span>
-        </div>
-        <label class="needs-marks"><input id="show-marks" type="checkbox" checked> Show the human annotations on the models' panes</label>
-        <div id="marks-set-row" class="set-row needs-marks" hidden>
-          <label for="marks-set" class="muted">Set</label>
-          <select id="marks-set" title="The set of human annotations the models' panes show and are scored against"></select>
-        </div>
-        <label class="needs-marks"><input id="only-mistakes" type="checkbox"> Show only mistakes</label>
-        <label class="needs-marks" title="A model's find and a human annotation that match are drawn faint, so the missed and extra ones stand out"><input id="dim-correct" type="checkbox"> Dim the correct ones</label>
-        <label class="needs-marks" title="A find and a human annotation pair when their outlines or boxes overlap by at least half, not when their centres are near. It needs an outline or a box on every find and every annotation; otherwise they pair by distance, and the card says so."><input id="by-overlap" type="checkbox"> Pair by how much the shapes overlap</label>
-        <label class="areas-row" title="How strongly areas, a class for each pixel, are drawn over the picture. Each class has a box in the pane's card to hide it.">Areas <input id="areas-strength" type="range" min="0" max="100" step="5" value="45" aria-label="How strongly areas are drawn over the picture"></label>
-        <label class="areas-row" title="How strongly a heat map, a strength for each pixel, is drawn over the picture. The pane's card chooses the map.">Heat maps <input id="heat-strength" type="range" min="0" max="100" step="5" value="80" aria-label="How strongly heat maps are drawn over the picture"></label>
-        <label class="areas-row" title="Nothing of a heat map is drawn where it is weaker than this share of its strongest value.">Leave out below <input id="heat-cut" type="range" min="0" max="95" step="5" value="10" aria-label="The share of the strongest value below which nothing of a heat map is drawn"></label>
-        <p id="no-marks-note" class="small muted" hidden>This file has no human annotations, so there is nothing to show or to score the models against. Add annotations made with another tool in Project settings, part 2.</p>
-      </div>
-      </section>
-      <section class="block" data-block="colours">
-      <div class="block-head">
-        <button type="button" class="block-toggle" aria-expanded="true" aria-controls="colours-body" title="Fold or open class colours"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10" cy="7.5" r="1.2"/><circle cx="14.5" cy="7.5" r="1.2"/></svg><span class="block-title">Class colours</span></button>
-      </div>
-      <div id="colours-body" class="block-body colors">
-        <table>
-          <thead><tr><th>Class</th><th class="pick">Found</th><th class="pick" title="Human annotations">Human</th></tr></thead>
-          <tbody id="color-rows"></tbody>
-        </table>
-        <button id="reset-colors" type="button">Use the standard colours</button>
-      </div>
-      </section>
-      <footer class="small muted">Inferra runs on this computer only. A model's results are for testing, not for decisions about people.</footer>
-    </aside>
+    <section id="results" class="page only-results" aria-live="polite"></section>
+    <section id="overview" class="page only-overview" aria-label="Overview"></section>
   </main>
   <footer id="status" class="status-bar">
     <span id="status-text" class="status-text"></span>
@@ -164,7 +178,7 @@
         <input id="pw-name" type="text" maxlength="60" placeholder="Viral plaques" autocomplete="off" spellcheck="false">
       </div>
       <div class="pw-row">
-        <label for="pw-note">Note <span class="muted">(optional)</span></label>
+        <label for="pw-note">Note <span class="quiet">(optional)</span></label>
         <input id="pw-note" type="text" maxlength="400" placeholder="What this project tests" autocomplete="off">
       </div>
       <div class="pw-row" id="pw-place-row">
@@ -174,20 +188,20 @@
       </div>
       <section class="pw-part">
         <h3><span class="pw-step">1</span>Pictures, videos and slides</h3>
-        <p id="pw-files-now" class="small muted"></p>
+        <p id="pw-files-now" class="small quiet"></p>
         <div class="pw-buttons">
           <button type="button" data-pw-kind="folder">Add a folder…</button>
           <button type="button" data-pw-kind="files">Add files…</button>
         </div>
         <ul id="pw-files" class="pw-list"></ul>
-        <p class="small muted">They stay where they are; nothing is copied.</p>
+        <p class="small quiet">They stay where they are; nothing is copied.</p>
         <div class="pw-row">
-          <label for="pw-mpp">Resolution <span class="muted">(µm per pixel, optional)</span></label>
+          <label for="pw-mpp">Resolution <span class="quiet">(µm per pixel, optional)</span></label>
           <input id="pw-mpp" type="number" min="0" step="any" placeholder="0.25">
         </div>
       </section>
       <section class="pw-part">
-        <h3><span class="pw-step">2</span>Annotations <span class="muted pw-optional">(optional)</span></h3>
+        <h3><span class="pw-step">2</span>Annotations <span class="quiet pw-optional">(optional)</span></h3>
         <div class="pw-buttons">
           <button type="button" data-pw-kind="annotation-files" title="Inferra's own annotation files, CSV of points, COCO JSON, QuPath GeoJSON, or mask pictures">Add annotation files…</button>
           <button type="button" data-pw-kind="annotation-folder" title="A folder with one annotation file or mask picture per picture, matched by file name">Add a folder of annotations…</button>
@@ -201,46 +215,33 @@
           <datalist id="pw-set-labels"></datalist>
         </div>
         <div class="pw-row">
-          <label for="pw-distance">Matching distance <span class="muted">(pixels)</span></label>
+          <label for="pw-distance">Matching distance <span class="quiet">(pixels)</span></label>
           <input id="pw-distance" type="number" min="1" step="any" value="10" title="A model's find counts as right when it lies within this distance of a human annotation">
         </div>
-        <p class="small muted">Each annotated object keeps its outline or box when the file has one, and is matched to a picture by file name. The annotations are saved in the project folder, in the set named here.</p>
+        <p class="small quiet">Each annotated object keeps its outline or box when the file has one, and is matched to a picture by file name. The annotations are saved in the project folder, in the set named here.</p>
       </section>
       <section class="pw-part">
         <h3><span class="pw-step">3</span>Models</h3>
         <ul id="pw-models" class="pw-list pw-ticks"></ul>
         <div class="pw-buttons"><button type="button" id="pw-model-button">Add a model folder…</button></div>
-        <p class="small muted">The ticked models fill the panes in this order, after the human annotations when a file has some.</p>
+        <p class="small quiet">The ticked models fill the panes in this order, after the human annotations when a file has some.</p>
       </section>
       <p id="pw-error" class="error small" role="alert"></p>
       <div class="pw-footer">
-        <button type="button" id="pw-cancel">Cancel</button>
-        <button type="submit" id="pw-save" class="primary">Create the project</button>
+        <button type="button" id="pw-cancel" class="btn">Cancel</button>
+        <button type="submit" id="pw-save" class="btn main">Create the project</button>
       </div>
     </form>
   </dialog>
-  <dialog id="results-window" class="results-window" aria-labelledby="rw-title">
-    <div class="rw-body">
-      <h2 id="rw-title">Results across this project's pictures</h2>
-      <p id="rw-what" class="small muted"></p>
-      <p id="rw-headline" class="rw-headline num"></p>
-      <p id="rw-detail" class="num"></p>
-      <p id="rw-cover" class="small muted"></p>
-      <div id="rw-parts" class="rw-parts"></div>
-      <div class="rw-list-head">
-        <h3 id="rw-list-title"></h3>
-        <button type="button" id="rw-back" hidden></button>
-      </div>
-      <ul id="rw-list" class="rw-list"></ul>
-      <p id="rw-more" class="small muted"></p>
-      <div class="pw-footer">
-        <button type="button" id="rw-close">Close</button>
-      </div>
-    </div>
-  </dialog>
+  <div id="help" class="help" role="dialog" aria-label="What this number means" popover></div>
   <script src="/static/vendor/openseadragon.min.js"></script>
   <script src="/static/util.js"></script>
+  <script src="/static/icons.js"></script>
   <script src="/static/classes.js"></script>
+  <script src="/static/mark-kinds.js"></script>
+  <script src="/static/metrics.js"></script>
+  <script src="/static/help.js"></script>
+  <script src="/static/picture-list.js"></script>
   <script src="/static/geometry.js"></script>
   <script src="/static/frames.js"></script>
   <script src="/static/shapes.js"></script>
@@ -266,15 +267,23 @@
   <script src="/static/pane.js"></script>
   <script src="/static/folds.js"></script>
   <script src="/static/panel.js"></script>
+  <script src="/static/choices.js"></script>
+  <script src="/static/strip.js"></script>
   <script src="/static/status.js"></script>
+  <script src="/static/pane-menu.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/line-up.js"></script>
   <script src="/static/split.js"></script>
   <script src="/static/region.js"></script>
   <script src="/static/video.js"></script>
   <script src="/static/project-window.js"></script>
   <script src="/static/result-views.js"></script>
-  <script src="/static/results-window.js"></script>
+  <script src="/static/object-results.js"></script>
+  <script src="/static/results-screen.js"></script>
+  <script src="/static/overview-rows.js"></script>
+  <script src="/static/overview.js"></script>
   <script src="/static/link.js"></script>
+  <script src="/static/mode.js"></script>
   <script src="/static/runs.js"></script>
 </body>
 </html>

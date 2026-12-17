@@ -15,15 +15,17 @@ const statusBar = (() => {
     return n ? `${number(n)} ${n === 1 ? one : many}` : `no ${many}`;
   }
 
-  /** "Viral plaques: 21 pictures, 1 annotation set, 2 models"; kinds of file the project lacks are left out.
-   * Like a missing picture, a missing model is not counted: the warning names it, once for each model. */
+  /** "Viral plaques: 21 pictures, 1 annotation set, 2 models"; kinds of file the project lacks are left out, and so is "no
+   * models" in a project that holds the stored answers of models, which are then counted. Like a missing picture, a missing model is not counted: the warning names it, once for each model. */
   function summary(project) {
     const kinds = project.kinds || {};
     const files = KINDS.filter(([kind]) => kinds[kind]).map(([kind, one, many]) => counted(kinds[kind], one, many));
     const lost = (project.problems || []).filter((p) => p.section === "models").length;
     const models = Math.max(0, (project.models || []).length - lost);
+    const answers = (project.answers || []).length;
     const parts = [...(files.length ? files : ["no files"]), counted((project.sets || []).length, "annotation set", "annotation sets"),
-      counted(models, "model", "models")];
+      ...(models || !answers ? [counted(models, "model", "models")] : []),
+      ...(answers ? [`stored answers of ${counted(answers, "model", "models")}`] : [])];
     return `${project.name}: ${parts.join(", ")}`;
   }
 

@@ -125,5 +125,5 @@ def test_the_page_loads_the_label_scripts_before_the_scripts_that_use_them(pets)
     client, _ = pets
     html = client.get("/").text
     order = [html.index(f'/static/{name}.js"') for name in
-             ("sets", "labels", "tables", "cards", "label-cards", "pane", "app", "results-window", "runs")]
-    assert order == sorted(order) and 'id="results-window"' in html
+             ("sets", "labels", "tables", "cards", "label-cards", "pane", "app", "results-screen", "runs")]
+    assert order == sorted(order) and 'id="results"' in html

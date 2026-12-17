@@ -1,6 +1,7 @@
 // The address that opens the page on one project, /?project=<id>, and on the stored answers of one run in it,
-// /?project=<id>&answers=<model id> (docs/export-contract.md, section 8): which project and which answers the page
-// opens, the message for one it does not have, and the address once both are read.
+// /?project=<id>&answers=<model id>, or with one model ready for a picture of your own, /?project=<id>&model=<model id>
+// (docs/export-contract.md, section 8): what the page opens, the message for what it does not have, and the address
+// once all is read.
 
 const link = (() => {
   const ID_SHOWN = 80; // characters of an unknown id the message shows
@@ -16,6 +17,22 @@ const link = (() => {
   function askedAnswers(search) {
     const value = new URLSearchParams(search).get("answers");
     return value && asked(search) !== null ? value.toLowerCase() : null;
+  }
+
+  /** The id of the model the address asks to open with, in lowercase, or null. It counts only beside a project, and not
+   *  beside a run, whose stored answers come first. */
+  function askedModel(search) {
+    const value = new URLSearchParams(search).get("model");
+    return value && asked(search) !== null && askedAnswers(search) === null ? value.toLowerCase() : null;
+  }
+
+  /** What to say above the panes for an asked model, and whether it can be opened: {ready, text}. offered holds the
+   *  project's models. */
+  function modelState(offered, id) {
+    const model = offered.find((m) => m.id === id);
+    if (!model) return { ready: false, text: `This project does not offer the model "${shortened(id)}", or its folder is missing.` };
+    if (!model.available) return { ready: false, text: `The model "${shortened(id)}" cannot run: ${model.error || "Inferra cannot read it."}` };
+    return { ready: true, text: `Add your own picture below, then press its run button to see what ${model.name || id} finds.` };
   }
 
   /** The asked run's entry among a project's stored answers ({id, model}); null when none is asked or held. */
@@ -53,10 +70,11 @@ const link = (() => {
     const url = new URL(href);
     url.searchParams.delete("project");
     url.searchParams.delete("answers");
+    url.searchParams.delete("model");
     return url.pathname + url.search + url.hash;
   }
 
-  return { ID_SHOWN, asked, askedAnswers, answersFor, choose, missing, missingAnswers, tidied };
+  return { ID_SHOWN, asked, askedAnswers, askedModel, answersFor, choose, missing, missingAnswers, modelState, tidied };
 })();
 
 if (typeof module !== "undefined") module.exports = link; // for the tests, which run in Node

@@ -1,4 +1,39 @@
 # Changelog
+## 0.13.0 (not released yet)
+
+- **A new look.** The page has one top bar, a side panel, the panes, and the pictures in a strip at the bottom, in a
+  light and a dark look. The sun, the moon and the screen at the top right choose between light, dark and what the
+  computer uses. The pictures stand on the same dark ground in both. The icon is now an open pod.
+- **One to four panes, in the shape you want.** The buttons 1 to 4 now include three panes. Two buttons beside them
+  put the panes side by side or in two rows, remembered for each number of panes. Ticking a model or a set of human
+  annotations in the side panel also gives it a pane.
+- **Each pane has its own run button.** The arrow beside a model's name runs that model alone, or stops it. Run all
+  runs every pane. Choosing in a pane's list what another pane shows makes the two change places.
+- **Stopping one run leaves the others alone.** Before, the server could only stop every run. A pane whose new run is
+  stopped or fails shows the result it had before.
+- **Mistakes are drawn by kind.** A missed object is a broken amber ring and a false find a pink cross, and each kind
+  can be hidden. In a project with one class, a find is a white dot, and the standard class colours leave out yellow, orange and
+  pink, so that amber and pink mean a mistake only. Colours chosen by a person or given by a model stay.
+- **The strip shows where a model is wrong**, filters the pictures with mistakes, and searches by name. The arrow keys
+  step through the pictures, and through the frames in a video.
+- **All pictures and all projects as cards or as a list.** Overview above the strip shows every picture as a card, or in
+  a list with the objects found, missed and found falsely by one model; each column sorts, and the worst pictures come
+  first. All projects, in the menu behind the project's name, does the same for the projects. The page keeps the
+  choice for each.
+- **Results for found objects across a project.** A results screen replaces the results window. For stored answers it
+  gives the F1 score, recall, precision and count accuracy with 95% intervals, the pictures with a mistake, the
+  confusion matrix of the counts, and all models on one scale, beside the cards for labels, numbers and landmarks.
+- **`inferra open --model <model id>`** opens a project with one model chosen and the menu for adding a picture open, to
+  try a model on a picture of your own. A model that is missing or cannot run is refused with a sentence that says why.
+- **An added picture opens at once**, the first one when you add several.
+- **Metrics carry their scientific names**, such as mean absolute error (MAE), mean radial error (MRE) and IoU, and a
+  click on a name says what it means and how it is computed. The values themselves are computed as before.
+- **A label and a number carry their verdict in the head of the pane**, such as "annotated middle" or "3 months too high".
+  A pane whose model has not run yet says so.
+- **Marks stand on the centre of their pixel.** They stood half a pixel too far up and to the left, which shows on very
+  small pictures only. The counts and scores are not changed by it.
+- **Opening another picture keeps the whole picture in view** when the panes change their size.
+
 ## 0.12.1 (2026-12-16)
 
 - **A new icon** in the browser tab and beside the name at the top: the frame around what the model found, on a green

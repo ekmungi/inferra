@@ -28,6 +28,10 @@ test("the bar says what the project holds", () => {
     "Slides: 1,200 pictures, 1 slide, 2 videos, no annotation sets, no models");
   assert.equal(statusBar.summary({ name: "Empty", kinds: {}, sets: [], models: [] }),
     "Empty: no files, no annotation sets, no models");
+  const stored = { name: "Dots", kinds: { picture: 60 }, sets: [{}], answers: [{}, {}] };
+  assert.equal(statusBar.summary({ ...stored, models: [] }), "Dots: 60 pictures, 1 annotation set, stored answers of 2 models");
+  assert.equal(statusBar.summary({ ...stored, models: ["a"] }),
+    "Dots: 60 pictures, 1 annotation set, 1 model, stored answers of 2 models");
   // a model the project names but Inferra cannot find is not counted, as missing pictures are not
   assert.equal(statusBar.summary({ name: "Plates", kinds: { picture: 1 }, sets: [], models: ["a", "x"],
     problems: [missing, missingModel] }), "Plates: 1 picture, no annotation sets, 1 model");

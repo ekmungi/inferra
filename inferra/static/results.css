@@ -1,0 +1,88 @@
+/* The results screen: the metrics, the pictures with a mistake, the confusion matrix, and all models on one scale. */
+.page { min-width: 0; min-height: 0; overflow-y: auto; padding: 24px; }
+.page > * { max-width: 1560px; margin-inline: auto; }
+.title { margin-bottom: 18px; }
+.title p { max-width: 900px; margin-top: 4px; }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
+.w12 { grid-column: span 12; }
+.w7 { grid-column: span 7; }
+.w5 { grid-column: span 5; }
+.page .card { display: flex; flex-direction: column; min-width: 0; padding: var(--pad); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); box-shadow: var(--lift); }
+.page .card > header { margin-bottom: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
+.tile { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); box-shadow: var(--lift); }
+.tile .metric { color: var(--strong); font-size: var(--t-body); font-weight: 600; }
+.tile .help-sign { color: var(--quiet); }
+.tile .big { margin: 2px 0; color: var(--strong); font-size: var(--t-head); font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+
+/* The pictures with a mistake, each with the marks drawn over it as in a pane. */
+.wrongs { flex: 1; display: flex; gap: 14px; margin: 0 calc(var(--pad) * -1); padding: 2px var(--pad) 8px; overflow-x: auto; }
+.wrong-picture { flex: none; display: flex; flex-direction: column; width: 244px; padding: 0 0 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; transition: transform var(--calm) var(--ease), border-color var(--quick); }
+.wrong-picture:hover { border-color: var(--accent); transform: translateY(-2px); }
+.square { position: relative; flex: 1; display: grid; place-items: center; min-height: 242px; padding: 10px; background: var(--picture-ground); }
+.square img, .square .over { grid-area: 1 / 1; width: 222px; height: 222px; border-radius: 4px; object-fit: contain; }
+.over { overflow: visible; }
+.over * { fill: none; vector-effect: non-scaling-stroke; }
+.over .ring { opacity: .6; stroke: #dfe6f5; stroke-width: 1.2; }
+.over .found { fill: #fff; stroke: #0c0d0f; stroke-width: 1; }
+.over .missed { stroke: var(--missed); stroke-width: 3.5; stroke-dasharray: 8 5; }
+.over .wrong { stroke: var(--wrong); stroke-width: 3.5; stroke-linecap: round; }
+.wrong-text { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 10px 12px 0; }
+.wrong-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { width: 100%; padding: 40px 0; text-align: center; }
+
+/* The confusion matrix of the counts: the diagonal in the accent colour, everything beside it in amber. */
+.matrix { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 8px; margin: auto 0; }
+.matrix .up { text-align: center; transform: rotate(180deg); writing-mode: vertical-rl; }
+.matrix .along { grid-column: 2; text-align: center; }
+.matrix table { table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
+.matrix th { padding: 2px; border: 0; text-align: center; }
+.matrix td { height: 28px; padding: 0; border: 0; border-radius: 5px; background: color-mix(in oklab, var(--ink) 4%, transparent); text-align: center; font-variant-numeric: tabular-nums; }
+.matrix td.right:not(:empty) { background: color-mix(in oklab, var(--accent) 30%, var(--card)); color: var(--strong); font-weight: 600; }
+.matrix td.off { background: color-mix(in oklab, var(--missed-ink) 26%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--missed-ink) 75%, transparent); color: var(--strong); font-weight: 600; }
+
+/* All models on one scale. Each row is a button, the chosen one carries the golden dot. */
+.scale { display: grid; gap: 1px; }
+.scale-row { display: grid; grid-template-columns: 220px minmax(0, 1fr) 64px; align-items: center; gap: 14px; min-height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-control); background: none; color: var(--ink); text-align: left; }
+.scale-row:hover { background: var(--hover); }
+.scale-row[aria-current] { background: var(--chosen); color: var(--strong); font-weight: 600; }
+.scale-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scale-row > .num { text-align: right; }
+.scale-track { position: relative; height: 2px; background: linear-gradient(color-mix(in oklab, var(--quiet) 50%, transparent) 0 0) 0 / var(--at) 100% no-repeat; }
+.scale-track i { position: absolute; top: 50%; left: var(--at); width: 11px; height: 11px; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
+.scale-track .gold { background: var(--dot); }
+.scale-ends { display: flex; justify-content: space-between; margin: 6px 88px 0 244px; } /* under the track of the rows */
+
+/* The card of another output: a label, a number or landmarks. */
+.output { gap: 10px; }
+.page .output > header { margin-bottom: 0; }
+.rw-headline { color: var(--strong); font-size: var(--t-head); font-weight: 600; line-height: 1.2; }
+.metric-names { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.rw-scroll { max-height: 420px; overflow: auto; }
+.rw-parts { display: flex; flex-direction: column; gap: 14px; }
+.rw-figure { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px; }
+.rw-figure figcaption { flex: 1 1 180px; }
+.rw-plot { width: min(400px, 100%); height: auto; font-size: 11px; font-variant-numeric: tabular-nums; }
+.rw-plot text { fill: var(--quiet); }
+.rw-plot .grid { stroke: var(--line); }
+.rw-plot .same { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.rw-plot .point { fill: var(--accent); stroke: var(--card); stroke-width: 1.5; cursor: pointer; }
+.rw-plot .point:hover, .rw-plot .point.chosen { fill: var(--dot); stroke: var(--strong); }
+.rw-grid { width: auto; }
+.rw-grid th, .rw-grid td { padding: 4px 10px; border: 1px solid var(--line); white-space: nowrap; }
+.rw-grid td.hit { background: color-mix(in oklab, var(--accent) 16%, var(--card)); }
+.rw-cell { min-width: 2.4em; padding: 1px 6px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--strong); }
+.rw-cell:hover, .rw-cell[aria-pressed="true"] { border-color: var(--accent); }
+.rw-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rw-list-head h3 { font-size: var(--t-body); }
+.rw-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; max-height: 420px; padding: 2px; overflow: auto; list-style: none; }
+.rw-picture { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: var(--r-control); background: none; text-align: left; }
+.rw-picture:hover { border-color: var(--accent); }
+.rw-picture img { flex: none; width: 48px; height: 48px; border-radius: 6px; background: var(--picture-ground); object-fit: contain; }
+.rw-picture-text { display: flex; flex-direction: column; min-width: 0; }
+.rw-picture-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--strong); }
+
+@media (max-width: 1250px) {
+  .tiles { grid-template-columns: 1fr 1fr; }
+  .w7, .w5 { grid-column: span 12; }
+}

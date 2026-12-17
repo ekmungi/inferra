@@ -30,11 +30,6 @@ const pictureLabels = (() => {
     return (stored || []).find((s) => s.id === id) || null;
   }
 
-  /** A pane list's entries for a project's stored answers. */
-  const paneOptions = (stored) => (stored || []).map((s) => ({
-    value: choiceOf(s.id), text: s.label, title: `What the run of ${s.model} saved for this file. Nothing is run.`,
-  }));
-
   /** A confidence from 0 to 1 as a whole percentage; "" when there is none. */
   function percent(score) {
     if (typeof score !== "number") return "";
@@ -74,6 +69,12 @@ const pictureLabels = (() => {
     if (found.correct === true) return `Correct, as ${setLabel} says`;
     if (found.correct === false) return `Wrong: ${setLabel} says ${found.reference}`;
     return `${setLabel} has no label for this picture`;
+  }
+
+  /** The sign beside a label in a pane's head, {text, cls}: right, or what people said instead; null when nothing was compared. */
+  function verdictSign(found, whole = true) {
+    if (!whole || found.correct === null) return null;
+    return found.correct ? { text: "right", cls: "right-mark" } : { text: `annotated ${found.reference}`, cls: "wrong-mark" };
   }
 
   /** The results window's headline. */
@@ -124,7 +125,11 @@ const pictureLabels = (() => {
   /** Whether the table of reference against answered classes is small enough to draw. */
   const drawsGrid = (table) => table.classes.length > 0 && table.classes.length <= GRID_MAX;
 
-  return { choiceOf, isAnswersChoice, showsFile, answersOf, paneOptions, percent, rows, resultRows, verdictText,
+  /** The sets of stored answers with the names to show: just the model's, because the page says elsewhere that they are
+   * stored answers. Beside models that can run here the full names stay, so that the two cannot be mixed up. */
+  const named = (stored, besideModels) => (besideModels ? stored : stored.map((s) => ({ ...s, label: s.label.replace(/ \(stored answers\)$/, "") })));
+
+  return { named, choiceOf, isAnswersChoice, showsFile, answersOf, percent, rows, resultRows, verdictText, verdictSign,
     headline, accuracyText, stepsText, coverText, pictures, listTitle, pictureLine, drawsGrid };
 })();
 

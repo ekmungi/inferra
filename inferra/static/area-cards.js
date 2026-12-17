@@ -18,7 +18,7 @@ function runAreaSources(result, scores = {}) {
   }));
 }
 
-/** One areas table: a box, the class and its share of the map; with a comparison, the reference's share, Dice and overlap. */
+/** One areas table: a box, the class and its share of the map; with a comparison, the reference's share, Dice and IoU. */
 function areasTable(source, names, colors, found, hidden, onToggle) {
   const scored = source.score ? Object.fromEntries(source.score.rows.map((r) => [r.name, r])) : null;
   // A class only the reference has is listed too: it counts in the mean Dice, at 0
@@ -34,7 +34,7 @@ function areasTable(source, names, colors, found, hidden, onToggle) {
     else row.append(make("td", "num", share(found[k])));
     return row;
   });
-  const headings = scored ? [["num", "Reference"], ["num", "Found"], ["num", "Dice"], ["num", "Overlap"]] : [["num", "Share"]];
+  const headings = scored ? [["num", "Reference"], ["num", "Found"], ["num", help.button("dice", "Dice")], ["num", help.button("iou", "IoU")]] : [["num", "Share"]];
   return table([["toggle", ""], ["", `Areas: ${source.name}`], ...headings], rows);
 }
 
@@ -54,7 +54,7 @@ function showAreas(pane, sources) {
     drawn.push({ canvas: pictureAreas.canvasOf(source.address, map, names.map((n) => colors[n]), names.map((n) => !pane.hidden.has(n))), rect: source.rect });
     parts.push(areasTable(source, names, colors, pictureAreas.shares(map.values, names.length), pane.hidden, toggle));
     if (source.score && source.score.mean_dice !== null) parts.push(make("p", "muted small",
-      `Mean Dice ${source.score.mean_dice.toFixed(2)} over the classes above. Dice is twice the shared area over the area of both; overlap is the shared area over the area of either.`));
+      `Mean Dice ${source.score.mean_dice.toFixed(2)} over the classes above. Dice is twice the shared area over the area of both; IoU is the shared area over the area of both together.`));
   });
   pane.layer.setAreas(drawn, pane.hooks.options().areaStrength);
   return parts;

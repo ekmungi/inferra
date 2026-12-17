@@ -20,4 +20,23 @@ function withFold(names, name, folded) {
   return folded ? [...rest, name] : rest;
 }
 
+/** Each section's heading in the side panel folds the section away or opens it again; the browser remembers which. */
+function wireFolds() {
+  let folded = readFolded(localStorage.getItem(FOLD_STORE));
+  document.querySelectorAll("[data-fold]").forEach((button) => {
+    const name = button.dataset.fold, section = button.closest("section");
+    const show = (open) => {
+      button.setAttribute("aria-expanded", String(open));
+      section.classList.toggle("folded", !open);
+    };
+    show(!folded.includes(name));
+    button.addEventListener("click", () => {
+      const open = button.getAttribute("aria-expanded") !== "true";
+      show(open);
+      folded = withFold(folded, name, !open);
+      localStorage.setItem(FOLD_STORE, JSON.stringify(folded));
+    });
+  });
+}
+
 if (typeof module !== "undefined") module.exports = { readFolded, withFold, FOLDED_AT_FIRST }; // for the tests, which run in Node

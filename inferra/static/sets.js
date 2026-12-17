@@ -5,7 +5,6 @@
 const humanSets = (() => {
   const PLAIN = "marks"; // the choice a project's layout.json names for the human annotations: the file's first set
   const PREFIX = "marks:"; // a set's choice is "marks:<set id>"; a model id never holds ":", so the two never meet
-  const DEFAULT_LABEL = "Human annotations"; // the label of the set an import makes when no label is given
   const STORE = "inferra.sets"; // {project id: set id}: the set chosen for each project's models' panes
   const SHAPE_TEXT = { points: "Points", boxes: "Boxes", outlines: "Outlines", mixed: "A mix of points, boxes and outlines" };
   const FORMAT_TEXT = { csv: "made from CSV", coco: "made from COCO", geojson: "made from GeoJSON", masks: "made from instance masks" };
@@ -28,18 +27,6 @@ const humanSets = (() => {
   }
 
   /** Whether a set carries the default label, in any capitals, so naming it twice would say nothing more. */
-  const isDefault = (set) => String(set.label).toLowerCase() === DEFAULT_LABEL.toLowerCase();
-
-  /** A pane list's entries for the file's sets: today's wording for one set, the label added for more, except
-   * for the set with the default label, which keeps the plain wording. */
-  function paneOptions(fileSets) {
-    if (!fileSets.length) return [{ value: PLAIN, text: "Human annotations (none for this file)", disabled: true }];
-    return fileSets.map((s) => ({
-      value: choiceOf(s.id),
-      text: fileSets.length === 1 || isDefault(s) ? DEFAULT_LABEL : `${DEFAULT_LABEL}: ${s.label}`,
-      title: `The human annotations of this file in the set "${s.label}"`,
-    }));
-  }
 
   /** The choice a pane that wants a set shows for this file: its own set, else the file's first; null when the file has none. */
   function usableChoice(wanted, fileSets) {
@@ -77,7 +64,7 @@ const humanSets = (() => {
    * A project set's line: its shape, where it came from, and its count on the open picture (null: no count). A
    * set that declares labels for the whole picture names them first, with the open picture's labels (labels: the
    * picture's labels in the set by output name), then names its other outputs, and says nothing of objects when it
-   * holds none.
+   * holds none. "on this picture" is said once, at the end of the line's last count.
    */
   function setLine(set, count, labels) {
     const made = FORMAT_TEXT[set.format];
@@ -89,9 +76,10 @@ const humanSets = (() => {
     if (!names.length && !others.length) return objects;
     const has = (n) => !!labels && Object.prototype.hasOwnProperty.call(labels, n); // "constructor" is a name like any other
     const given = names.filter(has).map((n) => (names.length === 1 ? labels[n].cls : `${n}: ${labels[n].cls}`));
+    const withObjects = count || (set.classes || []).length;
     const label = (names.length === 1 ? `Label "${names[0]}"` : `Labels ${names.join(", ")}`)
-      + (counted ? ` · ${given.length ? given.join(", ") : "none"} on this picture` : "");
-    return [...(names.length ? [label] : []), ...others, ...(count || (set.classes || []).length ? [objects] : [])].join("; ");
+      + (counted ? ` · ${given.length ? given.join(", ") : "none"}${withObjects ? "" : " on this picture"}` : "");
+    return [...(names.length ? [label] : []), ...others, ...(withObjects ? [objects] : [])].join("; ");
   }
 
   /**
@@ -114,7 +102,7 @@ const humanSets = (() => {
     };
   }
 
-  return { STORE, choiceOf, isSetChoice, setOfChoice, paneOptions, usableChoice, readStore, chosenSet, remember,
+  return { STORE, choiceOf, isSetChoice, setOfChoice, usableChoice, readStore, chosenSet, remember,
     shownSet, setLine, scoreFor };
 })();
 

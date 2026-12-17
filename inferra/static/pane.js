@@ -1,4 +1,4 @@
-// One pane: its own viewer, its own choice of model, what the model found, and a results card. All panes
+// One pane: its own viewer, what it shows, what the model found, and the details that its head opens. All panes
 // show the same file and the same video frame, move together and run on the same region. cards.js fills its card.
 
 const MARKS = "marks"; // the choice a layout.json names for the human annotations (inferra.plugins.RESERVED_ID); sets.js names each set
@@ -12,23 +12,25 @@ const PANE_TOOLS = [
   ["move", "Move: drag to pan the picture (this leaves Draw region)",
     '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>'],
 ];
-const frameUrl = (file, frame) => `/api/media/${encodeURIComponent(file.id)}/frames/${frame}.jpg?v=${encodeURIComponent(file.version || "")}`;
-
-function fillSelect(select, options) {
-  select.replaceChildren(...options.map((o) => {
-    const option = make("option", "", o.text);
-    option.value = o.value;
-    option.disabled = !!o.disabled;
-    if (o.title) option.title = o.title;
-    return option;
-  }));
+const MAP_MARKS = 3000; // marks looked at to choose the overview map's corner; more would not change the choice
+const MAP_SHARE = 0.25; // the share of the pane's width and height that a corner takes
+/** The corner with the fewest points, of those the zoom buttons leave free; now wins a tie, so the map stays put. */
+function emptiestCorner(points, width, height, now) {
+  const inCorner = {
+    BOTTOM_LEFT: (p) => p.x < width * MAP_SHARE && p.y > height * (1 - MAP_SHARE),
+    BOTTOM_RIGHT: (p) => p.x > width * (1 - MAP_SHARE) && p.y > height * (1 - MAP_SHARE),
+    TOP_LEFT: (p) => p.x < width * MAP_SHARE && p.y < height * MAP_SHARE,
+  };
+  const count = (corner) => points.filter((p) => p.x >= 0 && p.y >= 0 && p.x <= width && p.y <= height && inCorner[corner](p)).length;
+  return Object.keys(inCorner).reduce((best, corner) => (count(corner) < count(best) ? corner : best), now);
 }
+const frameUrl = (file, frame) => `/api/media/${encodeURIComponent(file.id)}/frames/${frame}.jpg?v=${encodeURIComponent(file.version || "")}`;
 
 class Pane {
   /**
    * @param index the pane's place, from 0
    * @param host the element the pane is added to
-   * @param hooks {onModel(pane, id), options() -> {marks, onlyMistakes, dim, byOverlap, areaStrength, heat, setId}, onFrame(frame), onMove(),
+   * @param hooks {onChoose(pane, choice), onRun(pane), options() -> {marks, kinds, onlyMistakes, dim, byOverlap, areaStrength, heat, setId}, onFrame(frame), onMove(),
    *   onResults(answers set id, {name, kind} of the output)}
    */
   constructor(index, host, hooks) {
@@ -57,16 +59,15 @@ class Pane {
   build(host) {
     this.el = make("section", "pane");
     const bar = make("header", "pane-bar");
-    this.select = make("select");
-    this.select.setAttribute("aria-label", `What pane ${this.index + 1} shows`);
-    this.select.addEventListener("change", () => this.hooks.onModel(this, this.select.value));
+    this.buildPick();
     this.buildBadge();
     this.stateText = make("span", "pane-state");
     this.fill = make("div", "fill");
     this.track = make("div", "track");
     this.track.append(this.fill);
     this.track.hidden = true;
-    bar.append(this.select, this.seen, this.stateText, this.track, this.tip);
+    this.said = make("div", "said"); // how many were found, and the button that opens the details (cards.js)
+    bar.append(this.pick, this.runButton, this.seen, this.stateText, this.said, this.track, this.tip);
     this.view = make("div", "pane-view");
     const canvas = make("canvas", "marks-layer");
     this.card = make("div", "card");
@@ -76,13 +77,65 @@ class Pane {
     host.append(this.el);
     // A click never zooms: it is for drawing and editing the region. The scroll wheel zooms around the pointer.
     this.viewer = OpenSeadragon({
-      element: this.view, showNavigationControl: false, showNavigator: this.index === 0,
-      navigatorPosition: "BOTTOM_LEFT", maxZoomPixelRatio: 2, zoomPerScroll: ZOOM_STEP, imageLoaderLimit: 4,
+      element: this.view, showNavigationControl: false, showNavigator: true, navigatorAutoFade: false,
+      navigatorPosition: "BOTTOM_LEFT", navigatorSizeRatio: 0.16, maxZoomPixelRatio: 2, zoomPerScroll: ZOOM_STEP, imageLoaderLimit: 4,
       gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: false },
       gestureSettingsPen: { clickToZoom: false, dblClickToZoom: false },
     });
     this.layer = new MarkLayer(this.viewer, canvas);
+    this.corner = "BOTTOM_LEFT"; // where the overview map stands
+    ["zoom", "open", "animation-finish"].forEach((e) => this.viewer.addHandler(e, () => this.placeMap()));
+    this.showMap(false);
   }
+
+  /** The list that says and chooses what the pane shows, and the button that runs its model. */
+  buildPick() {
+    this.pick = make("label", "pane-pick");
+    this.title = make("select", "pane-title");
+    this.title.setAttribute("aria-label", "What this pane shows");
+    this.title.addEventListener("change", () => this.hooks.onChoose(this, this.title.value));
+    const arrow = make("i", "i down");
+    arrow.innerHTML = icons.markup("right"); // one of the page's own fixed drawings
+    this.name = make("span", "pane-name");
+    this.name.setAttribute("aria-hidden", "true"); // the list says the same
+    this.pick.append(this.name, arrow, this.title);
+    this.runButton = make("button", "pane-run");
+    this.runButton.type = "button";
+    this.runButton.addEventListener("click", () => this.hooks.onRun(this));
+  }
+
+  /** The run button stands only beside a model that can run; while it runs, the button stops it. */
+  showRun() {
+    const model = this.model, name = this.pending ? "stop" : "run";
+    this.runButton.hidden = !this.file || !model || !model.available;
+    if (this.runButton.dataset.does === name) return;
+    this.runButton.dataset.does = name;
+    this.runButton.innerHTML = icons.markup(name); // one of the page's own fixed drawings
+    this.runButton.title = this.pending ? "Stop this model" : "Run this model on the region, or on what is on screen";
+    this.runButton.setAttribute("aria-label", this.pending ? "Stop this model" : "Run this model");
+  }
+
+  /** Show or hide the small overview map. */
+  showMap(on) { this.viewer.navigator.element.style.visibility = on ? "visible" : "hidden"; }
+
+  /** The overview map shows only while the picture is enlarged, in the corner with the fewest marks on screen. */
+  placeMap() {
+    const item = itemOf(this.viewer), viewport = this.viewer.viewport;
+    const enlarged = !!item && viewport.getZoom(true) > viewport.getHomeZoom() * 1.05;
+    this.showMap(enlarged);
+    if (!enlarged) return;
+    const size = this.viewer.container, marks = [...this.layer.marks, ...this.layer.objects];
+    const points = marks.slice(0, MAP_MARKS).map((m) => item.imageToViewerElementCoordinates(new OpenSeadragon.Point(m.x, m.y)));
+    const corner = emptiestCorner(points, size.clientWidth, size.clientHeight, this.corner);
+    if (corner === this.corner) return;
+    this.corner = corner;
+    const map = this.viewer.navigator.element;
+    this.viewer.removeControl(map);
+    this.viewer.addControl(map, { anchor: OpenSeadragon.ControlAnchor[corner], autoFade: false });
+  }
+
+  /** Whether the viewer shows the whole picture, or is about to. */
+  whole() { return this.viewer.viewport.getZoom() <= this.viewer.viewport.getHomeZoom() * 1.01; }
 
   /** The pane's zoom in, zoom out, fit and move buttons. They sit beside the viewer, so it never sees their clicks. */
   buildTools() {
@@ -116,24 +169,31 @@ class Pane {
   get model() { return this.models.find((m) => m.id === this.shown); }
 
   /**
-   * Fill the pane's list with the file's human annotation sets, the project's stored answers and its models. A
+   * Take the file's human annotation sets, the project's stored answers and its models as what the pane can show. A
    * pane that wants a set the file lacks shows the file's first set; one whose choice cannot be shown at all
    * shows standIn.
    */
   setChoices(models, fileSets, standIn, stored = []) {
     this.models = models;
     this.stored = stored;
-    fillSelect(this.select, [
-      ...humanSets.paneOptions(fileSets),
-      ...pictureLabels.paneOptions(stored),
-      ...models.map((m) => ({ value: m.id, text: modelLabel(m), disabled: !m.available,
-        title: m.available ? m.description : m.error })),
-    ]);
     const usable = humanSets.isSetChoice(this.wanted) ? humanSets.usableChoice(this.wanted, fileSets)
       : pictureLabels.isAnswersChoice(this.wanted) ? (pictureLabels.answersOf(this.wanted, stored) ? this.wanted : null)
       : models.some((m) => m.id === this.wanted && m.available) ? this.wanted : null;
     this.shown = usable || standIn;
-    this.select.value = this.shown;
+    const groups = paneMenu.groups(models, fileSets, stored);
+    this.title.replaceChildren(...groups.map(({ label, options }) => {
+      const group = make("optgroup");
+      group.label = label;
+      group.append(...options.map((o) => Object.assign(make("option", "", o.text), { value: o.value, title: o.title, disabled: o.disabled })));
+      return group;
+    }));
+    if (!groups.some((g) => g.options.some((o) => o.value === this.shown))) {
+      const none = make("option", "", humanSets.isSetChoice(this.wanted) ? "No human annotations here" : "Nothing to show here");
+      this.title.prepend(Object.assign(none, { value: this.shown || "", disabled: true }));
+    }
+    this.title.value = this.shown || "";
+    this.name.textContent = this.title.selectedOptions[0].textContent;
+    this.showRun();
   }
 
   /**
@@ -238,7 +298,7 @@ class Pane {
     this.result = this.results.get(this.frame) || null;
     this.hidden = new Set(saved.hidden);
     this.expanded = saved.expanded;
-    if (saved.stopped && !this.results.size) this.setState("Stopped when you left this file. Run runs it again.");
+    if (saved.stopped && !this.results.size) this.setState("Stopped when you left this file. Run it again with the arrow.");
     this.render();
   }
 
@@ -247,19 +307,23 @@ class Pane {
     this.stateText.textContent = text;
     this.stateText.title = text;
     this.stateText.classList.toggle("failed", failed);
+    this.stateText.classList.toggle("ran", /^Ran /.test(text)); // how long it took, which a narrow pane leaves out (panes.css)
     this.track.hidden = !busy;
     this.fill.classList.toggle("unknown", fraction === null);
     this.fill.style.width = fraction === null ? "" : `${Math.round(100 * fraction)}%`;
+    this.showRun();
   }
 
   /** Draw the marks and fill the card for what the pane holds. */
   render() {
     this.layer.setAreas([], this.hooks.options().areaStrength); // a card that shows areas sets them again
     this.layer.setLandmarks([]);
+    this.said.replaceChildren();
+    this.showRun();
     if (!this.file) { this.layer.clear(); this.card.hidden = true; return; }
     const model = this.model;
     const stored = pictureLabels.answersOf(this.shown, this.stored);
-    this.select.title = model ? model.description || model.name
+    this.pick.title = model ? model.description || model.name
       : stored ? `What the run of ${stored.model} saved for this file` : "The human annotations of this file";
     this.showSeen();
     const marks = humanSets.setOfChoice(this.shown, this.file.sets);
@@ -273,7 +337,11 @@ class Pane {
       const set = humanSets.shownSet(this.hooks.options().setId, this.file.sets);
       resultCard(this, this.result, humanSets.scoreFor(this.result, set, this.hooks.options().byOverlap), set);
     } else if (this.range) notRunCard(this);
-    else { this.layer.clear(); this.card.hidden = true; }
+    else {
+      this.layer.clear();
+      this.card.hidden = true;
+      if (model && model.available) this.said.append(make("span", "not-run", "Not run yet")); // an empty pane must not read as "found nothing"
+    }
   }
 
   /**
@@ -311,7 +379,7 @@ class Pane {
     this.seen.className = `seen ${shown.cls}`;
     // The icon is badge.js's own drawing; the text is set as text, never as HTML
     this.seen.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shown.icon}</svg>`;
-    this.seen.append(shown.text);
+    this.seen.append(make("span", "seen-text", shown.text)); // a narrow pane shows the icon alone (panes.css)
     this.seen.setAttribute("aria-label", `${shown.text}. ${shown.tip}`);
     this.tip.textContent = shown.tip;
   }

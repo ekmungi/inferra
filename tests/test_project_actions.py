@@ -199,6 +199,7 @@ def test_a_missing_external_folder_opens_with_its_internal_pictures(tmp_path):
     write_project(with_entries(project, "external", [unplugged.as_posix() + "/"]))
     (listed,) = library(tmp_path).projects()
     assert listed["files"] == 1 and listed["error"] == ""
+    assert listed["cover"] == next(iter(library(tmp_path).media(listed["id"])))  # the picture that stands for the project
     assert listed["problems"] == [{"section": "external", "kind": "images", "path": str(unplugged)}]
 
 

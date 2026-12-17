@@ -1,0 +1,158 @@
+/* The pictures: up to four panes in one line, the video bar, and the strip of all pictures. They stand on the same
+   neutral dark ground in both themes, because a light one changes how a dark picture looks. */
+.desk {
+  --dark-line: #23252a; --dark-edge: #3a3e48; --dark-raised: #131519; --dark-chip: #23262d; --dark-hover: #2b2f38;
+  --dark-chosen: #3a3f4a; --dark-ink: #e8eaee; --dark-quiet: #aab0bc;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--picture-ground);
+  color: var(--dark-ink); color-scheme: dark;
+}
+.desk h3, .desk b { color: #fff; }
+.desk :focus-visible { outline-color: #fff; }
+.desk .quiet, .desk .muted { color: var(--dark-quiet); }
+.stage { position: relative; flex: 1; min-height: 0; }
+/* Two shared rows for each line of panes, so that every head is as high as the highest and equal pictures stand at equal places. */
+.panes { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; background: var(--dark-line); reading-flow: grid-order; } /* the Tab key follows the order on screen */
+.panes[data-rows="2"] { grid-template-rows: repeat(2, auto minmax(0, 1fr)); grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.panes[data-rows="2"][data-count="2"] { grid-template-columns: minmax(0, 1fr); }
+.panes[data-rows="2"][data-count="3"]::after { content: ""; grid-row: span 2; order: 9; background: var(--picture-ground); } /* the empty fourth place */
+.pane { grid-row: span 2; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--picture-ground); }
+.pane-bar { container-type: inline-size; position: relative; z-index: 8; display: flex; align-items: center; align-content: flex-start; flex-wrap: wrap; gap: 4px 10px; min-height: 46px; padding: 7px 8px 7px 14px; }
+/* The name is drawn by .pane-name, which can take two lines, and the list itself lies over it unseen. */
+.pane-pick { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: calc(100% + 8px); min-height: 32px; margin-left: -8px; padding: 2px 8px; border-radius: var(--r-control); background: var(--dark-chip); color: #fff; transition: background-color var(--quick); }
+.pane-pick:has(+ .pane-run:not([hidden])) { max-width: calc(100% - 30px); } /* the button stands beside the name */
+.pane-pick:hover { background: var(--dark-chosen); }
+.pane-pick:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 1px; }
+.pane-pick .i { color: var(--dark-quiet); }
+.pane-name { display: -webkit-box; text-wrap: balance; min-width: 0; overflow: hidden; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pane-title { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.pane-title option, .pane-title optgroup { background: var(--dark-raised); color: var(--dark-ink); font-weight: 400; }
+.pane-title optgroup { color: var(--dark-quiet); }
+.pane-title option:disabled { color: var(--dark-quiet); }
+.pane-run { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; margin-left: -4px; padding: 0; border: 0; border-radius: var(--r-control); background: var(--dark-chip); color: #fff; transition: background-color var(--quick); }
+.pane-run:hover { background: var(--dark-chosen); }
+.not-run { padding-left: 8px; color: var(--dark-quiet); font-size: var(--t-small); line-height: 32px; } /* as high as the counts, so a result moves no picture */
+.pane-state:not(:empty) ~ .said .not-run { display: none; } /* the state says why */
+/* In a pane's narrow tables a metric's name is the help button itself, with a dotted line in place of the sign */
+.desk .card .metric { height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-size: inherit; font-weight: inherit; text-decoration: underline dotted; text-underline-offset: 4px; }
+.desk .card .metric:hover { color: #fff; }
+.card .help-sign { display: none; }
+.pane-run svg { width: 16px; height: 16px; }
+.pane-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dark-quiet); font-size: var(--t-small); text-align: right; }
+.pane-state.failed { color: #fd8c7d; }
+.pane-bar .track { position: absolute; right: 0; bottom: 0; left: 0; background: var(--dark-line); }
+.said { max-width: 100%; margin-left: -8px; } /* the button's own padding: its words line up with the title when the head wraps */
+.said-button { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; max-width: 100%; min-height: 32px; padding: 3px 8px; border: 0; border-radius: var(--r-control); background: none; color: var(--dark-quiet); text-align: left; transition: background-color var(--quick); }
+.said-button:hover, .said-button[aria-expanded="true"] { background: var(--dark-chip); }
+.mark { display: inline-flex; align-items: center; height: 23px; padding: 0 9px; border-radius: 12px; font-size: var(--t-small); font-weight: 600; white-space: nowrap; }
+.missed-mark { background: var(--missed); color: #2a1a00; }
+.wrong-mark { background: var(--wrong); color: #330a1e; }
+.off-mark { background: var(--dark-chosen); color: #fff; }
+.right-mark { background: #1f3a2b; color: #9be0b6; }
+.pane-view { position: relative; min-height: 0; margin: 0 6px 6px; }
+.panes.drawing .pane-view { cursor: crosshair; }
+/* A canvas keeps its default 300 x 150 size unless width and height are set explicitly. */
+.marks-layer { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; pointer-events: none; }
+.hint { position: absolute; bottom: 14px; left: 50%; z-index: 9; width: max-content; max-width: calc(100% - 40px); padding: 7px 14px; border-radius: var(--r-control); background: rgb(20 20 21 / 90%); font-size: var(--t-small); text-align: center; pointer-events: none; transform: translateX(-50%); }
+.hint:empty { display: none; }
+.navigator { border: 1px solid #555a66 !important; border-radius: 4px; background: var(--picture-ground) !important; }
+/* Messages lie over the panes, so that one that comes or goes moves nothing. */
+.messages { position: absolute; bottom: 58px; left: 50%; z-index: 12; display: grid; gap: 6px; width: max-content; max-width: min(640px, calc(100% - 40px)); pointer-events: none; transform: translateX(-50%); }
+.messages p { padding: 8px 14px; border-radius: var(--r-control); background: var(--dark-hover); color: #fff; box-shadow: var(--float); pointer-events: auto; }
+.messages .error { background: #4a1d1a; color: #ffd9d3; }
+.messages p:empty { display: none; }
+
+/* The region: a dashed outline with handles. The page decides from the pointer's position what a drag
+   does, so the outline itself never catches the pointer. */
+.selection { border: 2px dashed var(--dot); box-shadow: 0 0 0 1px rgb(0 0 0 / 70%); pointer-events: none; }
+.selection .handle { position: absolute; width: 9px; height: 9px; border: 1px solid rgb(0 0 0 / 80%); border-radius: 2px; background: var(--dot); }
+.handle.nw { left: -6px; top: -6px; }
+.handle.n { left: calc(50% - 5px); top: -6px; }
+.handle.ne { right: -6px; top: -6px; }
+.handle.e { right: -6px; top: calc(50% - 5px); }
+.handle.se { right: -6px; bottom: -6px; }
+.handle.s { left: calc(50% - 5px); bottom: -6px; }
+.handle.sw { left: -6px; bottom: -6px; }
+.handle.w { left: -6px; top: calc(50% - 5px); }
+/* Results made before the region was moved or resized stay on screen, faded, until Run runs again. */
+.panes.stale .marks-layer, .panes.stale .said, .panes.stale .card { opacity: .45; }
+
+/* A pane's zoom and move buttons: a small row at the top right. */
+.pane-tools { position: absolute; top: 4px; right: 8px; z-index: 7; display: flex; gap: 2px; padding: 2px; border-radius: var(--r-control); background: rgb(10 10 11 / 72%); transition: opacity var(--quick); }
+/* Out of the picture's way until the pointer or the keyboard is in the pane; a touch screen always shows them. */
+@media (hover: hover) { .pane:not(:hover) .pane-tools:not(:focus-within) { opacity: 0; } }
+.pane-tool { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dark-quiet); }
+.pane-tool:hover, .pane-tool[aria-pressed="true"] { background: rgb(255 255 255 / 12%); color: #fff; }
+.pane-tool svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* The details of a pane, which its head opens, and the chart of a range of frames, which always shows. */
+.pane-view > .card { position: absolute; top: 4px; right: 8px; z-index: 8; width: max-content; max-width: min(480px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow: auto; border: 1px solid var(--dark-edge); border-radius: 12px; background: rgb(27 29 34 / 97%); box-shadow: var(--float); }
+/* Both sit inside the picture area, which sets the region's pointers. A drag on them does nothing, so they set their own. */
+.card, .pane-tools { cursor: default; }
+.card-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }
+.desk th { color: var(--dark-quiet); }
+.desk th, .desk td { border-color: var(--dark-edge); }
+.card-body :is(th, td) { padding-inline: 4px; font-size: var(--t-small); }
+.desk tr.sum td { color: #fff; }
+.note { padding: 2px 0 2px 10px; border-left: 2px solid #4a505d; color: var(--dark-quiet); }
+.spark { display: block; margin: 10px 12px; cursor: pointer; }
+.spark .line { fill: none; stroke: #fff; stroke-width: 1.5; }
+.spark .now { stroke: var(--dot); stroke-width: 1.5; }
+.spark .base { stroke: #4a505d; }
+.label-block { display: flex; flex-direction: column; gap: 4px; }
+.label-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.label-name, .label-verdict { color: var(--dark-quiet); }
+.label-class { color: #fff; font-weight: 600; }
+.label-verdict.wrong { color: var(--wrong); font-weight: 600; }
+.desk .btn, .desk select, .desk input[type="number"], .desk .video-bar button, .desk .card-body button { border: 1px solid var(--dark-edge); border-radius: var(--r-control); background: var(--dark-chip); color: #fff; }
+.desk .card-body button { align-self: flex-start; min-height: 30px; padding: 3px 11px; }
+.desk .btn:hover, .desk .video-bar button:hover, .desk .card-body button:hover { border-color: #555a66; background: var(--dark-hover); }
+.heat-choice { display: flex; align-items: center; gap: 8px; }
+.heat-choice select { flex: 1; min-width: 0; }
+.heat-bar { height: 10px; border-radius: 2px; background-color: #8a8a8a; }
+.heat-ends { display: flex; justify-content: space-between; }
+/* Whether a pane's model saw the file in training, from the file's case file. */
+.seen { display: inline-flex; align-items: center; flex-shrink: 0; gap: 4px; padding: 1px 8px; border-radius: 10px; font-size: var(--t-small); white-space: nowrap; cursor: default; }
+.seen-yes { background: #3d2420; color: #ffb4a8; }
+.seen-maybe { background: #352c17; color: #f5d38a; }
+.seen-no { background: #1f3a2b; color: #a8e0bd; }
+.seen-unknown { background: var(--dark-hover); color: var(--dark-quiet); }
+.seen svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@container (max-width: 460px) { .pane-state.ran { display: none; } }
+@container (max-width: 540px) { .seen { padding: 4px; } .seen-text { display: none; } }
+@container (max-width: 240px) { .said-label:has(+ .mark) { display: none; } }
+.badge-tip { position: absolute; top: calc(100% + 2px); z-index: 10; max-width: 300px; padding: 8px 11px; border-radius: 9px; background: #f2f2f1; box-shadow: var(--float); color: #2b2c2e; font-size: var(--t-small); line-height: 1.45; white-space: pre-line; pointer-events: none; }
+
+/* The video bar: play, step, the frame slider and a range of frames to run on. */
+.video-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--dark-line); background: var(--dark-raised); }
+.video-bar button { min-width: 36px; height: 32px; padding: 0 10px; }
+.video-bar input[type="range"] { flex: 1 1 240px; min-width: 160px; accent-color: var(--dot); }
+.video-bar input[type="number"] { width: 84px; height: 32px; }
+.video-bar .frame-text { min-width: 170px; }
+.video-bar .frame-text, .video-bar .range { color: var(--dark-quiet); font-size: var(--t-small); }
+.video-bar .range { display: flex; align-items: center; gap: 6px; }
+
+/* The strip: every picture in one line. A bar under a picture says that a shown model is wrong there. */
+.strip { flex: none; min-width: 0; padding: 10px 14px; border-top: 1px solid var(--dark-line); background: var(--dark-raised); }
+.strip-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.strip .seg { background: var(--dark-chip); }
+.strip .seg button { color: var(--dark-quiet); }
+.strip .seg button:hover { color: #fff; }
+.strip .seg button[aria-pressed="true"] { background: var(--dark-chosen); color: #fff; }
+.strip .icon { color: var(--dark-quiet); }
+.strip .icon:hover:not(:disabled) { background: var(--dark-hover); color: #fff; }
+.strip .btn { height: 30px; }
+.strip .pop-menu { border-color: var(--dark-edge); background: #1b1d22; }
+.strip .pop-menu button { color: #fff; }
+.strip .pop-menu button:hover { background: var(--dark-hover); }
+.file-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thumbs { position: relative; display: flex; gap: 6px; min-height: 79px; padding: 3px 3px 8px; overflow-x: auto; }
+/* A fixed size, so that a picture that loads later moves nothing. */
+.thumb { position: relative; flex: none; width: 60px; height: 68px; padding: 0; border: 0; border-radius: 8px; background: none; }
+.thumb img { display: block; width: 60px; height: 60px; border-radius: 8px; background: #1b1d22; object-fit: cover; }
+.thumb:hover img { box-shadow: 0 0 0 2px #7d8492; }
+.thumb[aria-current] img { box-shadow: 0 0 0 2.5px var(--dot); }
+.thumb-tag { position: absolute; top: 3px; right: 3px; padding: 0 5px; border-radius: 4px; background: rgb(10 10 11 / 82%); color: #fff; font-size: 10.5px; }
+.flags { display: flex; gap: 3px; height: 4px; margin: 4px 4px 0; }
+.flags i { flex: 1; border-radius: 2px; }
+.flag-missed { background: var(--missed); }
+.flag-wrong { background: var(--wrong); }
+.strip-empty { align-self: center; color: var(--dark-quiet); }
