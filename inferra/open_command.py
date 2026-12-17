@@ -1,11 +1,13 @@
-"""`inferra open <what> [--answers <model id>] [--data <folder>] [--models <folder>] [--port <port>] [--link-only]`:
-show one project in Inferra, or the stored answers of one run in it (inferra.open_answers), starting Inferra when it is not running, and answer with one line of JSON (docs/export-contract.md,
-section 8). It is how another program, such as a dashboard or the Claude Code plugin, opens a project.
+"""`inferra open <what> [--answers <model id> | --model <model id>] [--data <folder>] [--models <folder>] [--port <port>]
+[--link-only]`: show one project in Inferra, or the stored answers of one run in it (inferra.open_answers), or the project
+with one model ready to run (inferra.open_model), starting Inferra when it is not running, and answer with one line of
+JSON (docs/export-contract.md, section 8). It is how another program, such as a dashboard or the Claude Code plugin, opens a project.
 
 The steps: hold a lock named after the port, so two requests at once start one copy; ask the port who answers;
 find the project (inferra.open_find), bringing a hand-over folder's project up to date with the project command's
 own code; start Inferra in a window of its own when nothing answers; wait until the running copy lists the project;
-and open http://127.0.0.1:<port>/?project=<id>, with &answers=<model id> for one run, in a new browser tab. It never stops a process.
+and open http://127.0.0.1:<port>/?project=<id>, with &answers=<model id> for one run or
+&model=<model id> for one model, in a new browser tab. It never stops a process.
 """
 
 from __future__ import annotations
@@ -29,8 +31,9 @@ from urllib.parse import quote
 from inferra.__main__ import DEFAULT_PORT, HOME
 from inferra.command_line import FAILURE, REFUSED, SUCCESS, Arguments, WrongArguments, print_json
 from inferra.file_lock import LockTimeout, held_file
-from inferra.open_answers import asked_id, held_by, stop_for_old, stop_for_unknown
+from inferra.open_answers import asked_id, held_by, stop_for_old, stop_for_old_model, stop_for_unknown
 from inferra.open_find import Stopped, find, listed
+from inferra.open_model import SINCE as MODEL_SINCE, model_to_open
 from inferra.project_list import folder_key
 
 log = logging.getLogger(__name__)
@@ -191,8 +194,11 @@ def _parser() -> Arguments:
     parser = Arguments(prog="inferra open", description="Show one project in Inferra, starting Inferra when needed.")
     parser.add_argument("what", help="a hand-over folder, a folder that holds hand-over folders, a project's folder, "
                                      "or a project's id or name")
-    parser.add_argument("--answers", type=asked_id, default=None, metavar="MODEL_ID",
-                        help="show the stored answers of this run beside the human annotations")
+    one = parser.add_mutually_exclusive_group()
+    one.add_argument("--answers", type=asked_id, default=None, metavar="MODEL_ID",
+                     help="show the stored answers of this run beside the human annotations")
+    one.add_argument("--model", type=asked_id, default=None, metavar="MODEL_ID",
+                     help="open with this model chosen, ready for a picture of your own")
     parser.add_argument("--data", type=Path, default=None,
                         help="Inferra's folder of projects (default: the running Inferra's, or ~/.inferra/data)")
     parser.add_argument("--models", type=Path, default=HOME / "models", help="folder of model folders, for a start")
@@ -263,6 +269,7 @@ def _open(args, port: int, opener: Callable[[str], object]) -> dict:
     _stop_for(running, port)
     if running.state == "inferra":
         stop_for_old(running.version, args.answers, port)
+        stop_for_old_model(running.version, args.model, MODEL_SINCE, port)
         data = _resolved(Path(running.data))
         if args.data is not None and folder_key(args.data) != folder_key(data):
             _, project = _in_other_folder(args.what, _resolved(args.data), data)
@@ -298,20 +305,28 @@ def _open(args, port: int, opener: Callable[[str], object]) -> dict:
     return _shown(port, project_id, name, data, started, update, warnings, args, opener)
 
 
+def _chosen_model(port: int, project_id: str, asked: str) -> str:
+    """The id of the asked model as the running copy lists it for the project; raises Stopped when it cannot be opened."""
+    (_, projects), (_, models) = (_get(port, path, LIST_SECONDS) for path in ("/api/projects", "/api/models"))
+    project = next((p for p in json.loads(projects.decode("utf-8")) if p.get("id") == project_id), {})
+    return model_to_open(asked, project, json.loads(models.decode("utf-8")))
+
+
 def _shown(port: int, project_id: str, name: str, data: Path, started: bool, update: str | None, warnings: list,
            args, opener: Callable[[str], object]) -> dict:
-    """Wait until the running copy lists the project, with the run args.answers asks for; open its link unless
-    args.link_only; and return the answer, which names the run when one was asked for."""
+    """Wait until the running copy lists the project, with the run args.answers asks for; find the model args.model
+    asks for; open the link unless args.link_only; and return the answer, which names the run or the model."""
     if not wait_listed(port, project_id, args.answers):
         what = f"the project {name} ({project_id})" + (f" with the answers of {args.answers}" if args.answers else "")
         raise Stopped("failed", f"the running Inferra does not list {what} after {LIST_SECONDS:.0f} seconds")
-    run_part = f"&answers={quote(args.answers, safe='')}" if args.answers else ""
+    asked = {"answers": args.answers} if args.answers else {"model": _chosen_model(port, project_id, args.model)} if args.model else {}
+    run_part = "".join(f"&{name}={quote(value, safe='')}" for name, value in asked.items())
     link = f"http://127.0.0.1:{port}/?project={quote(project_id, safe='')}{run_part}"
     if not args.link_only:
         opener(link)
     return {"ok": True, "outcome": "ready" if args.link_only else "opened", "project": project_id, "name": name,
             "link": link, "started": started, "update": update, "data": str(data), "warnings": list(warnings),
-            **({"answers": args.answers} if args.answers else {})}
+            **asked}
 
 
 def run(argv: list[str], opener: Callable[[str], object] = webbrowser.open_new_tab,

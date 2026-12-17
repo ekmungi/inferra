@@ -25,10 +25,10 @@ def asked_id(text: str) -> str:
     return found
 
 
-def shows_answers(version: str) -> bool:
-    """Whether the page of this version of Inferra reads the run from the address."""
+def shows_answers(version: str, since: tuple[int, int] = SINCE) -> bool:
+    """Whether the page of this version of Inferra reads the run, or with another since the model, from the address."""
     found = _NUMBERS.match(version)
-    return found is not None and (int(found[1]), int(found[2])) >= SINCE
+    return found is not None and (int(found[1]), int(found[2])) >= since
 
 
 def stop_for_old(version: str, asked: str | None, port: int) -> None:
@@ -36,6 +36,14 @@ def stop_for_old(version: str, asked: str | None, port: int) -> None:
     if asked is not None and not shows_answers(version):
         raise Stopped("old_inferra", f"The running Inferra, version {version}, cannot open on the answers of one run; "
                       f"version {SINCE[0]}.{SINCE[1]} can. Close its window, which stops any run in progress, and ask "
+                      "again.", version=version, port=port)
+
+
+def stop_for_old_model(version: str, asked: str | None, since: tuple[int, int], port: int) -> None:
+    """Raise Stopped when one model is asked for and the running Inferra is too old to open with it."""
+    if asked is not None and not shows_answers(version, since):
+        raise Stopped("old_inferra", f"The running Inferra, version {version}, cannot open with one model chosen; "
+                      f"version {since[0]}.{since[1]} can. Close its window, which stops any run in progress, and ask "
                       "again.", version=version, port=port)
 
 
