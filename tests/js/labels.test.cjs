@@ -27,14 +27,6 @@ test("a choice that shows what is on file runs nothing", () => {
   assert.equal(labels.showsFile("unet"), false);
 });
 
-test("the pane's list names each model's stored answers", () => {
-  assert.deepEqual(labels.paneOptions(STORED), [{
-    value: "answers:aaa111", text: "exp-001-run-001 (stored answers)",
-    title: "What the run of exp-001-run-001 saved for this file. Nothing is run.",
-  }]);
-  assert.deepEqual(labels.paneOptions(undefined), []);
-});
-
 test("a confidence reads as a whole percentage, and nothing when there is none", () => {
   assert.equal(labels.percent(0.974), "97%");
   assert.equal(labels.percent(1), "100%");
@@ -123,4 +115,14 @@ test("a label whose classes are in order says how many answers are a step off", 
   assert.equal(labels.stepsText({ ordered }), "80% right or one step off (1 one step, 2 further), weighted kappa 0.512");
   assert.equal(labels.stepsText({ ordered: { ...ordered, kappa: null } }), "80% right or one step off (1 one step, 2 further)");
   assert.equal(labels.stepsText({ ordered: null }), "");
+});
+
+test("the head says what people called the picture when the label is wrong", () => {
+  assert.deepEqual(labels.verdictSign({ correct: false, reference: "middle" }), { text: "annotated middle", cls: "wrong-mark" });
+  assert.deepEqual(labels.verdictSign({ correct: true, reference: "high" }), { text: "right", cls: "right-mark" });
+});
+
+test("a label that was not compared has no sign", () => {
+  assert.equal(labels.verdictSign({ correct: null, reference: null }), null);
+  assert.equal(labels.verdictSign({ correct: false, reference: "middle" }, false), null);
 });

@@ -1,0 +1,21 @@
+/* The New project and Project settings window. */
+.project-window { width: min(640px, 92vw); max-height: 88vh; padding: 0; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); box-shadow: var(--float); color: var(--ink); }
+.project-window::backdrop { background: rgb(0 0 0 / 45%); }
+.project-window form { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; }
+.project-window h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+.pw-step { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: var(--t-small); }
+.pw-optional { font-weight: 400; }
+.pw-row { display: grid; grid-template-columns: 170px 1fr auto; align-items: center; gap: 8px; }
+.pw-row input { min-width: 0; grid-column: 2 / span 2; }
+.pw-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pw-part { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pw-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.pw-buttons button, #pw-place-button, .pw-list button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--card); color: var(--strong); font-weight: 500; }
+.pw-buttons button:hover, #pw-place-button:hover, .pw-list button:hover { background: color-mix(in oklab, var(--ink) 6%, var(--card)); }
+.pw-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.pw-list li { display: flex; align-items: center; gap: 8px; }
+.pw-ticks label, .pw-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.pw-ticks .cannot { color: var(--quiet); }
+.pw-footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.project-window .error { padding: 8px 12px; border: 1px solid currentColor; border-radius: var(--r-control); color: var(--failed); }
+.project-window .error:empty { display: none; }

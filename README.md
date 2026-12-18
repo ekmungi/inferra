@@ -7,7 +7,7 @@ against those marks.
 
 It runs on your own computer, in your browser. Nothing is uploaded anywhere.
 
-![Inferra running the example model on every frame of the demonstration video](docs/screenshot.jpg)
+![Inferra with the example model beside the human annotations: the finds, and the missed spots as broken amber rings](docs/screenshot.jpg)
 
 ## Start it
 
@@ -36,49 +36,68 @@ To stop Inferra, press Ctrl+C in the window where it runs.
 
 ## Use it
 
-- **Projects** are chosen in the picker at the top of the side panel, such as Traffic or Microscopy.
-  Each one is a folder with a project file and lists its own files and its own models. The folder
-  button beside the picker opens a menu: **New project** opens one window for the name, a note, where
-  the project is saved, its pictures, videos or slides, annotations made with other tools, a resolution,
-  and the models to tick; **Project settings** opens the same window for the open project; **Open a
-  project folder** opens one from anywhere on your computer; and **Close this project**, offered only
-  for a project kept outside Inferra's data folder, takes it out of the picker.
-- **Files** appear as thumbnails; a small ring shows a file that has human annotations. One click opens a
-  file in every pane. Each section of the side panel folds away from its heading.
-- **Panes**: choose 1, 2 or 4 at the top. Each pane has its own model, chosen in the list above it.
-  The panes pan and zoom together, and they keep their number and their models when you open another
-  file. The scroll wheel zooms around the pointer; a click never zooms. Each pane's corner has zoom in,
-  zoom out, fit the whole picture, and move, which leaves Draw region.
-- **Run** runs every pane's model on what is on screen. To run on a smaller area, press
-  **Draw region** (or hold Shift) and drag. Drag a region to move it, or drag its edges to resize it;
-  Delete removes it.
-- **The card** in the corner of each pane gives the count. Click it for the counts per class, with a
-  box to hide or show each class.
+- **Projects** are chosen from the project's name at the top, such as Traffic or Microscopy. Each one is a
+  folder with a project file and lists its own files and its own models. The same menu holds **New project**,
+  one window for the name, a note, where the project is saved, its pictures, videos or slides, annotations made
+  with other tools, a resolution, and the models to tick; **Project settings**, the same window for the open
+  project; **Open a project folder**, which opens one from anywhere on your computer; and **Close this
+  project**, offered only for a project kept outside Inferra's data folder, which takes it out of the list.
+  **All projects** shows them as cards or in a list with their pictures, models, kinds of results and the time
+  each was last opened.
+- **Pictures** stand in a strip at the bottom. One click opens a picture in every pane, and the left and right
+  arrow keys open the one before and after. A bar under a picture says that a model on screen is wrong there:
+  amber for a missed object, pink for a false find or a wrong label. **With mistakes** leaves only those
+  pictures, and **Find a picture** at the top searches by name. **Overview** shows every picture as a card, or
+  in a list with the objects one model found, missed and found falsely, which sorts by each column.
+- **Panes**: the buttons **1** to **4** at the top set how many panes stand on the screen, and a project opens
+  with up to three. The two buttons beside them put the panes side by side or in two rows; four panes stand two
+  by two until you choose otherwise, and the browser remembers your choice for each number of panes. The panes
+  pan and zoom together, and they stay when you open another picture. The scroll wheel zooms around the pointer;
+  a click never zooms. Zoom in, zoom out, fit the whole picture, and move, which leaves Draw a region, stand in
+  a pane's corner while the pointer is in it.
+- **What a pane shows**: the name at the top of a pane is a list of the models, the stored answers and the human
+  annotations. Choose one, and the pane shows it; when another pane shows it already, the two change places.
+  Ticking a model or a set of annotations in the side panel gives it a pane of its own.
+- **Run**: the arrow beside a model's name runs that model alone, and becomes a button that stops it. **Run all**
+  runs every pane's model. Both run on what is on screen. To run on a smaller area, press **Draw a region** (or
+  hold Shift) and drag. Drag a region to move it, or drag its edges to resize it; Delete removes it. Results on
+  another region go when one model runs on a new one, so the panes always compare the same part of the picture.
+- **The side panel**: each section folds away from its heading, and the browser remembers which are folded.
+- **A pane's head** gives the count, and beside human annotations how many were found, missed and found
+  wrongly. Click it for the details: the counts per class, with a box to hide or show each class.
+- **Marks**: a white dot is a find, a broken amber ring a missed object, a pink cross a false find, and a thin
+  ring the matching distance around a human annotation. Each kind can be hidden in the side panel. The kinds differ in
+  shape as well as in colour, so they can be told apart without seeing the colours.
+- **Results**, at the top right, shows one model's stored answers over all pictures of the project: the F1 score,
+  the recall, the precision and the count accuracy with their 95% intervals, the pictures with a mistake, the
+  confusion matrix of the counts, and all models on one scale. Click the name of a metric for what it means and
+  how it is computed. Below them stands a card for each other output, such as a label or a number.
+- **Light and dark**: the sun, the moon and the screen at the top right choose the light look, the dark look, or
+  the one your computer uses. The pictures stand on the same dark ground in all of them.
 - **Human annotations**: when a picture has them, one pane can show them, and each model's pane scores
   the model against them: precision, recall and F1 per class. A project may hold several sets of human
   annotations, such as two people's, or one made in QuPath and one in another tool. Each set that holds
-  the open picture is its own entry in a pane's list, named with its label, such as "Human annotations:
-  Second reader", when the picture is in more than one set. The **Human annotations** section of the side
-  panel lists the project's sets, with the shape of their objects and their count on the open picture.
+  the open picture can be ticked under **Human annotations** in the side
+  panel, which lists the project's sets by their labels, with the shape of their objects and their count on the open picture.
 - **Labels for the whole picture**: a project may also hold one class for each picture, such as a digit or a
   diagnosis, in place of objects or beside them. A pane that shows the human annotations then shows the
   picture's label. A project made from a hand-over folder may bring a model's **stored answers**: what the
-  model's own run saved for each picture. They are an entry of their own in a pane's list, named after the
-  model with "(stored answers)", and nothing is run for them. The card shows the answer, how confident the
-  model was, and whether the reference label of the chosen set says the same. Click the card for the
-  confidence of the other classes and for **All pictures of this project**, which opens a window with the
+  model's own run saved for each picture. They are ticked as a model is, and nothing is run for them. Where models that can run stand beside them,
+  their name ends in "(stored answers)". The pane's head shows the answer, and its details how confident the
+  model was and whether the reference label of the chosen set says the same, the
+  confidence of the other classes and for **Results of this project**, which opens the results with the
   number of correct answers, the accuracy with its 95% interval, a table of reference classes against
   answered classes, each class's recall and precision, and the wrong answers with the most confident first.
-  A click on a number of the table lists its pictures, and a click on a picture opens it. The window covers
+  A click on a number of the table lists its pictures, and a click on a picture opens it. The results cover
   the pictures of the open project only, so its numbers can differ from a run's own scores when the project
   holds only a part of the run's pictures. A picture without a reference label is counted apart and is
   never counted as wrong.
 - **Pairing by overlap**: a find pairs with a human annotation when their centres lie within the set's
-  distance, so a find twice the right size still counts as correct. Tick **Pair by how much the shapes
-  overlap** under Display to pair them instead when their outlines or boxes overlap by at least half (the
+  distance, so a find twice the right size still counts as correct. Tick **Pair by overlap of the
+  shapes** under Marks to pair them instead when their outlines or boxes overlap by at least half (the
   shared area over the area of both together), one find to one annotation, the largest overlaps first. Two
   boxes are compared exactly, and outlines to about 0.02. The
-  table then adds **Overlap**, the mean overlap of the pairs, and **PQ**, the panoptic quality: the sum of the
+  table then adds **IoU**, the mean overlap of the pairs, and **PQ**, the panoptic quality: the sum of the
   pairs' overlaps over the pairs plus half of the missed annotations and half of the extra finds. Every run is
   compared both ways, so the box switches without running again. It needs an outline or a box on every find
   and every annotation in the region; where one has neither, the pairs are made by distance and the card says
@@ -90,18 +109,19 @@ To stop Inferra, press Ctrl+C in the window where it runs.
 - **Areas**: a project may also hold areas, a class for each pixel, such as tumour and stroma on a tissue
   picture. They come as a small grey picture of class numbers beside the annotations, at the picture's size or
   coarser. A pane that shows the human annotations, a model's stored answers or a model's run draws the areas
-  over the picture in the classes' colours; the **Areas** slider under Display sets how strongly, and each class
+  over the picture in the classes' colours; the **Areas** slider in the side panel sets how strongly, and each class
   has a box in the pane's card to hide it. The card lists each class's share of the picture. Where a model's
   areas and the chosen set's areas carry the same name, it lists for each class the **Dice** score (twice the
-  shared area over the area of both) and the **Overlap** (the shared area over the area of either), with the
+  shared area over the sum of the two areas) and the **IoU** (the shared area over the area of both together), with the
   mean Dice: for a run inside the region that was run, for stored answers over the whole picture. The two maps
   are compared at the pixels of the finer one, up to 2,048 by 2,048 points; a larger part is sampled. A class
   that neither side has there gets no score, and a class that only one side has scores 0. A slide's areas are sent to the page at up to 2,048 pixels a side.
 - **A number for the whole picture**: a project may also hold one value for each picture, such as an age or a
   count, with its unit. A pane's card shows the model's number, the range the model gave with it, and how far it
-  is from the reference. For stored answers, **All pictures of this project** opens the numbers across the
-  project: how far off the model is on average, whether it is too high or too low as a rule, between which
-  differences about 95% of the pictures are expected, a plot with one point per picture (the reference to the
+  is from the reference. For stored answers, **Results of this project** opens the numbers across the
+  project: the mean absolute error (MAE, how far off the model is on average), the mean error (bias, whether it
+  is too high or too low as a rule), the 95% limits of agreement (between which differences about 95% of the
+  pictures are expected), a plot with one point per picture (the reference to the
   right, the model's value upward, so a right answer lies on the diagonal), and the pictures with the largest
   error first. A click on a point finds its picture. The 95% range assumes that the differences spread evenly
   around their mean, which few pictures or one far-off picture can spoil; the plot shows whether they do.
@@ -109,31 +129,29 @@ To stop Inferra, press Ctrl+C in the window where it runs.
   each place or how unsure it was there. They come as a small grey picture, from white for the strongest to black,
   at the picture's size or coarser. A pane draws one at a time in one colour, more solid where the strength is
   higher; the list in its card chooses which, or none, and the legend says what the weakest and the strongest stand
-  for. Under Display, **Heat maps** sets how strongly they are drawn, and **Leave out below** clears everything
+  for. In the side panel, **Heat maps** sets how strongly they are drawn, and **Leave out below** clears everything
   weaker than a share of the strongest. Nothing scores a heat map, because it shows where and not whether an answer
   is right.
 - **Landmarks**: a project may also hold landmarks, the places of points that each have a name, such as the joints of
   a hand. A pane draws the human annotations' points as rings and a model's as dots, with a thin line from each ring
   to its dot and a number that stands for the point in the card's list. The list gives each point's distance in
   pixels, and as a length when the picture's micrometres per pixel are known. A point the model did not find is
-  counted beside the mean distance and never hidden in it. For stored answers, **All pictures of this project** shows
-  each point's mean and largest distance, the share within the distance that the project calls right, and the
-  pictures with the largest mean distance first. It gives distances in pixels, because each picture may have its own
+  counted beside the mean distance and never hidden in it. For stored answers, **Results of this project** shows
+  the mean radial error (MRE, the mean distance), each point's mean and largest distance, the success detection rate
+  (SDR, the share within the distance that the project calls right), and the pictures with the largest mean first. It gives distances in pixels, because each picture may have its own
   resolution.
-- **A label with steps**: when a label's classes are steps in an order, such as a grade from 1 to 5, the window
+- **A label with steps**: when a label's classes are steps in an order, such as a grade from 1 to 5, the card
   also says how many answers are right or one step off, and the quadratic weighted kappa, an agreement that
   counts an answer two steps off four times as much as one step.
 - **Shapes**: each object, whether a model's find or a human annotation, is drawn as its outline when it
   has one and the outline is large enough on screen to read, else as its box under the same rule, else
   as a dot for a model's find or a ring as wide as the matching distance for a human annotation. The
   object's centre is what is counted, and what is scored unless you pair by overlap.
-- **Display**, in the side panel, explains each shape and holds the options about human annotations,
-  which are greyed out for a file that has none. "Show the human annotations on the models' panes" draws
-  them over each model's finds. When the project has more than one set, the **Set** picker under it
-  chooses the set that the models' panes show and are scored against, and the browser remembers the
-  choice for each project. "Show only mistakes" hides the finds and annotations that match, and "Dim the
-  correct ones" draws them faintly instead, so the missed and extra ones stand out. The browser keeps
-  these options between visits.
+- **Only the mistakes**: "Show only mistakes" under Marks hides the finds and annotations that match, and "Dim
+  the correct ones" draws them faintly instead. When the project has more than one set of human annotations, the
+  list under them chooses the set that the models are scored against, and the browser remembers the choice for
+  each project. The browser keeps these options between visits. They are greyed out for a file without human
+  annotations.
 
 ### Videos
 
@@ -141,7 +159,7 @@ A video opens with a bar under the panes:
 
 - **Play and pause** (or the space bar), **one frame back and forward** (or the arrow keys; Shift
   moves 10 frames), and a slider.
-- **Run** runs the models on the frame on screen. After that, stepping to another frame runs them
+- **Run all** runs the models on the frame on screen. After that, stepping to another frame runs them
   there too, so you can step through a video and watch what each model finds.
 - **Run range** runs every pane's model on frames *first* to *last*, every *n* frames. The card then
   draws the count on each frame as a small line chart; click the chart to go to that frame. Playing
@@ -409,7 +427,8 @@ the session that says it writes Inferra hand-over folders. Section 7 of
 **From another program, or a terminal.**
 
 ```
-inferra open <what> [--answers <model id>] [--data <folder>] [--models <folder>] [--port <port>] [--link-only]
+inferra open <what> [--answers <model id> | --model <model id>] [--data <folder>] [--models <folder>]
+             [--port <port>] [--link-only]
 ```
 
 `<what>` is a hand-over folder, a folder that holds hand-over folders (such as a research project's
@@ -429,6 +448,12 @@ projects, an export that is not complete, or another program on the port), or wi
 With `--answers <model id>`, such as `--answers exp-001-run-003`, the page opens on that run's stored answers beside
 the human annotations, and the address ends in `&answers=<model id>`. A project that does not hold them is refused,
 with the runs it does hold.
+
+With `--model <model id>`, such as `--model exp-007-run-002-onnx`, the page opens with that one model chosen and the
+menu for adding a picture open, so you can try a model on a picture of your own: add it, then press the arrow
+beside the model's name. The id is
+the name of the model's folder, and the address ends in `&model=<model id>`. A model that the project does not offer,
+whose folder is missing, or that cannot run is refused with a sentence that says so.
 
 The address works on its own too: `http://127.0.0.1:8800/?project=<id>` opens the page on that project. A
 running Inferra describes itself at `/api/version` with its `version`, its `data` folder and its process
@@ -462,7 +487,7 @@ is to copy [`inferra/examples/blob-finder`](inferra/examples/blob-finder) and ch
   "adapter": "detector.py:CarFinder",
   "classes": ["car", "lorry"],
   "target_classes": ["car"],
-  "colors": {"car": "#22d3ee", "lorry": "#facc15"},
+  "colors": {"car": "#22d3ee", "lorry": "#4ade80"},
   "count_label": "cars",
   "projects": ["traffic"],
   "weights": "model.pt",

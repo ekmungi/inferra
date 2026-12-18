@@ -185,10 +185,11 @@ async function refreshProject() {
   state.files = files;
   showStatus(currentProject());
   panel.showProjects(state.projects, project);
-  panel.showFiles(files, state.file ? state.file.id : null);
-  panel.showSets(currentProject(), state.file);
-  panel.showModels(projectModels());
-  panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
+  strip.show(files, state.file ? state.file.id : null);
+  panel.showSets(currentProject());
+  showProjectTools();
+  state.scoresFor = null; // the annotations may be others now
+  loadScores().catch(fail);
   fillPaneChoices();
   redrawAll();
   if (!state.file && files.length) await openFile(files[0].id);

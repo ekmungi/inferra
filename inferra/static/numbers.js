@@ -71,16 +71,23 @@ const pictureNumbers = ((sharedOutputs) => {
     return `${differenceText(row.difference, row.unit)} against ${setLabel}, which says ${valueText(row.reference, row.unit)}`;
   }
 
-  /** The results window's headline. */
-  const headline = (table) => (table.mean_error === null ? "Nothing to compare" : `Off by ${valueText(table.mean_error, table.unit, MEAN_DIGITS)} on average`);
+  /** The sign beside a number in a pane's head, {text, cls}: how far it lies from the reference; null when nothing was compared. */
+  function verdictSign(row, whole = true) {
+    if (!whole || row.reference === null || row.otherUnit) return null;
+    if (row.difference === 0) return { text: "exact", cls: "right-mark" };
+    return { text: `${valueText(Math.abs(row.difference), row.unit)} too ${row.difference > 0 ? "high" : "low"}`, cls: "off-mark" };
+  }
+
+  /** The results screen's headline. */
+  const headline = (table) => (table.mean_error === null ? "Nothing to compare" : `Mean absolute error (MAE) ${valueText(table.mean_error, table.unit, MEAN_DIGITS)}`);
 
   /** Whether the model is too high or too low as a rule, and between which differences about 95% of the pictures lie. */
   function biasText(table) {
     if (table.bias === null) return "";
     const way = table.bias === 0 ? "neither too high nor too low on average" : `too ${table.bias > 0 ? "high" : "low"} on average`;
-    const limits = table.limits ? ` About 95% of the differences are expected between ${differenceText(table.limits[0], "", MEAN_DIGITS)} and ${
+    const limits = table.limits ? ` 95% limits of agreement: ${differenceText(table.limits[0], "", MEAN_DIGITS)} to ${
       differenceText(table.limits[1], table.unit, MEAN_DIGITS)}.` : "";
-    return `Mean difference ${differenceText(table.bias, table.unit, MEAN_DIGITS)}: the model is ${way}.${limits}`;
+    return `Mean error (bias) ${differenceText(table.bias, table.unit, MEAN_DIGITS)}: the model is ${way}.${limits}`;
   }
 
   /** One listed picture's value, reference and difference, the two values with enough digits to differ when they do. */
@@ -116,7 +123,7 @@ const pictureNumbers = ((sharedOutputs) => {
       ticks: ticks(low, high).map((value) => ({ text: plain(Math.abs(value) < span * 1e-9 ? 0 : value), x: at(value), y: side - at(value) })) };
   }
 
-  return { plain, valueText, differenceText, rows, rangeText, verdictText, headline, biasText, pictureLine, ticks, plot };
+  return { plain, valueText, differenceText, rows, rangeText, verdictText, verdictSign, headline, biasText, pictureLine, ticks, plot };
 })(typeof module === "undefined" ? sharedOutputs : require("./outputs.js"));
 
 if (typeof module !== "undefined") module.exports = pictureNumbers; // for the tests, which run in Node

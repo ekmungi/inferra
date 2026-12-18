@@ -41,9 +41,9 @@ const TABLE = { unit: "years", mean_error: 2, bias: 1, limits: [-3.2, 5.2], rows
   { media: "c", reference: null, answer: 5, difference: null }] };
 
 test("the window's texts say how far off the model is and which way", () => {
-  assert.equal(numbers.headline(TABLE), "Off by 2 years on average");
-  assert.equal(numbers.biasText(TABLE), "Mean difference +1 years: the model is too high on average. "
-    + "About 95% of the differences are expected between −3.2 and +5.2 years.");
+  assert.equal(numbers.headline(TABLE), "Mean absolute error (MAE) 2 years");
+  assert.equal(numbers.biasText(TABLE), "Mean error (bias) +1 years: the model is too high on average. "
+    + "95% limits of agreement: −3.2 to +5.2 years.");
   assert.equal(numbers.headline({ mean_error: null }), "Nothing to compare");
   assert.equal(numbers.biasText({ bias: null }), "");
   assert.equal(numbers.pictureLine(TABLE.rows[0], "years"), "+3 years: answered 43, reference 40");
@@ -76,4 +76,18 @@ test("numbers in two units are shown and not compared", () => {
 test("what only rounding left is no difference, and two listed values differ when they do", () => {
   assert.equal(numbers.rows({ a: { value: 0.1 + 0.2 } }, { a: { value: 0.3 } }, [])[0].difference, 0);
   assert.equal(numbers.pictureLine({ difference: 0.4, answer: 12345.4, reference: 12345 }, "cells"), "+0.4 cells: answered 12,345.4, reference 12,345");
+});
+
+test("the head says how far a number lies from the reference, and in which direction", () => {
+  const row = { value: 96, reference: 93, difference: 3, unit: "months", otherUnit: null };
+  assert.deepEqual(numbers.verdictSign(row), { text: "3 months too high", cls: "off-mark" });
+  assert.deepEqual(numbers.verdictSign({ ...row, difference: -3 }), { text: "3 months too low", cls: "off-mark" });
+  assert.deepEqual(numbers.verdictSign({ ...row, difference: 0 }), { text: "exact", cls: "right-mark" });
+});
+
+test("a number without a reference, in another unit or of a region has no sign", () => {
+  const row = { value: 96, reference: 93, difference: 3, unit: "months", otherUnit: null };
+  assert.equal(numbers.verdictSign({ ...row, reference: null }), null);
+  assert.equal(numbers.verdictSign({ ...row, otherUnit: "years" }), null);
+  assert.equal(numbers.verdictSign(row, false), null);
 });

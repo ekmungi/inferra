@@ -1,0 +1,33 @@
+/* The overviews of all pictures and of all projects: cards, or a detailed list that sorts by its headings. */
+.over-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.over-head .row { gap: 12px; }
+.over-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 14px; }
+.over-card { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--lift); text-align: left; content-visibility: auto; contain-intrinsic-size: auto 232px; transition: border-color var(--quick); }
+.over-card:hover { border-color: var(--accent); }
+.over-card[aria-current], .over-card[aria-current]:hover { border-color: var(--dot); box-shadow: 0 0 0 1px var(--dot); }
+.over-square { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; height: 172px; padding: 8px; background: var(--picture-ground); }
+.over-square img { width: 100%; height: 156px; min-width: 0; object-fit: contain; }
+.over-text { display: grid; gap: 2px; padding: 10px 12px; align-content: start; }
+.over-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.over-signs { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.over-signs span { display: inline-flex; align-items: center; gap: 6px; }
+.over-signs i { width: 14px; height: 4px; border-radius: 2px; }
+.over-table { overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); box-shadow: var(--lift); }
+.over-list { width: 100%; border-collapse: collapse; }
+.over-list th { padding: 0 6px; border-bottom: 1px solid var(--line); }
+.over-list td { height: 48px; padding: 4px 16px; border-bottom: 1px solid var(--line); color: var(--ink); white-space: nowrap; }
+.over-list td:first-child { width: 40%; max-width: 0; }
+.over-list tr:last-child td { border-bottom: 0; }
+.over-list .num { text-align: right; }
+.over-list tbody tr { cursor: pointer; }
+.over-list tbody tr:hover { background: var(--hover); }
+.over-list tr[aria-current] { background: var(--chosen); }
+.over-list .bad-missed { color: var(--missed-ink); font-weight: 600; }
+.over-list .bad-wrong { color: var(--wrong-ink); font-weight: 600; }
+.sort { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px; border: 0; border-radius: var(--r-control); background: none; color: var(--quiet); font-size: var(--t-small); font-weight: 500; white-space: nowrap; }
+.sort:hover { color: var(--strong); }
+[aria-sort="ascending"] .sort, [aria-sort="descending"] .sort { color: var(--strong); }
+[aria-sort="ascending"] .sort::after { content: "\2191"; }
+[aria-sort="descending"] .sort::after { content: "\2193"; }
+.over-open { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--strong); font-weight: 500; text-align: left; }
+.over-open img, .over-none { flex: none; width: 38px; height: 38px; border-radius: 6px; background: var(--picture-ground); object-fit: contain; }

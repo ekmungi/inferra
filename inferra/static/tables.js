@@ -25,10 +25,15 @@ function labelCell(name, color) {
   return td;
 }
 
+/** A table from headings, [[class, text or element]], and its rows. */
 function table(headings, rows) {
   const element = make("table");
   const head = make("tr");
-  headings.forEach(([className, text]) => head.append(make("th", className, text)));
+  headings.forEach(([className, text]) => {
+    const cell = make("th", className);
+    cell.append(text);
+    head.append(cell);
+  });
   element.append(make("thead"), make("tbody"));
   element.tHead.append(head);
   element.tBodies[0].append(...rows);
@@ -50,7 +55,7 @@ const ratio = (value) => (value === null || value === undefined ? "–" : value.
 
 /**
  * The comparison table: marked, found, paired, precision, recall and F1 per class, then all classes. byOverlap
- * adds, for a comparison by the overlap of shapes, the mean overlap of the pairs and the panoptic quality.
+ * adds, for a comparison by the overlap of shapes, the mean IoU (Jaccard index) of the pairs and the panoptic quality.
  */
 function scoreTable(rows, colors, hidden, onToggle, byOverlap = false) {
   const built = rows.filter((r) => r.name === ALL_ROW || r.marked || r.found).map((r) => {
@@ -66,6 +71,6 @@ function scoreTable(rows, colors, hidden, onToggle, byOverlap = false) {
     });
     return row;
   });
-  const more = byOverlap ? [["num", "Overlap"], ["num", "PQ"]] : [];
-  return table([["toggle", ""], ["", "Class"], ["num", "Human"], ["num", "Found"], ["num", "Precision"], ["num", "Recall"], ["num", "F1"], ...more], built);
+  const more = byOverlap ? [["num", help.button("iou", "IoU")], ["num", help.button("pq", "PQ")]] : [];
+  return table([["toggle", ""], ["", "Class"], ["num", "Human"], ["num", "Found"], ["num", help.button("precision", "Precision")], ["num", help.button("recall", "Recall")], ["num", help.button("f1", "F1")], ...more], built);
 }

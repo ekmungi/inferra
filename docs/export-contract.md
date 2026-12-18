@@ -631,7 +631,7 @@ running or not.
   listed by its full path. Nothing is copied, and nothing is written in the hand-over folder or the model folders.
 - **Stored answers.** Each model's answers folder becomes a set of the project that names its model, in place
   of any set a person listed at that folder, which is the exporter's. The page
-  offers it as "<model id> (stored answers)" among a pane's choices and never as human annotations. A model
+  lists it among the models, named by its model, and never as human annotations. A model
   without a folder is not offered as a model to run, and causes no warning.
 - **An output of a kind this Inferra does not show** is left out, and a warning names it, for example: 'the
   ground truth holds the output "attention" of the kind heat, which this Inferra does not show'.
@@ -866,7 +866,8 @@ Inferra otherwise reuses a scan for 5 seconds.
 new browser tab:
 
 ```
-inferra open <what> [--answers <model id>] [--data <folder>] [--models <folder>] [--port <port>] [--link-only]
+inferra open <what> [--answers <model id> | --model <model id>] [--data <folder>] [--models <folder>]
+             [--port <port>] [--link-only]
 ```
 
 `<what>` is tried in this order:
@@ -886,6 +887,15 @@ inferra open <what> [--answers <model id>] [--data <folder>] [--models <folder>]
 project on the stored answers of that model. A project that does not hold them answers `no_answers`, before
 Inferra is started, and a running Inferra before 0.9 answers `old_inferra`, because its page would show other runs.
 An older command does not know the option and answers `failed` with the parser's reason.
+
+`--model <model id>`, from Inferra 0.13, opens the project with that one model in the only pane and the menu for adding
+a picture open, so that a reader can try the model on a picture of their own. It cannot be given together with
+`--answers`. The id is the name of the model's folder, with capitals ignored; when Inferra gave that folder a short
+suffix because another one has the same name, the answer and its link carry the id with the suffix. A hand-over folder
+is taken in first, so the model must be one that its manifest names with a `folder`. The running Inferra then says
+whether the project offers the model (`no_model` when not) and whether its folder is there and it can run
+(`model_not_ready` when not). A running Inferra before 0.13 answers `old_inferra`, because its page would ignore the
+model. The page reads `/?project=<id>&model=<model id>` on its own too, and says the same in a sentence.
 
 **What it does, step by step.**
 
@@ -930,13 +940,16 @@ progress, and asks again.
 | `needs_restart` | false | 2 | `data`, `running_data` |
 | `old_inferra` | false | 2 | `version`, `port` |
 | `no_answers` | false | 2 | `answers`, the ids of the models whose stored answers the project holds |
+| `no_model` | false | 2 | `models`, the ids of the models the project offers |
+| `model_not_ready` | false | 2 | `model` |
 | `port_busy`, `port_taken`, `busy` | false | 2 | `port` |
 | `not_running` | false | 2 | `command` |
 | `failed` | false | 1 | none |
 
 `started` says whether the command started Inferra. `update` is the project command's outcome, `created`,
 `updated` or `unchanged`, for a hand-over folder, and null otherwise. `link` is the address above. With
-`--answers`, an answer with `ok` true also has `answers`, the model id in lowercase.
+`--answers`, an answer with `ok` true also has `answers`, the model id in lowercase, and with `--model` it has `model`, the
+id Inferra lists the model under.
 
 **An example.** A dashboard runs `inferra open D:\artifacts\exports\inferra`. Inferra is not running, so a
 window opens, and some seconds later the browser shows the project "Plaque study: plates". The answer is one

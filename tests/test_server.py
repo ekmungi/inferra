@@ -76,7 +76,7 @@ def test_the_page_and_its_scripts_are_served_fresh(client):
 def test_the_page_shows_the_version_under_the_name(client):
     page = client.get("/").text
     assert f'<span class="version">v{__version__}</span>' in page
-    assert page.index("<h1>Inferra</h1>") < page.index('class="version"') < page.index('class="tag"')
+    assert page.index("<h1>Inferra</h1>") < page.index('class="version"') < page.index('id="new-project"')
     assert "{{version}}" not in page
 
 

@@ -25,16 +25,16 @@ function referenceBlocks(rows) {
 /**
  * One block per label of a model: its name, class and confidence, what the set says about it, and the confidences
  * of the classes the model reported. setLabel names the set compared with (null: none); whole is false for a run
- * on a part of the picture.
+ * on a part of the picture; verdicts is false where the card's first line says it already.
  */
-function labelBlocks(rows, setLabel, whole = true) {
+function labelBlocks(rows, setLabel, whole = true, verdicts = true) {
   return rows.map((r) => {
     const block = make("div", "label-block");
     const head = make("p", "label-head");
     head.append(make("span", "label-name", r.name), make("span", "label-class", r.cls));
     if (r.score !== null) head.append(make("span", "muted small", `${pictureLabels.percent(r.score)} confident`));
     const state = r.correct === true ? " correct" : r.correct === false ? " wrong" : "";
-    block.append(head, make("p", `small label-verdict${state}`, pictureLabels.verdictText(r, setLabel, whole)));
+    block.append(head, ...(verdicts ? [make("p", `small label-verdict${state}`, pictureLabels.verdictText(r, setLabel, whole))] : []));
     if (r.scores.length > 1) block.append(scoresTable(r.scores));
     return block;
   });
@@ -45,7 +45,7 @@ function labelCard(pane, rows, setLabel, whole, more) {
   const first = rows[0];
   const label = first.score !== null ? `${first.name} · ${pictureLabels.percent(first.score)} confident` : first.name;
   fillCard(pane, first.cls, label, pictureLabels.verdictText(first, setLabel, whole),
-    [...labelBlocks(rows, setLabel, whole), ...more]);
+    [...labelBlocks(rows, setLabel, whole, rows.length > 1), ...more], pictureLabels.verdictSign(first, whole));
 }
 
 /**
@@ -70,7 +70,7 @@ const STORED_NOTE = "Stored answers: what the model's own run saved. Nothing was
 /** The button that opens the results window on one output, {name, kind}, of a model's stored answers; named says
  * the output's name on the button, for answers with several. */
 function allPicturesButton(pane, answersId, output, named) {
-  const all = make("button", "all-pictures", named ? `All pictures of this project: ${output.name}` : "All pictures of this project");
+  const all = make("button", "all-pictures", named ? `Results of this project: ${output.name}` : "Results of this project");
   all.type = "button";
   all.title = "The answers across this project's pictures against the human annotations, with the worst first";
   all.addEventListener("click", () => pane.hooks.onResults(answersId, output));

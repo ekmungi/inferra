@@ -89,7 +89,7 @@ def test_every_project_in_the_data_folder_is_listed_by_its_code_and_name(tmp_pat
     lib = library(tmp_path)
     assert [(p["name"], p["inside_data"]) for p in lib.projects()] == [("Apples", True), ("Demo", True)]
     assert all(is_code(p["id"]) for p in lib.projects())
-    assert set(lib.projects()[0]) == {"id", "name", "note", "folder", "mpp", "files", "kinds", "models", "layout",
+    assert set(lib.projects()[0]) == {"id", "name", "note", "folder", "mpp", "files", "kinds", "cover", "models", "layout",
                                       "error", "sets", "answers", "problems", "inside_data", "unchecked"}
 
 

@@ -26,25 +26,6 @@ test("a choice finds its set among the file's, and the plain choice means the fi
   assert.equal(humanSets.setOfChoice("marks", []), null);
 });
 
-test("one set keeps today's wording, more add the label", () => {
-  assert.deepEqual(humanSets.paneOptions([a]).map((o) => o.text), ["Human annotations"]);
-  assert.deepEqual(humanSets.paneOptions([a, b]).map((o) => o.text), ["Human annotations: VACVPlaque", "Human annotations: Recount"]);
-  assert.deepEqual(humanSets.paneOptions([a, b]).map((o) => o.value), ["marks:aaaa11112222", "marks:bbbb33334444"]);
-  const none = humanSets.paneOptions([]);
-  assert.equal(none.length, 1);
-  assert.equal(none[0].text, "Human annotations (none for this file)");
-  assert.equal(none[0].disabled, true);
-});
-
-test("the default set is named plainly beside other sets, whatever its capitals", () => {
-  const human = { ...a, id: "cccc55556666", label: "Human annotations" };
-  const shouted = { ...a, id: "dddd77778888", label: "HUMAN ANNOTATIONS" };
-  assert.deepEqual(humanSets.paneOptions([human, b]).map((o) => o.text), ["Human annotations", "Human annotations: Recount"]);
-  assert.deepEqual(humanSets.paneOptions([b, shouted]).map((o) => o.text), ["Human annotations: Recount", "Human annotations"]);
-  assert.deepEqual(humanSets.paneOptions([{ ...b, label: "Human annotations 2" }, human]).map((o) => o.text),
-    ["Human annotations: Human annotations 2", "Human annotations"]);
-});
-
 test("a pane keeps its set, else takes the file's first", () => {
   assert.equal(humanSets.usableChoice("marks:bbbb33334444", [a, b]), "marks:bbbb33334444");
   assert.equal(humanSets.usableChoice("marks:bbbb33334444", [a]), "marks:aaaa11112222");
@@ -120,7 +101,7 @@ test("a set that declares a label names it, with the open picture's label, and s
   assert.equal(humanSets.setLine(hand, 0, {}), 'Landmarks "hand"; Number "age"');
   assert.equal(humanSets.setLine(hand, 2, {}), 'Landmarks "hand"; Number "age"; Points · 2 on this picture');
   assert.equal(humanSets.setLine(both, 3, { animal: { cls: "cat" }, grade: { cls: "2" } }),
-    "Labels animal, grade · animal: cat, grade: 2 on this picture; Points · 3 on this picture");
+    "Labels animal, grade · animal: cat, grade: 2; Points · 3 on this picture");
   assert.equal(humanSets.setLine({ format: "marks", shape: "points" }, 2), "Points · 2 on this picture"); // as before
 });
 

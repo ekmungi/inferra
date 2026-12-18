@@ -1,9 +1,11 @@
-// Runs: one press of Run runs every pane's model on the same region of the frame on screen, and Run
-// range runs it on a range of a video's frames. The server runs one model at a time, so the panes queue
-// and each fills in when its model finishes. This file also wires the buttons and starts the page.
+// Runs: Run all runs every pane's model on the same region of the frame on screen, a pane's own button runs its model
+// alone, and Run range runs the models on a range of a video's frames. The server runs one model at a time, so the panes
+// queue and each fills in when its model finishes. This file also wires the buttons and starts the page.
 
 const BUSY_DELAY_MS = 400; // a run shorter than this never shows the Cancel button, so the button does not flicker
 const watcher = new RunWatcher(showProgress);
+
+let runsStarted = 0; // gives every run a name of its own
 
 /** A new group id: the runs of one press, which queue behind each other on the server. */
 const newGroup = () => `run-${Date.now().toString(36)}-${state.runSeq}`;
@@ -21,7 +23,7 @@ function setRunning(change) {
       $("run").classList.add("cancel");
     }, BUSY_DELAY_MS);
   } else {
-    $("run-label").textContent = "Run";
+    $("run-label").textContent = "Run all";
     $("run").classList.remove("cancel");
     if (state.cancelling) { state.cancelling = false; setNotice(""); }
   }
@@ -44,11 +46,12 @@ function showProgress(status) {
  */
 async function paneRun(pane, path, body, done) {
   const seq = state.runSeq, token = Symbol("run"), model = state.models[body.model];
+  const run = `${Date.now().toString(36)}-${++runsStarted}`; // the name under which the server can stop it alone
   const current = () => seq === state.runSeq && pane.token === token;
   let counted = true; // the run counts towards the Run button until it ends or its pane is hidden
   const release = () => { if (counted && seq === state.runSeq) setRunning(-1); counted = false; };
-  pane.again = () => paneRun(pane, path, body, done); // the same run, sent again in the group current then
-  pane.drop = () => { pane.token = null; pane.pending = false; pane.setState(""); release(); }; // its answer is ignored
+  // The pane lets go of the run at once, the server stops it at its next check, and the other runs go on
+  pane.drop = () => { fetch(`/api/cancel?run=${run}`, { method: "POST" }).catch(() => {}); pane.token = null; pane.pending = false; pane.setState(""); release(); };
   pane.token = token;
   pane.pending = true;
   pane.setState("Queued", null, true);
@@ -56,16 +59,24 @@ async function paneRun(pane, path, body, done) {
   try {
     await state.cancelSent; // a cancel sent just before must reach the server first, or it would stop this run
     if (!current()) return;
-    const result = await api(path, { ...body, group: state.group });
+    const result = await api(path, { ...body, group: state.group, run });
     if (!current()) return;
-    if (result.cancelled) { pane.setState("Cancelled"); return; }
+    if (result.cancelled) { pane.setState("Cancelled"); showHeld(pane); return; }
     done(result, model);
   } catch (error) {
-    if (current()) pane.setState(error.message, null, false, true);
+    if (!current()) return;
+    pane.setState(error.message, null, false, true);
+    showHeld(pane);
   } finally {
-    if (current()) pane.pending = false;
+    if (current()) { pane.pending = false; pane.showRun(); }
     release();
   }
+}
+
+/** Show the result a pane still holds for the frame on screen, after a new run of it was stopped or failed. */
+function showHeld(pane) {
+  pane.result = pane.results.get(pane.frame) || null;
+  pane.render();
 }
 
 /** Point a pane at a region; results on another region are forgotten, results on this one are kept. */
@@ -97,8 +108,7 @@ function runPane(pane, region) {
 /** Run a pane's model on the same region of every frame in a range; the card draws the count per frame. */
 function runPaneRange(pane, region, range) {
   if (!state.models[pane.shown] || !isVideo()) return;
-  aimPane(pane, region);
-  pane.range = null;
+  aimPane(pane, region); // the counts of an earlier range on this region stay until the new ones are there
   pane.result = null;
   pane.render();
   paneRun(pane, "/api/detect-range", { media: state.file.id, model: pane.shown, ...region, ...range }, (result, model) => {
@@ -145,6 +155,22 @@ function runAll() {
   });
 }
 
+/**
+ * Run one pane's model, or stop it while it runs. The panes stay comparable: results on another region go, and while other
+ * models run on the same region, this one waits behind them.
+ */
+function runOne(pane) {
+  if (pane.pending) { stopRuns([pane]); return; }
+  if (state.cancelling) return; // the others are still stopping
+  stopPlaying();
+  const before = state.counted, chosen = state.file ? regionToRun() : null;
+  if (!chosen) return; // no pane has the file open yet
+  const same = sameRegion(before, chosen.region);
+  if (!(state.running && same)) settleRegion();
+  if (!same) panes.forEach((p) => { if (pictureLabels.showsFile(p.shown)) { p.region = state.counted; p.render(); } else if (p !== pane) p.forget(); });
+  runPane(pane, state.counted);
+}
+
 /** Run every shown pane on the region of each frame in the range under the slider. */
 function runRange() {
   if (state.running || !isVideo()) return;
@@ -184,39 +210,34 @@ function clearCounts() {
 // ---- Wiring and start-up ------------------------------------------------------------------------
 
 panes.forEach(wirePane);
-/**
- * Panes that leave the view drop their runs at once, so Run comes back once the shown panes are done, and
- * the server stops them at its next check. It stops every run at a cancel or a new group, so a shown pane
- * still waiting is sent again in a new group.
- */
-function stopHiddenRuns() {
-  const hidden = panes.slice(state.layout).filter((p) => p.pending && p.drop);
-  if (!hidden.length) return;
-  hidden.forEach((p) => p.drop());
-  const waiting = shownPanes().filter((p) => p.pending && p.again);
-  if (!waiting.length) { sendCancel(); return; }
-  state.group = newGroup();
-  waiting.forEach((p) => p.again());
+/** Panes that leave the view drop their runs at once, so Run all comes back once the shown panes are done. */
+const stopHiddenRuns = () => stopRuns(panes.slice(state.layout));
+
+/** Stop the runs of these panes alone; what the panes held before stands again. */
+function stopRuns(which) {
+  which.filter((p) => p.pending && p.drop).forEach((p) => { p.drop(); showHeld(p); });
 }
 
-document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("click", () => {
-  const before = state.layout;
-  setLayout(Number(b.dataset.count), true);
-  if (state.layout < before) { stopHiddenRuns(); return; }
-  // Panes that come into view run on the region the others ran on, so all panes stay comparable; a
-  // pane that already holds a result for that region and frame keeps it instead of running again.
-  if (!state.counted || state.stale || state.running) return;
-  state.group = newGroup();
-  panes.slice(before, state.layout).forEach((p) => {
-    if (pictureLabels.showsFile(p.shown)) { p.region = state.counted; p.render(); }
-    else if (!(sameRegion(p.region, state.counted) && p.results.has(state.frame))) runPane(p, state.counted);
-  });
-}));
+/** Panes that show something new run on the region the others ran on, so all panes stay comparable. While other models
+ * run, they wait behind them. A pane that holds the result for that region already runs nothing. */
+function runNewPanes(which) {
+  which.filter((p) => pictureLabels.showsFile(p.shown)).forEach((p) => { p.region = state.counted; p.render(); });
+  const held = (p) => sameRegion(p.region, state.counted) && p.results.has(state.frame);
+  which.filter(held).forEach(showHeld);
+  const models = which.filter((p) => state.models[p.shown] && !held(p));
+  if (!models.length || !state.counted || state.stale || state.cancelling) return;
+  if (!state.running) state.group = newGroup();
+  models.forEach((p) => runPane(p, state.counted));
+}
+
+document.querySelectorAll("#views [data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
 $("select").addEventListener("click", () => setDrawing(!state.drawing));
 $("run").addEventListener("click", runAll);
 $("run-range").addEventListener("click", runRange);
 document.querySelectorAll("#add [data-kind]").forEach((b) => b.addEventListener("click", () => add(b.dataset.kind).catch(fail)));
 $("add-model").addEventListener("click", () => add("model").catch(fail));
+$("overview-button").addEventListener("click", () => showView("all"));
+$("all-projects").addEventListener("click", () => { $("new-project").open = false; showView("projects"); });
 $("new-project-button").addEventListener("click", () => openProjectWindow("new"));
 $("settings-button").addEventListener("click", () => openProjectWindow("settings"));
 $("open-project").addEventListener("click", () => openFolder().catch(fail));
@@ -230,22 +251,35 @@ $("new-project").addEventListener("toggle", () => {
 const openMenus = () => [...document.querySelectorAll("details.pop[open]")];
 document.addEventListener("click", (e) => openMenus().forEach((menu) => { if (!menu.contains(e.target)) menu.open = false; }));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && openMenus().length) { openMenus().forEach((menu) => { menu.open = false; }); return; }
+  if (e.key === "Escape" && openMenus().length) {
+    openMenus().forEach((menu) => {
+      const within = menu.contains(document.activeElement);
+      menu.open = false;
+      if (within) menu.querySelector("summary").focus(); // a closed menu takes the focus with it, and the keyboard its place
+    });
+    return;
+  }
+  if (document.body.dataset.view !== "pictures" || document.querySelector("dialog[open]")) return;
   if (removeRegionKey(e)) { e.preventDefault(); return; }
+  // In a video the arrows step through its frames (video.js); anywhere else they go to the next picture
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !isVideo() && !typingIn(e) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    strip.step(e.key === "ArrowLeft" ? -1 : 1);
+    return;
+  }
   if (e.key !== "Escape") return;
   if (state.drawing) setDrawing(false); else if (state.running) cancelRuns();
 });
 
 async function startPage() {
   // A link such as /?project=<id>&answers=<model id> chooses the project and the run whose stored answers show
-  // first; both are then taken out of the address, so a reload opens the last project as usual (static/link.js)
-  const asked = link.asked(location.search), askedAnswers = link.askedAnswers(location.search);
+  // first, or with &model= the model to try; they are then taken out of the address, so a reload opens the last
+  // project as usual (static/link.js)
+  const asked = link.asked(location.search), askedAnswers = link.askedAnswers(location.search), askedModel = link.askedModel(location.search);
   if (new URLSearchParams(location.search).has("project")) history.replaceState(null, "", link.tidied(location.href));
   const [projects, models] = await Promise.all([api("/api/projects"), api("/api/models")]);
   setModels(models);
   state.projects = projects;
-  const saved = Number(localStorage.getItem(REMEMBER.layout));
-  if (LAYOUTS.includes(saved)) setLayout(saved, true);
   panel.showProjects(projects, null);
   updateHint();
   const unknown = link.missing(projects, asked);
@@ -257,9 +291,19 @@ async function startPage() {
   const chosen = link.choose(projects, asked, localStorage.getItem(REMEMBER.project));
   const stored = (projects.find((p) => p.id === chosen) || {}).answers;
   const found = unknown ? null : link.answersFor(stored, askedAnswers);
-  await openProject(chosen, found && found.id);
+  if (askedModel && !unknown) { await openWithModel(chosen, askedModel); return; }
+  await openProject(chosen, found && { choice: pictureLabels.choiceOf(found.id), beside: true });
   const missing = unknown || link.missingAnswers(stored, askedAnswers);
   if (missing) setNotice(missing); // said after the first file opens, because opening a file clears the notice
+}
+
+/** Open a project with one model in the only pane, and the menu for adding a picture open; or say why it cannot be. */
+async function openWithModel(project, id) {
+  const offered = (state.projects.find((p) => p.id === project) || {}).models || [];
+  const { ready, text } = link.modelState(offered.map((model) => state.models[model]).filter(Boolean), id);
+  await openProject(project, ready ? { choice: id, beside: false } : null);
+  setNotice(text); // said after the first file opens, because opening a file clears the notice
+  if (ready) $("add").open = true;
 }
 
 startPage().catch(fail);

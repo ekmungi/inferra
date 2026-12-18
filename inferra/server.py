@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -24,6 +24,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from inferra import __version__, sources
+from inferra.appearance import Appearance, look_routes
 from inferra.area_results import area_routes, set_references, with_areas
 from inferra.detection import detect_frames, detect_region, frame_numbers
 from inferra.file_lock import LockTimeout
@@ -31,6 +32,7 @@ from inferra.heat_maps import heat_routes, with_heat
 from inferra.label_results import label_routes, picture_answers
 from inferra.landmark_results import landmark_routes
 from inferra.number_results import number_routes
+from inferra.object_results import object_routes
 from inferra.library import Library
 from inferra.plugins import ModelSpec
 from inferra.project_routes import choose, project_routes
@@ -58,6 +60,8 @@ class Region(BaseModel):
     # The panes of one press of Run share a group: they queue behind each other, and a new press
     # stops them all. Without a group, a run stops every earlier run.
     group: str | None = Field(default=None, max_length=40)
+    # The page's own name for this run, with which it can be cancelled alone
+    run: str | None = Field(default=None, max_length=60)
 
 
 class DetectRequest(Region):
@@ -110,7 +114,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     async def revalidate_page(request, call_next):
         # The page and its scripts must never come from the browser's cache after Inferra is updated
         response = await call_next(request)
-        if request.url.path == "/" or request.url.path.startswith("/static/"):
+        if request.url.path == "/" or request.url.path.startswith(("/static/", "/look/")):
             response.headers["Cache-Control"] = "no-cache"
         return response
 
@@ -128,6 +132,9 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
     app.include_router(project_routes(library, runs))
     app.include_router(label_routes(library))
     app.include_router(number_routes(library))
+    app.include_router(object_routes(library))
+    appearance = Appearance(data_folder)
+    app.include_router(look_routes(appearance))
     app.include_router(area_routes(library))
     app.include_router(heat_routes(library))
     app.include_router(landmark_routes(library))
@@ -201,10 +208,10 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             ticket.stage("loading", spec.name)
         return library.detector(spec)
 
-    def run_or_report(work, spec: ModelSpec, group: str | None) -> dict:
+    def run_or_report(work, spec: ModelSpec, request: Region) -> dict:
         """Run work in the queue; a cancel becomes {"cancelled": True} and a failure an HTTP error."""
         try:
-            return runs.run(work, group=group, label=spec.id)
+            return runs.run(work, group=request.group, label=spec.id, name=request.run)
         except Cancelled:
             return {"cancelled": True}
         except ValueError as error:  # includes RegionTooLarge, whose message says what to do
@@ -222,7 +229,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             detector = ready_detector(ticket, spec)
             return detect_region(source, detector, spec, request.x, request.y, request.w, request.h, frame=request.frame, cancel=ticket)
 
-        result = run_or_report(work, spec, request.group)
+        result = run_or_report(work, spec, request)
         if result.get("cancelled"):
             return result
         # Scored against every set, so the page can switch sets without running again
@@ -245,7 +252,7 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
             detector = ready_detector(ticket, spec)
             return detect_frames(source, detector, spec, frames, request.x, request.y, request.w, request.h, cancel=ticket)
 
-        result = run_or_report(work, spec, request.group)
+        result = run_or_report(work, spec, request)
         if result.get("cancelled"):
             return result
         return {**result, "cancelled": False, "model": spec.id, "media": request.media,
@@ -256,8 +263,9 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
         return runs.status()
 
     @app.post("/api/cancel")
-    def cancel() -> dict:
-        runs.cancel()
+    def cancel(run: str | None = Query(default=None, max_length=60)) -> dict:
+        """Stop every run, or only the one the page named run."""
+        runs.cancel(run)
         return {"cancelled": True}
 
     # ---- The add buttons ---------------------------------------------------------------------------
@@ -281,9 +289,9 @@ def create_app(data_dir: Path, models_dir: Path | None, device: str = "cpu") -> 
 
     @app.get("/")
     def page() -> HTMLResponse:
-        """The page, with Inferra's version written under its name."""
+        """The page, with Inferra's version and the mode it wears, so that it never shows the other theme first."""
         html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-        return HTMLResponse(html.replace("{{version}}", __version__))
+        return HTMLResponse(html.replace("{{version}}", __version__).replace("{{mode}}", appearance.mode()))
 
     @app.get("/api/version")
     def version() -> dict:

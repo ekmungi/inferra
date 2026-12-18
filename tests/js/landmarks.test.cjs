@@ -31,7 +31,7 @@ test("a distance is given in pixels, and as a length when the picture's resoluti
 test("the headline says the mean, the largest and what was not found", () => {
   const list = marks.points(HAND, { wrist: [3, 4], thumb: [10, 11] }, TRUTH);
   assert.deepEqual(marks.answerHead(HAND, list, "Reference", null),
-    { big: "3.0 px", label: "mean distance · hand", line: "largest 5.0 px at wrist; 1 of 3 points not found" });
+    { big: "3.0 px", label: "mean radial error · hand", line: "largest 5.0 px at wrist; 1 of 3 points not found" });
   assert.equal(marks.answerHead(HAND, marks.points(HAND, {}, TRUTH), "Reference", null).big, "–");
   assert.equal(marks.answerHead(HAND, marks.points(HAND, { wrist: [0, 0] }, null), null, null).big, "1 of 3");
   assert.equal(marks.referenceHead(HAND, marks.points(HAND, null, TRUTH)).big, "3 of 3");
@@ -41,8 +41,8 @@ test("the headline says the mean, the largest and what was not found", () => {
 
 test("the table's texts keep the points not found beside the mean", () => {
   const table = { marked: 5, compared: 4, missed: 1, mean: 2.5, largest: 5, share: 0.4, within: 2, with_both: 2, mpp: null };
-  assert.equal(marks.headline(table), "Mean distance 2.5 px");
-  assert.equal(marks.detail(table), "4 of 5 points in 2 pictures compared; largest 5.0 px; 40% within 2.0 px; 1 not found, and not in the mean.");
+  assert.equal(marks.headline(table), "Mean radial error (MRE) 2.5 px");
+  assert.equal(marks.detail(table), "4 of 5 points in 2 pictures compared; largest 5.0 px; Success detection rate (SDR) 40% within 2.0 px; 1 not found, and not in the mean.");
   assert.equal(marks.headline({ ...table, mean: null }), "Nothing to compare");
   assert.equal(marks.detail({ ...table, marked: 0 }), "");
   assert.equal(marks.pictureLine({ mean: 2, largest: 3, worst: "wrist", missed: 1 }, null), "mean 2.0 px, largest 3.0 px at wrist; 1 not found");

@@ -1,17 +1,20 @@
-// The page's layout and choices: projects and files, and one, two or four panes that move together.
-// status.js fills the status bar, split.js shows and links the panes, region.js draws and edits the region,
+// The page's state and choices: projects and files, and up to four panes that move together. choices.js lists what the
+// panes can show, strip.js the pictures, results-screen.js the results, status.js fills the status bar, split.js shows and links the panes, region.js draws and edits the region,
 // video.js plays and steps a video, and runs.js runs the models and starts the page.
 
-const REMEMBER = { project: "inferra.project", file: "inferra.file", layout: "inferra.layout" }; // kept between visits
-const LAYOUTS = [1, 2, 4];
+const REMEMBER = { project: "inferra.project", file: "inferra.file" }; // kept between visits
+const MAX_PANES = 4; // panes that fit beside each other in one line
+const START_PANES = 3; // how many a project opens with, so that each head fits on one line; a tick adds one
 const MAX_CASES = 12; // files kept with their results while the page is open; the least recently used goes beyond this
 const state = {
-  projects: [], project: null, files: [], file: null, models: {}, layout: 1, layoutChosen: false,
+  projects: [], project: null, files: [], file: null, models: {}, layout: 1,
   selection: null, drawing: false, stale: false, counted: null, frame: 0, leader: null,
   runSeq: 0, running: 0, group: null, cancelling: false, busyTimer: null, cancelSent: Promise.resolve(),
   cases: new Map(), // file id -> what the file showed when it was left
   projectSeq: 0, fileSeq: 0, // which click is the latest; an older click's answer is dropped
-  askedAnswers: null, // the set of stored answers a link asked for, until the project's first file has taken it
+  asked: null, // {choice, beside}: what a link asked the panes to show, alone or beside the annotations, until the first file has it
+  whole: true, // whether the panes show the whole picture, which they then keep when their size changes
+  scores: null, scoresSeq: 0, // the stored models' objects over all pictures (object-scores), and the latest request
   lineUpFor: null, // the project whose starting layout the panes have taken; until then its first file takes it
 };
 
@@ -20,15 +23,15 @@ function setError(text) { $("error").textContent = text || ""; }
 const fail = (error) => setError(error.message);
 
 const panel = new Panel({
-  onProject: (id) => openProject(id).catch(fail), onFile: (id) => openFile(id).catch(fail),
-  onOptions: () => redrawAll(), onColors: () => redrawAll(),
+  onProject: (id) => openProject(id).catch(fail), onOptions: () => { redrawAll(); loadScores().catch(fail); }, onColors: () => redrawAll(),
 });
+const strip = new Strip({ onFile: (id) => openFile(id).catch(fail), onDraw: () => overview.refresh() });
 const panes = [];
 // The hooks call through arrows: the functions they name live in files that load after this one
-const paneHooks = { onModel: (p, id) => modelChosen(p, id), options: () => panel.options(), onFrame: (f) => goToFrame(f),
+const paneHooks = { onChoose: (p, id) => choosePane(p, id), onRun: (p) => runOne(p), options: () => panel.options(), onFrame: (f) => goToFrame(f),
   onMove: () => setDrawing(false),
-  onResults: (answersId, output) => resultsWindow.open(state.project, answersId, panel.options().setId, output) };
-for (let i = 0; i < LAYOUTS[LAYOUTS.length - 1]; i++) panes.push(new Pane(i, $("panes"), paneHooks));
+  onResults: (answersId, output) => resultsScreen.open(answersId, output) };
+for (let i = 0; i < MAX_PANES; i++) panes.push(new Pane(i, $("panes"), paneHooks));
 const shownPanes = () => panes.slice(0, state.layout);
 /** The pane the others follow: the one the pointer was last on, or the first. */
 const leadPane = () => (state.leader && !state.leader.el.hidden ? state.leader : panes[0]);
@@ -53,56 +56,46 @@ const projectModels = () => {
 /** The open file's human annotation sets, in the project's order: none for a video or when no file is open. */
 const fileSets = () => (state.file ? state.file.sets : []);
 /** The open project's sets of stored answers: what each model's own run saved for the pictures. */
-const projectAnswers = () => currentProject().answers || [];
+const projectAnswers = () => pictureLabels.named(currentProject().answers || [], projectModels().length > 0);
 const projectLayout = () => currentProject().layout || {};
 
-/** A model for a pane whose choice cannot be shown: the first runnable model no other pane shows. */
-function standIn(pane, models) {
-  const taken = new Set(shownPanes().filter((p) => p !== pane).map((p) => p.wanted));
-  return (models.find((m) => m.available && !taken.has(m.id)) || models.find((m) => m.available) || { id: "" }).id;
+/** Ask for the scores of every stored model over the project's pictures, for the set and the rule chosen in the panel.
+ * The same question is not asked twice, and only the latest answer counts. */
+async function loadScores() {
+  const { setId, byOverlap } = panel.options(), asked = `${state.project}|${setId}|${byOverlap}`;
+  if (state.scoresFor === asked) return;
+  state.scoresFor = asked;
+  const seq = ++state.scoresSeq;
+  state.scores = null;
+  if (state.project && projectAnswers().length && setId) {
+    const query = new URLSearchParams({ reference: setId, overlap: String(byOverlap) });
+    const scores = await api(`/api/projects/${encodeURIComponent(state.project)}/object-scores?${query}`).catch((error) => {
+      if (seq === state.scoresSeq) state.scoresFor = null; // so that the next drawing asks again
+      throw error;
+    });
+    if (seq !== state.scoresSeq) return;
+    state.scores = { ...scores, answers: pictureLabels.named(scores.answers, projectModels().length > 0) };
+  }
+  showChoices();
+  resultsScreen.refresh();
 }
 
-/**
- * The line-up a file opens with: the project's layout.json, then the file's first human annotation set, then
- * the project's stored answers, then the runnable models. The human annotations a layout.json names are the
- * file's first set. A link to one run's stored answers asks for exactly those beside the annotations.
- */
-function lineUp() {
-  const models = projectModels();
-  const first = fileSets()[0];
-  const marks = first ? humanSets.choiceOf(first.id) : MARKS;
-  if (state.askedAnswers) return [...(first ? [marks] : []), pictureLabels.choiceOf(state.askedAnswers)];
-  const named = (projectLayout().line_up || []).filter((id) => id === MARKS || models.some((m) => m.id === id))
-    .map((id) => (id === MARKS ? marks : id));
-  return unique([...named, ...(first ? [marks] : []), ...projectAnswers().map((a) => pictureLabels.choiceOf(a.id)),
-    ...models.filter((m) => m.available).map((m) => m.id)]);
+/** What the open project offers beside its pictures: the Run buttons, the sliders of maps and the class colours. */
+function showProjectTools() {
+  const models = projectModels(), project = currentProject();
+  $("run-tools").hidden = !models.some((m) => m.available);
+  const kinds = new Set([...models, ...projectAnswers(), ...(project.sets || [])].flatMap((held) => held.outputs || []).map((o) => o.kind));
+  // Without a model to run, a project of other results holds no marks to explain
+  $("display-body").hidden = !models.length && !overviewRows.holdsObjects(project);
+  panel.showMaps({ areas: kinds.has("areas"), heat: kinds.has("heat") });
+  const classes = unique([...models, ...projectAnswers(), ...(project.sets || [])].flatMap((held) => held.classes || []));
+  setProjectClasses(classes);
+  panel.showColors(classes);
 }
 
-/** Give every pane its list and its shown choice for the open file. */
-function fillPaneChoices() {
-  const models = projectModels();
-  panes.forEach((p) => p.setChoices(models, fileSets(), standIn(p, models), projectAnswers()));
-}
-
-/**
- * The project's starting layout, for the first file it opens: the line-up, and the number of panes that
- * layout.json sets, or else enough for the line-up unless you chose a number.
- */
-function applyLayout() {
-  const line = lineUp();
-  panes.forEach((p, i) => { p.wanted = line[i] || line[line.length - 1] || null; });
-  const fits = LAYOUTS.find((n) => n >= line.length) || LAYOUTS[LAYOUTS.length - 1]; // enough panes for every choice
-  const fixed = projectLayout().panes;
-  // A link to one run wins over the project's layout and over the number of panes you chose before
-  if (state.askedAnswers) { setLayout(fits, false); return; }
-  // A project's layout.json may name models that are not here; it never gets more panes than there are choices
-  if (fixed) setLayout(Math.min(fixed, fits), false);
-  else if (!state.layoutChosen) setLayout(fits, false);
-}
-
-/** Open a project: list its files and open the last one seen, or the first. Only the latest click counts. answers is
- * the set of stored answers a link asks for, which the project's first file then shows beside the annotations. */
-async function openProject(id, answers = null) {
+/** Open a project: list its files and open the last one seen, or the first. Only the latest click counts. asked is
+ * what a link asks the panes to show ({choice, beside}), which the project's first file then takes. */
+async function openProject(id, asked = null) {
   const seq = ++state.projectSeq;
   panel.showProjects(state.projects, id);
   let files;
@@ -114,18 +107,24 @@ async function openProject(id, answers = null) {
   }
   if (seq !== state.projectSeq) return;
   state.project = id;
-  state.askedAnswers = answers;
+  state.asked = asked;
   state.lineUpFor = null; // the project's first file sets up the panes
   showStatus(currentProject());
   state.files = files;
   localStorage.setItem(REMEMBER.project, id);
-  panel.showSets(currentProject(), null);
-  panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
-  panel.showModels(projectModels());
-  panel.showFiles(files, null);
+  overview.remember(id);
+  panel.showProjects(state.projects, id);
+  panel.showSets(currentProject());
+  state.scores = null;
+  state.scoresFor = null;
+  showProjectTools();
+  strip.reset();
+  strip.show(files, null);
+  resultsScreen.forget();
   if (!files.length) { closeFile(); return; }
   const last = localStorage.getItem(REMEMBER.file);
   await openFile(files.some((f) => f.id === last) ? last : files[0].id);
+  await loadScores(); // after the picture, which is what the reader waits for
 }
 
 /**
@@ -133,7 +132,7 @@ async function openProject(id, answers = null) {
  * dialog opens on the computer the server runs on; the page never sends a path.
  */
 async function add(kind) {
-  $("add").open = false;
+  if (kind !== "model") $("add").open = false;
   const project = state.project;
   setNotice({ folder: "Choose a folder in the window that opened.", files: "Choose one or more files in the window that opened.",
     model: "Choose a model folder (it holds a model.json) in the window that opened." }[kind]);
@@ -152,22 +151,24 @@ async function add(kind) {
     state.projects = projects;
     showStatus(currentProject());
     panel.showProjects(projects, state.project);
-    panel.showSets(currentProject(), state.file);
-    panel.showModels(projectModels());
-    panel.showColors(unique(projectModels().flatMap((m) => m.classes)));
+    panel.showSets(currentProject());
+    showProjectTools();
     fillPaneChoices();
     redrawAll();
-    setNotice(result.added ? "Model added. Choose it in a pane's list." : refused.trim() || "That model folder was added before.");
+    setNotice(result.added ? "Model added. Tick it to show it in a pane." : refused.trim() || "That model folder was added before.");
     return;
   }
   const [files, projects] = await Promise.all([api(`/api/media?project=${encodeURIComponent(project)}`), api("/api/projects")]);
   state.projects = projects;
   showStatus(currentProject());
   if (project !== state.project) return; // another project was opened meanwhile
+  const before = new Set(state.files.map((f) => f.id)), added = files.find((f) => !before.has(f.id));
   state.files = files;
-  panel.showFiles(files, state.file ? state.file.id : null);
+  strip.show(files, state.file ? state.file.id : null);
+  state.scoresFor = null; // a new picture may have annotations and answers
+  loadScores().catch(fail);
+  if (added) await openFile(added.id); // the new picture is what the reader wants to see, not a search for it
   setNotice((result.added === 1 ? "1 file added." : `${number(result.added)} files added.`) + refused);
-  if (!state.file && files.length) await openFile(files[0].id);
 }
 
 /** Ask the server to open its folder dialog, and open the folder chosen as a project. */
@@ -209,13 +210,14 @@ function showNoProject() {
   state.files = [];
   localStorage.removeItem(REMEMBER.project);
   panel.showProjects([], null);
-  panel.showFiles([], null);
-  panel.showSets(null, null);
-  panel.showModels([]);
-  panel.showColors([]);
+  strip.show([], null);
+  panel.showSets(null);
+  showProjectTools();
+  state.scores = null;
+  resultsScreen.forget();
   showStatus(null);
   closeFile();
-  setNotice("No project is open. Use the folder button to make a new project or open a project folder.");
+  setNotice("No project is open. Open the menu at the top left to make a new project or open a project folder.");
 }
 
 /** How the page names a project, as the server does: "viral-plaques" becomes "Viral plaques". */
@@ -233,7 +235,7 @@ function closeFile() {
   state.counted = null;
   state.file = null;
   panel.showMarksState(null);
-  panel.showSets(currentProject(), null);
+  strip.mark(null);
   state.frame = 0;
   panes.forEach((p) => p.close());
   applyLayout();
@@ -262,17 +264,17 @@ async function openFile(id) {
   state.counted = null;
   state.file = file;
   panel.showMarksState(file);
-  panel.showSets(currentProject(), file);
   localStorage.setItem(REMEMBER.file, id);
-  panel.markFile(id);
+  strip.mark(id);
   const saved = state.cases.get(id);
   state.frame = saved ? saved.frame : 0;
   if (state.lineUpFor !== state.project) {
     applyLayout();
-    state.askedAnswers = null;
+    state.asked = null;
     state.lineUpFor = state.project;
   }
   fillPaneChoices();
+  state.whole = !(saved ? saved.view : carried);
   panes.forEach((p) => p.open(file, saved ? saved.view : carried, state.frame));
   if (saved) restoreCase(saved);
   showVideoBar();
@@ -286,14 +288,12 @@ function carriedView(file) {
   return before.width === file.width && before.height === file.height ? current.view : null;
 }
 
-/** A pane's list changed: show the new choice on the region last run. */
-function modelChosen(pane, id) {
-  pane.wanted = id;
-  pane.shown = id;
-  pane.forget();
-  pane.region = state.counted;
-  if (pictureLabels.showsFile(id)) pane.render();
-  else if (state.counted) runPane(pane, state.counted);
+/** Show the panes ("pictures"), the "results", "all" pictures or the "projects". The panes keep what they show, so coming back moves nothing. */
+function showView(view) {
+  document.body.dataset.view = view;
+  document.querySelectorAll("#views [data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === (view === "all" ? "pictures" : view))));
+  if (view === "results") resultsScreen.refresh();
+  overview.refresh();
 }
 
 // ---- Each file keeps its view while the page is open ------------------------------------------
@@ -306,7 +306,7 @@ function caseView() {
   const centre = open ? lead.viewer.viewport.getCenter() : null;
   return {
     file: state.file.id, frame: state.frame, selection: state.selection, counted: state.counted,
-    stale: state.stale, view: open ? { zoom: lead.viewer.viewport.getZoom(), x: centre.x, y: centre.y } : null,
+    stale: state.stale, view: open && !state.whole ? { zoom: lead.viewer.viewport.getZoom(), x: centre.x, y: centre.y } : null,
     panes: panes.map((p) => p.snapshot()),
   };
 }
@@ -325,7 +325,8 @@ function restoreCase(saved) {
   state.selection = saved.selection;
   state.counted = saved.counted;
   drawOutline();
-  panes.forEach((p, i) => p.restore(saved.panes[i]));
+  // By what a pane shows, not by its place: ticks may have moved the panes since
+  panes.forEach((p) => p.restore(saved.panes.find((kept) => kept.shown === p.shown)));
   setStale(!!saved.stale);
   updateHint();
 }

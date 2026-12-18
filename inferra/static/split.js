@@ -1,17 +1,14 @@
 // Split view: how many panes are shown, and the panes' linked pan and zoom. The pane the pointer is on
 // leads, and the others copy its zoom and centre.
 
-/** Show count panes; chosen says the count came from your click, so later files keep it. */
-function setLayout(count, chosen) {
+/** Show the first count panes, beside each other or in two rows, in the order of the list of panes. */
+function setLayout(count) {
   const before = state.layout;
   state.layout = count;
-  if (chosen) {
-    state.layoutChosen = true;
-    localStorage.setItem(REMEMBER.layout, String(count));
-  }
   $("panes").dataset.count = String(count);
-  panes.forEach((p, i) => { p.el.hidden = i >= count; });
-  document.querySelectorAll("#layout button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.count) === count)));
+  showRows();
+  // The order is set by the style sheet's rule and not by moving elements, which would make each viewer load again
+  panes.forEach((p, i) => { p.el.hidden = i >= count; p.el.style.order = String(i); });
   fillPaneChoices();
   // A pane that comes into view shows the frame the others show
   if (state.file && state.file.kind === "video") panes.slice(before, count).forEach((p) => { if (p.frame !== state.frame) p.showFrame(state.frame); });
@@ -25,7 +22,12 @@ let followPending = false;
 function followSoon() {
   if (followPending) return;
   followPending = true;
-  requestAnimationFrame(() => { followPending = false; follow(leadPane()); });
+  requestAnimationFrame(() => {
+    followPending = false;
+    // Panes of a new size show the whole picture again when they did before; otherwise they keep the leader's place
+    if (state.whole) shownPanes().forEach((p) => { if (itemOf(p.viewer)) p.viewer.viewport.goHome(true); });
+    else follow(leadPane());
+  });
 }
 
 /**
@@ -48,7 +50,11 @@ function follow(leader, immediately = true) {
 function wirePane(pane) {
   const viewer = pane.viewer;
   ["pointerenter", "pointerdown", "wheel", "focusin"].forEach((e) => pane.view.addEventListener(e, () => { state.leader = pane; }, { passive: true }));
-  const lead = (e) => { if (state.leader === pane) follow(pane, !!e.immediately); };
+  const lead = (e) => {
+    if (state.leader !== pane) return;
+    if (!followPending && !following && itemOf(viewer)) state.whole = pane.whole(); // not while a new size is being taken
+    follow(pane, !!e.immediately);
+  };
   viewer.addHandler("zoom", lead);
   viewer.addHandler("pan", lead);
   viewer.addHandler("resize", followSoon); // a pane resized after it took the view keeps the leader's scale

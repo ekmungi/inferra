@@ -1,5 +1,5 @@
 // The parts of a pane's results card that show what belongs to the whole picture beside its label and its objects.
-// Each kind gives its blocks for the details and a headline, {big, label, line}, for a card that has no objects and
+// Each kind gives its blocks for the details and a headline, {big, label, line} and maybe its verdict, for a card that has no objects and
 // no label to show first. cards.js and label-cards.js place them.
 
 /** One block per number of a human set: its name and its value. */
@@ -37,7 +37,7 @@ function wholeReference(set) {
 function wholeAnswer(found, outputs, set, whole) {
   const numbers = pictureNumbers.rows(found.numbers, set ? set.numbers : null, outputs, set ? set.outputs : null), setLabel = set ? set.label : null;
   return { blocks: numberBlocks(numbers, setLabel, whole),
-    heads: numbers.map((r) => ({ big: pictureNumbers.valueText(r.value, r.unit), label: r.name, line: pictureNumbers.verdictText(r, setLabel, whole) })) };
+    heads: numbers.map((r) => ({ big: pictureNumbers.valueText(r.value, r.unit), label: r.name, line: "", verdict: pictureNumbers.verdictSign(r, whole) })) }; // the first block says the rest
 }
 
 /** Two parts of a card, each {blocks, heads}, as one, the first one's headlines first. */

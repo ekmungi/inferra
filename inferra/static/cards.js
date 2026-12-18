@@ -17,9 +17,9 @@ function marksCard(pane, set) {
   const counts = {};
   marks.forEach((m) => { counts[m.cls] = (counts[m.cls] || 0) + 1; });
   const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-  const colors = Object.fromEntries(names.map((n) => [n, classColor("marked", n)]));
+  const colors = classColors("marked", names);
   const visible = new Set(names.filter((n) => !pane.hidden.has(n)));
-  pane.layer.show([], colors, visible, { marks, ringRadius: set.distance, markColors: colors });
+  pane.layer.show([], colors, visible, { marks, ringRadius: set.distance, markColors: colors, kinds: pane.hooks.options().kinds });
   const toggle = (name, shown) => pane.toggleClass(name, shown);
   const labelRows = pictureLabels.rows(set.labels, null);
   const whole = joinParts(wholeReference(set), landmarks);
@@ -54,7 +54,7 @@ function marksCard(pane, set) {
 function resultCard(pane, result, scored, set, more = []) {
   const model = result.modelInfo;
   const names = unique([...model.classes, ...Object.keys(result.counts)]);
-  const colors = Object.fromEntries(names.map((n) => [n, classColor("found", n, model.colors)]));
+  const colors = classColors("found", names, model.colors);
   const toggle = (name, shown) => pane.toggleClass(name, shown);
   // Stored labels are compared here, because the server scores only a run and stored objects and areas
   const labelRows = result.stored ? pictureLabels.rows(result.labels, set ? set.labels : null) : pictureLabels.resultRows(result, set);
@@ -72,7 +72,7 @@ function resultCard(pane, result, scored, set, more = []) {
     const head = beside.heads[0] || mapsHead(result.areaNames || Object.keys(result.areas || {}), heatNames, result.stored ? "on the whole picture" : pane.where());
     fillCard(pane, head.big, head.label, head.line,
       [...beside.blocks, ...areaParts, make("p", "muted small", result.stored ? STORED_NOTE : `Run in ${result.seconds.toFixed(2)} s.`),
-        make("p", "muted small", (!result.stored && model.description) || ""), ...modelNotes(model), ...more]);
+        make("p", "muted small", (!result.stored && model.description) || ""), ...modelNotes(model), ...more], head.verdict || null);
     return;
   }
   if (labelRows.length && !names.length) {
@@ -84,7 +84,7 @@ function resultCard(pane, result, scored, set, more = []) {
   const labelParts = [...labelBlocks(labelRows, setLabel, whole), ...beside.blocks, ...areaParts];
   if (!scored) {
     const visible = new Set(names.filter((n) => !pane.hidden.has(n)));
-    pane.layer.show(result.objects, colors, visible);
+    pane.layer.show(result.objects, colors, visible, { kinds: pane.hooks.options().kinds });
     const total = model.target_classes.reduce((sum, c) => sum + (result.counts[c] || 0), 0);
     const label = model.count_label || (total === 1 ? "object" : "objects");
     const where = result.stored ? "on the whole picture" : pane.where();
@@ -96,10 +96,10 @@ function resultCard(pane, result, scored, set, more = []) {
   const options = pane.hooks.options();
   const score = scored.score;
   const marked = unique(scored.marks.map((m) => m.cls));
-  const markColors = Object.fromEntries(marked.map((n) => [n, classColor("marked", n)]));
+  const markColors = classColors("marked", marked);
   const visible = new Set([...names, ...marked].filter((n) => !pane.hidden.has(n)));
   pane.layer.show(scored.objects, colors, visible, {
-    marks: options.marks ? scored.marks : [], ringRadius: score.distance, onlyMistakes: options.onlyMistakes, dim: options.dim, markColors,
+    marks: options.marks ? scored.marks : [], ringRadius: score.distance, onlyMistakes: options.onlyMistakes, dim: options.dim, markColors, kinds: options.kinds,
   });
   const all = score.rows.find((row) => row.name === ALL_ROW);
   const extra = all.found - all.paired;
@@ -112,10 +112,10 @@ function resultCard(pane, result, scored, set, more = []) {
     + (score.by_class ? ", when both are the same class." : ", whatever its class.")
     + (NO_OVERLAP[score.noOverlap] || "")
     + (result.stored ? " Stored answers are compared on the whole picture." : "") + named;
-  fillCard(pane, all.marked ? `${number(all.paired)} of ${number(all.marked)}` : "0", all.marked ? "human annotations found" : "human annotations here",
+  fillCard(pane, `${number(all.paired)} of ${number(all.marked)}`, "found",
     extra === 1 ? "1 found that no one annotated" : `${number(extra)} found that no one annotated`,
     [...labelParts, scoreTable(score.rows, colors, pane.hidden, toggle, score.rule === "overlap"), make("p", "muted small", rule),
-      make("p", "note small", set.note), make("p", "muted small", model.description || ""), ...modelNotes(model), ...more]);
+      make("p", "note small", set.note), make("p", "muted small", model.description || ""), ...modelNotes(model), ...more], { missed: all.marked - all.paired, wrong: extra });
 }
 
 // Why finds and annotations were paired by distance although pairing by overlap was asked for
@@ -142,22 +142,40 @@ function notRunCard(pane) {
   fillCard(pane, "–", "not run on this frame", `The range ran on frames ${r.start + 1} to ${r.end + 1}${r.step > 1 ? `, every ${r.step}` : ""}.`, []);
 }
 
-/** Fill the card: a headline, one line under it, the chart of a range of frames, and details on a click. */
-function fillCard(pane, big, label, line, details) {
-  const top = make("button", "card-top");
+/** The signs beside a comparison's headline: "1 missed" in amber, "2 false" or a wrong label in pink, or that all is right.
+ * A label or a number brings its own sign, {text, cls}. */
+function verdictSigns({ missed, wrong, labels = 0, text = "", cls = "" }) {
+  if (text) return [make("span", `mark ${cls}`, text)];
+  const signs = [...(missed ? [make("span", "mark missed-mark", `${number(missed)} missed`)] : []),
+    ...(wrong ? [make("span", "mark wrong-mark", `${number(wrong)} false`)] : []),
+    ...(labels ? [make("span", "mark wrong-mark", "wrong label")] : [])];
+  return signs.length ? signs : [make("span", "mark right-mark", "all right")];
+}
+
+/**
+ * Say the result in the pane's head, big and label, and put the line under it, the chart of a range of frames and the
+ * details into the card that the head opens. verdict, {missed, wrong} or {text, cls}, adds the signs of a comparison with people.
+ */
+function fillCard(pane, big, label, line, details, verdict = null) {
+  const top = make("button", "said-button");
   top.type = "button";
   top.setAttribute("aria-expanded", String(pane.expanded));
-  top.title = details.length ? (pane.expanded ? "Hide the details" : "Show the details per class") : "";
-  top.disabled = !details.length;
-  top.append(make("span", "big num", big), make("span", "card-label", label), make("span", "card-line", line));
-  top.addEventListener("click", () => { pane.expanded = !pane.expanded; pane.render(); });
+  top.title = pane.expanded ? "Hide the details" : "Show the details";
+  const chevron = make("i", "i turn");
+  chevron.innerHTML = icons.markup("right");
+  top.append(make("b", "num", big), make("span", "said-label", label), ...(verdict ? verdictSigns(verdict) : []), chevron);
+  top.addEventListener("click", () => {
+    pane.expanded = !pane.expanded;
+    pane.render();
+    pane.said.querySelector("button").focus(); // drawing again replaced the button that was pressed
+  });
+  pane.said.replaceChildren(top);
+  const chart = pane.range && pane.model && pane.file.kind === "video" ? [sparkline(pane)] : [];
   const body = make("div", "card-body");
   body.hidden = !pane.expanded;
-  body.append(...details);
-  const parts = [top];
-  if (pane.range && pane.model && pane.file.kind === "video") parts.push(sparkline(pane));
-  pane.card.replaceChildren(...parts, body);
-  pane.card.hidden = false;
+  body.append(...[make("p", "card-line", line), ...details].filter((part) => !part.matches("p") || part.textContent));
+  pane.card.replaceChildren(...chart, body);
+  pane.card.hidden = !pane.expanded && !chart.length;
 }
 
 /** A line chart of the count on each frame of the pane's range; a click moves to that frame. */

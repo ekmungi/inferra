@@ -1,19 +1,17 @@
-// The side panel: the project picker, the project's files as thumbnails (one click opens a file), its
-// human annotation sets, the display options with the set the models' panes use, and the class colours,
-// which are kept in this browser. Each section below the picker folds away from its heading, and the
-// browser remembers which ones are folded.
-
-const KIND_TAG = { video: "Video", slide: "Slide" };
+// The side panel and the menu of the project: the projects, the human annotation set to compare with, the legend that
+// switches the marks, the display options, and the class colours, which are kept in this browser. choices.js lists the
+// models and sets that fill the panes, and strip.js the pictures.
 
 class Panel {
-  /** @param hooks {onProject(id), onFile(id), onOptions(), onColors()} */
+  /** @param hooks {onProject(id), onOptions(), onColors()} */
   constructor(hooks) {
     this.hooks = hooks;
-    this.picker = $("projects");
-    this.picker.addEventListener("change", () => hooks.onProject(this.picker.value));
-    this.thumbs = $("files");
+    wireFolds();
     this.colorRows = $("color-rows");
-    this.marks = $("show-marks");
+    this.kinds = markKinds.read(localStorage.getItem(markKinds.STORE));
+    this.switches = [...document.querySelectorAll("#marks [data-mark]")];
+    this.switches.forEach((button) => button.addEventListener("click", () => this.switchKind(button.dataset.mark)));
+    this.showKinds();
     this.mistakes = $("only-mistakes");
     this.dim = $("dim-correct");
     this.overlap = $("by-overlap");
@@ -33,7 +31,7 @@ class Panel {
     });
     // The boxes start as they were left at the last visit, and each change is kept for the next
     const kept = display.read(localStorage.getItem(display.STORE));
-    [[this.marks, kept.marks], [this.mistakes, kept.onlyMistakes], [this.dim, kept.dim], [this.overlap, kept.byOverlap]].forEach(([box, checked]) => {
+    [[this.mistakes, kept.onlyMistakes], [this.dim, kept.dim], [this.overlap, kept.byOverlap]].forEach(([box, checked]) => {
       box.checked = checked;
       box.addEventListener("change", () => {
         localStorage.setItem(display.STORE, display.write(this.options()));
@@ -50,57 +48,54 @@ class Panel {
       hooks.onColors();
     });
     this.colorNames = [];
-    this.wireSections();
   }
 
-  /** Each section's heading folds it away or opens it again; the browser remembers which are folded. */
-  wireSections() {
-    let folded = readFolded(localStorage.getItem(FOLD_STORE));
-    document.querySelectorAll(".block-toggle").forEach((button) => {
-      const block = button.closest(".block");
-      const body = $(button.getAttribute("aria-controls"));
-      const show = (open) => {
-        button.setAttribute("aria-expanded", String(open));
-        block.classList.toggle("folded", !open);
-        body.hidden = !open;
-      };
-      show(!folded.includes(block.dataset.block));
-      button.addEventListener("click", () => {
-        const open = button.getAttribute("aria-expanded") !== "true";
-        show(open);
-        folded = withFold(folded, block.dataset.block, !open);
-        localStorage.setItem(FOLD_STORE, JSON.stringify(folded));
-      });
-    });
+  /** Show or hide one kind of marks, keep the choice, and redraw. */
+  switchKind(kind) {
+    this.kinds = markKinds.toggled(this.kinds, kind);
+    localStorage.setItem(markKinds.STORE, markKinds.write(this.kinds));
+    this.showKinds();
+    this.hooks.onOptions();
+  }
+
+  showKinds() { this.switches.forEach((button) => button.setAttribute("aria-pressed", String(this.kinds[button.dataset.mark]))); }
+
+  /** Offer the sliders of the maps the open project's models or sets give: areas and heat, each true or false. */
+  showMaps({ areas, heat }) {
+    $("maps").hidden = !areas && !heat;
+    $("areas-row").hidden = !areas;
+    document.querySelectorAll(".heat-row").forEach((row) => { row.hidden = !heat; });
   }
 
   /** Grey out the options about marks when the open file has none, and say why when a file is open.
    * file: the open file's details, or null when no file is open. */
   showMarksState(file) {
     const hasMarks = !!(file && file.sets && file.sets.length);
-    [this.marks, this.mistakes, this.dim, this.overlap, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
+    [this.mistakes, this.dim, this.overlap, this.setPicker].forEach((box) => { box.disabled = !hasMarks; });
+    // The distance is said at the ring, whose size it is: one distance for the set, or none when sets differ
+    const distances = hasMarks ? unique(file.sets.map((s) => s.distance)) : [];
+    $("ring-switch").querySelector("span").textContent = distances.length === 1 ? `${number(distances[0])} px around an annotation` : "Around an annotation";
     $("display-body").classList.toggle("no-marks", !hasMarks);
     $("no-marks-note").hidden = hasMarks || !file;
   }
 
   /**
-   * The display options: whether the models' panes show the marks, whether only mistakes, whether the correct
+   * The display options: whether the models' panes show human annotations at all, which kinds of marks, whether only mistakes, whether the correct
    * matches are dimmed, whether finds pair with annotations by the overlap of their shapes, how strongly areas
    * are drawn over the picture (0 to 1), how strongly heat maps are and the share of the strongest below which
    * nothing of them is drawn, and the set the models' panes use.
    */
   options() {
-    return { marks: this.marks.checked, onlyMistakes: this.mistakes.checked, dim: this.dim.checked,
+    return { marks: this.kinds.ring || this.kinds.missed, kinds: this.kinds, onlyMistakes: this.mistakes.checked, dim: this.dim.checked,
       byOverlap: this.overlap.checked, areaStrength: this.areas.value / 100,
       heat: { strength: this.heat.strength.value / 100, cut: this.heat.cut.value / 100 }, setId: this.setId };
   }
 
   /**
-   * The project's human annotation sets: the list, with each set's count on the open file, and the picker
-   * for the models' panes, shown when there is more than one set. The set chosen before for the project is
-   * taken again. project: the open project from /api/projects, or null; file: the open file's details, or null.
+   * The picker of the human annotation set the models' panes use, shown when there is more than one. The set chosen
+   * before for the project is taken again. project: the open project from /api/projects, or null.
    */
-  showSets(project, file) {
+  showSets(project) {
     const sets = (project && project.sets) || [];
     this.project = project && project.id ? project.id : null;
     this.setId = humanSets.chosenSet(this.project, sets, humanSets.readStore(localStorage.getItem(humanSets.STORE)));
@@ -111,16 +106,6 @@ class Panel {
     }));
     this.setPicker.value = this.setId || "";
     $("marks-set-row").hidden = sets.length < 2;
-    $("set-count").textContent = number(sets.length);
-    const counted = file && file.kind !== "video"; // a video has no annotation sets
-    const items = sets.map((s) => {
-      const held = counted ? file.sets.find((f) => f.id === s.id) : null;
-      const item = make("li", "set");
-      item.append(make("span", "set-name", s.label), make("span", "set-line small muted", humanSets.setLine(s, counted ? (held ? held.marks.length : 0) : null, held ? held.labels : null)));
-      return item;
-    });
-    $("set-list").replaceChildren(...(items.length ? items
-      : [make("li", "small muted", "This project has no human annotations yet. Add them in Project settings, part 2.")]));
   }
 
   /** Use another set on the models' panes, keep the choice for the project, and redraw. */
@@ -133,66 +118,25 @@ class Panel {
     this.hooks.onOptions();
   }
 
-  /** The projects in the picker, the open one chosen. A picker holds any number of names of any length in one line. */
+  /** The projects in the menu behind the project's name, the open one marked. */
   showProjects(projects, active) {
-    this.picker.replaceChildren(...projects.map((project) => {
-      const option = make("option", "", project.name);
-      option.value = project.id;
-      option.title = `${number(project.files)} files, ${number((project.models || []).length)} models`;
-      return option;
-    }));
-    this.picker.value = active || "";
     const open = projects.find((p) => p.id === active);
-    this.picker.title = open ? `${open.name}: ${number(open.files)} files, ${number((open.models || []).length)} models` : "";
-  }
-
-  /** The project's files as thumbnails: tagged when they are videos or slides, with a ring when they carry marks. */
-  showFiles(files, active) {
-    $("file-count").textContent = number(files.length);
-    if (!files.length) {
-      this.thumbs.replaceChildren(make("p", "muted small", "No files here yet. Use the picture button above to add a folder, pictures, videos or slides."));
-      return;
-    }
-    this.thumbs.replaceChildren(...files.map((file) => {
-      const button = make("button", "thumb");
+    $("project-name").textContent = open ? open.name : "No project";
+    $("project-list").replaceChildren(...projects.map((project) => {
+      const button = make("button", "project");
       button.type = "button";
-      button.dataset.id = file.id;
-      button.title = file.name;
-      const picture = make("img");
-      picture.src = `/api/media/${encodeURIComponent(file.id)}/thumbnail`;
-      picture.alt = "";
-      picture.loading = "lazy";
-      const name = make("span", "thumb-name", file.name.replace(/^.*\//, "").replace(/\.[^.]+$/, ""));
-      button.append(picture, name);
-      if (KIND_TAG[file.kind]) button.append(make("span", "thumb-tag", KIND_TAG[file.kind]));
-      if (file.marked) {
-        button.append(make("span", "thumb-marked"));
-        button.title = `${file.name} (has human annotations)`;
-      }
-      button.addEventListener("click", () => this.hooks.onFile(file.id));
+      button.setAttribute("aria-pressed", String(project.id === active));
+      const held = `${number(project.files)} ${project.files === 1 ? "file" : "files"}`;
+      button.append(make("span", "choice-name", project.name), make("span", "small quiet num", held));
+      button.addEventListener("click", () => { $("new-project").open = false; this.hooks.onProject(project.id); });
       return button;
     }));
-    this.markFile(active);
-  }
-
-  /** The project's models by name; one that cannot run is greyed, with the reason on hover. */
-  showModels(models) {
-    $("model-count").textContent = number(models.length);
-    $("model-list").replaceChildren(...models.map((m) => {
-      const item = make("li", m.available ? "" : "off");
-      item.append(make("span", "model-name", modelLabel(m)));
-      item.title = m.available ? m.description || m.name : m.error;
-      return item;
-    }));
-  }
-
-  markFile(id) {
-    this.thumbs.querySelectorAll(".thumb").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
   }
 
   /** One row per class with two colour pickers: the models' marks and the people's marks. */
   showColors(names) {
     this.colorNames = names;
+    $("colours").hidden = names.length < 2; // one class is drawn white, so there is nothing to choose
     this.colorRows.replaceChildren(...names.map((name) => {
       const row = make("tr");
       row.append(make("td", "label", classLabel(name)));
