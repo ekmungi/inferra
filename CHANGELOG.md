@@ -1,5 +1,5 @@
 # Changelog
-## 0.13.0 (not released yet)
+## 0.13.0 (2026-12-18)
 
 - **A new look.** The page has one top bar, a side panel, the panes, and the pictures in a strip at the bottom, in a
   light and a dark look. The sun, the moon and the screen at the top right choose between light, dark and what the
